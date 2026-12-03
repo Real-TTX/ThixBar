@@ -72,7 +72,7 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - **The MatCloud contract** (`src/ThixBar.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixBar.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. ThixBar was
   registered with contract 1.19.0 (app id `bar`).
-- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.2.0): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.3.2): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The widget icons the sprite lacks (cpu, thermometer, memory, battery, zap, lightbulb, wifi …) are ThixBar's own (`Bar/WidgetIcons.cs`, installed
   as resources `MatIcon.<name>`): content of the widgets, not chrome.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixBar/Assets`
