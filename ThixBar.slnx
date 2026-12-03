@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ThixBar.Core/ThixBar.Core.csproj" />
+    <Project Path="src/ThixBar/ThixBar.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ThixBar.Tests/ThixBar.Tests.csproj" />
+  </Folder>
+</Solution>

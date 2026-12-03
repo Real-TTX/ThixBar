@@ -1,0 +1,311 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Avalonia.Threading;
+using MatCloud.Contract;
+using ThixBar.Core.Business;
+using ThixBar.Core.Infrastructure;
+using ThixBar.Core.Models;
+
+namespace ThixBar;
+
+/// <summary>
+/// "ThixBar.exe --self-test &lt;report file&gt;": the published program checks itself – everything trimming or single-file packaging could
+/// break silently: JSON of settings, sync and update manifest, SQLite and the store of widgets and data sources, the templates, the values of this
+/// computer (asking only), the sources against answers in memory (Home Assistant, UniFi with its sign-in, a REST API with a JSON path), a real
+/// script (PowerShell on Windows, zsh on macOS), the regular expressions, the protected token store, Windows shortcuts (COM), the task bar, and the
+/// windows of the app (main window, the bar, the window and the menu of a widget). It runs in a fresh temporary data folder (Program sets it),
+/// writes a report and ends with exit code 0 (all passed) or 1. CI runs it on every Windows build.
+/// </summary>
+internal static class SelfTest
+{
+    public const string Argument = "--self-test";
+
+    public static async Task<int> RunAsync(string reportPath)
+    {
+        var report = new StringBuilder($"ThixBar {AppInfo.Version} self test, data folder {AppPaths.DataDirectory}{Environment.NewLine}");
+        var failures = 0;
+        TokenStore.UseMemoryForTests(true);
+
+        async Task Check(string name, Func<Task<string>> check)
+        {
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                var note = await check();
+                report.AppendLine($"ok    {name} ({watch.ElapsedMilliseconds} ms){(note.Length > 0 ? " – " + note : "")}");
+            }
+            catch (Exception exception)
+            {
+                failures++;
+                report.AppendLine($"FAIL  {name}: {exception}");
+            }
+        }
+
+        await Check("settings (JSON)", () =>
+        {
+            SettingsService.Update(settings => settings with { Theme = ThemeChoice.Dark, Placement = BarPlacement.FloatingBottomRight, FontSize = 13.5 });
+            SettingsStore.Reset();
+            var read = SettingsService.Get();
+            Ensure(read is { Theme: ThemeChoice.Dark, Placement: BarPlacement.FloatingBottomRight, FontSize: 13.5 }, "settings did not survive a save");
+            SettingsService.Update(settings => settings with { Placement = BarPlacement.TaskbarRight, FontSize = 12 });
+            return Task.FromResult("");
+        });
+
+        await Check("update manifest (JSON)", () =>
+        {
+            const string json = """{"version":"0.1.9-20261115","channel":"release","buildNumber":9,"setup":"ThixBarSetup.exe","sha256":"AB","packages":{"win-x64":{"file":"ThixBarSetup.exe","sha256":"AB"}}}""";
+            var manifest = new HttpResponseMessage { Content = new StringContent(json, Encoding.UTF8, "application/json") }.Content
+                .ReadFromJsonAsync<UpdateManifest>().GetAwaiter().GetResult();
+            Ensure(manifest is { BuildNumber: 9 } && UpdateService.PackageFor(manifest, "win-x64")?.File == "ThixBarSetup.exe", "manifest not read");
+            return Task.FromResult("");
+        });
+
+        await Check("MatCloud contract (JSON)", () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var item = new SyncItemDto { Collection = "widgets", Key = Guid.NewGuid().ToString("D"), Data = "{\"name\":\"x\"}", UpdatedAt = now, Revision = 3 };
+            var json = JsonSerializer.Serialize(new SyncChangeSet([item], 3, false), CloudContract.Json);
+            var back = JsonSerializer.Deserialize<SyncChangeSet>(json, CloudContract.Json);
+            Ensure(back is { Latest: 3 } && back.Items[0].Key == item.Key, "change set not read back");
+            Ensure(CloudApps.Find(CloudApps.Bar)?.Name == "ThixBar", "app id missing in the contract");
+            return Task.FromResult("");
+        });
+
+        await Check("store (SQLite: widgets, data sources), templates and sample data", () =>
+        {
+            SampleData.Create();
+            Ensure(WidgetService.List().Count == 7 && ConnectionService.List().Count == 3, "samples missing");
+            foreach (var template in TemplateService.All.Where(template => template.NeedsConnection is null))
+            {
+                var widget = WidgetService.Preview(TemplateService.InputFor(template), null);
+                Ensure(widget.Name.Length > 0, $"template {template.Id} not usable");
+            }
+
+            var stored = BarStore.ReadData(EntityKind.Widget, WidgetService.List()[0].Id) ?? "";
+            Ensure(stored.Contains("\"look\"", StringComparison.Ordinal), "widget JSON not written");
+            return Task.FromResult($"{WidgetService.List().Count} widgets, {TemplateService.All.Count} templates");
+        });
+
+        await Check("values of this computer (only asking)", async () =>
+        {
+            var parts = new List<string>();
+            foreach (var metric in new[] { SystemMetric.CpuLoad, SystemMetric.Memory, SystemMetric.Network, SystemMetric.Disk, SystemMetric.Uptime })
+            {
+                var widget = WidgetService.Preview(new WidgetInput { Name = "Test", Source = WidgetSource.System, System = new() { Metric = metric } }, null);
+                var reading = await WidgetEngine.ReadOnceAsync(widget);
+                Ensure(reading.Status != WidgetStatus.Error, $"{metric}: {reading.Error}");
+                parts.Add($"{metric} {reading.Text}");
+            }
+
+            var temperature = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput { Name = "Test", Source = WidgetSource.System, System = new() { Metric = SystemMetric.CpuTemperature } }, null));
+            parts.Add($"temperature {(temperature.Status == WidgetStatus.Error ? "not offered" : temperature.Text)}");
+            return string.Join(", ", parts);
+        });
+
+        await Check("sources against answers in memory (Home Assistant, UniFi sign-in, REST + JSON path)", async () =>
+        {
+            Core.Infrastructure.HttpClients.HandlerForTests = new SampleServer();
+            try
+            {
+                var home = ConnectionService.List().First(connection => connection.Kind == ConnectionKind.HomeAssistant);
+                var unifi = ConnectionService.List().First(connection => connection.Kind == ConnectionKind.UniFi);
+                var lights = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput
+                {
+                    Name = "Lichter", Source = WidgetSource.HomeAssistant,
+                    HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Count, Domain = "light", CountedState = "on" },
+                }, null));
+                Ensure(lights.Value == 2, $"Home Assistant: {lights.Error}{lights.Text}");
+                var wan = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput
+                {
+                    Name = "WAN", Source = WidgetSource.UniFi, UniFi = new() { ConnectionId = unifi.Id, Metric = UniFiMetric.WanThroughput },
+                }, null));
+                Ensure(wan.Value is > 99 and < 101, $"UniFi: {wan.Error}{wan.Text}");
+                var web = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput
+                {
+                    Name = "REST", Source = WidgetSource.Web, Web = new() { Url = "https://api.example.com/status", JsonPath = "data.items[1].value" },
+                }, null));
+                Ensure(web.Value == 21.5, $"REST: {web.Error}{web.Text}");
+                return $"{lights.Text} · {wan.Text} · {web.Text}";
+            }
+            finally
+            {
+                Core.Infrastructure.HttpClients.HandlerForTests = null;
+            }
+        });
+
+        await Check(OperatingSystem.IsWindows() ? "script (Windows PowerShell, JSON output)" : "script (zsh)", async () =>
+        {
+            var input = OperatingSystem.IsWindows()
+                ? new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.PowerShell, Code = "@{ text = 'läuft'; value = 6 * 7; status = 'ok' } | ConvertTo-Json -Compress" } }
+                : new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.Shell, Code = "echo \"$((6 * 7)) °C\"" } };
+            var (reading, _) = await WidgetEngine.TestAsync(input, null);
+            Ensure(reading.Status != WidgetStatus.Error && reading.Value == 42, $"script: {reading.Error}{reading.Text}");
+            return reading.Text;
+        });
+
+        await Check("formats, numbers and paths (regular expressions)", () =>
+        {
+            Ensure(WidgetFormat.ParseNumber("21,5 °C") == 21.5 && WidgetFormat.ParseNumber("1.234,5") == 1234.5, "numbers");
+            Ensure(Core.Infrastructure.SystemStats.ParsePmset("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t85%; charging; 1:23 remaining present: true") is { Percent: 85, Charging: true }, "pmset");
+            Ensure(ScriptRunner.ParseOutput("42 %") is { Value: 42, Unit: "%" }, "script output");
+            Ensure(JsonPath.IsValid("data.items[0].value") && !JsonPath.IsValid("data..x"), "JSON paths");
+            return Task.FromResult("");
+        });
+
+        await Check("install options (installer.json, arguments)", () =>
+        {
+            Ensure(InstallerOptions.Config is { Autostart: not null, DesktopShortcut: not null, AutomaticUpdates: not null }, "installer.json not read");
+            var request = InstallerOptions.Parse([InstallerOptions.QuietArgument, "--autostart=no", "--desktop-shortcut=yes"]);
+            Ensure(request is { Action: SetupAction.Install, Choices: { Autostart: false, DesktopShortcut: true } }, "arguments not read");
+            return Task.FromResult("");
+        });
+
+        await Check("token store", () =>
+        {
+            TokenStore.UseMemoryForTests(false);
+            try
+            {
+                var stored = TokenStore.Save("self-test", "geheim");
+                Ensure(TokenStore.Read("self-test", stored) == "geheim", "token not read back");
+                TokenStore.Delete("self-test");
+            }
+            finally
+            {
+                TokenStore.UseMemoryForTests(true);
+            }
+
+            return Task.FromResult("");
+        });
+
+        if (OperatingSystem.IsWindows())
+        {
+            await Check("shortcut (COM)", () =>
+            {
+                var link = Path.Combine(AppPaths.DataDirectory, "ThixBar.lnk");
+                Core.Platform.Windows.ShellLink.Write(link, App.ExecutablePath, AppPaths.DataDirectory, "Selbsttest", App.ExecutablePath);
+                Ensure(File.Exists(link) && new FileInfo(link).Length > 0, "no .lnk written");
+                return Task.FromResult("");
+            });
+
+            await Check("task bar (only asking)", () =>
+            {
+                var taskbar = Core.Platform.Windows.Taskbar.Find();
+                return Task.FromResult(taskbar is null ? "no task bar (no Explorer)" : $"{taskbar.Edge}, {taskbar.Width}×{taskbar.Height}, notification area {(taskbar.NotifyLeft is null ? "not found" : "found")}, light {Core.Platform.Windows.Taskbar.UsesLightTaskbar()}");
+            });
+        }
+
+        await Check("windows and bindings", async () =>
+        {
+            SampleData.UseReadings();
+            var window = new MainWindow();
+            window.ShowFromTray();
+            await Settle();
+            Ensure(window.WidgetsPage.Table.Items.Count == 7, "widgets not listed");
+            window.ShowWidget(WidgetService.List()[0].Id);
+            await Settle();
+            window.ShowTemplates();
+            await Settle();
+            Ensure(window.TemplatesPage.Shown.Count > 10, "templates not shown");
+            window.ShowConnections();
+            await Settle();
+            window.ShowBar();
+            await Settle();
+            window.ShowSettings();
+            await Settle();
+            window.ShowAbout();
+            await Settle();
+
+            var bar = new Bar.BarWindow();
+            bar.SetWanted(true);
+            await Settle();
+            Ensure(bar.Strip.Chips.Count > 0, "the bar shows no widget");
+            var widgetWindow = new Bar.WidgetWindow(WidgetService.List().First(widget => widget.TemplateId == "unifi-wan").Id);
+            widgetWindow.Show();
+            await Settle();
+            Ensure(widgetWindow.ValueText.Contains("124,6", StringComparison.Ordinal), $"widget window: {widgetWindow.ValueText}");
+            widgetWindow.CloseOnce();
+            var menu = new Bar.WidgetMenuWindow(WidgetService.List()[0].Id, () => { });
+            menu.Show();
+            await Settle();
+            menu.CloseOnce();
+            bar.Shutdown();
+
+            if (OperatingSystem.IsWindows())
+            {
+                var setup = Setup.ThixBarSetup.Create(isUninstall: false, InstallService.IsInstalled, InstallService.InstalledVersion, InstallService.ProgramFolder, _ => Task.CompletedTask);
+                setup.Show();
+                await Settle();
+                setup.Close();
+            }
+
+            ProblemReports.WriteHang(TimeSpan.FromSeconds(9), withDump: false);
+            Dialogs.ProblemReportDialog.ShowUnseen()?.Close();
+            window.IsExiting = true;
+            window.Close();
+            return "";
+        });
+
+        report.AppendLine(failures == 0 ? "PASSED" : $"FAILED ({failures})");
+        await File.WriteAllTextAsync(reportPath, report.ToString(), Encoding.UTF8);
+
+        // The temporary data folder goes again (unless the report was written into it).
+        BarStore.Close();
+        if (!Path.GetFullPath(reportPath).StartsWith(Path.GetFullPath(AppPaths.DataDirectory), StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                Directory.Delete(AppPaths.DataDirectory, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static void Ensure(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private static async Task Settle()
+    {
+        for (var round = 0; round < 10; round++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await Task.Delay(30);
+        }
+    }
+
+    /// <summary>Home Assistant, a UniFi console and a REST API in memory: the answers the self test reads.</summary>
+    private sealed class SampleServer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var (status, body) = path switch
+            {
+                "/api/states" => (HttpStatusCode.OK, """[{"entity_id":"light.kueche","state":"on","attributes":{"friendly_name":"Küche"}},{"entity_id":"light.flur","state":"on","attributes":{}},{"entity_id":"light.bad","state":"off","attributes":{}}]"""),
+                "/api/auth/login" => (HttpStatusCode.OK, "{}"),
+                "/proxy/network/api/s/default/stat/health" => (HttpStatusCode.OK, """{"meta":{"rc":"ok"},"data":[{"subsystem":"wan","status":"ok","rx_bytes-r":12500000,"tx_bytes-r":2500000,"wan_ip":"203.0.113.42"},{"subsystem":"www","latency":8,"uptime":3600}]}"""),
+                "/status" => (HttpStatusCode.OK, """{"data":{"items":[{"value":1},{"value":21.5}]}}"""),
+                _ => (HttpStatusCode.NotFound, "{}"),
+            };
+            var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            if (path == "/api/auth/login")
+            {
+                response.Headers.Add("Set-Cookie", "TOKEN=selftest; Path=/; Secure; HttpOnly");
+                response.Headers.Add("X-CSRF-Token", "csrf");
+            }
+
+            return Task.FromResult(response);
+        }
+    }
+}

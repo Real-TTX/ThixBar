@@ -1,0 +1,189 @@
+using ThixBar.Core.Business;
+using ThixBar.Core.Infrastructure;
+using ThixBar.Core.Models;
+
+namespace ThixBar;
+
+/// <summary>The German words of the model values (sources, metrics, colours, actions, states).</summary>
+internal static class Texts
+{
+    /// <summary>"vor 3 Min." / "Heute, 14:28" …</summary>
+    public static string Ago(DateTimeOffset value)
+    {
+        var span = AppClock.UtcNow - value.ToUniversalTime();
+        return span.TotalSeconds < 10 ? "gerade eben"
+            : span.TotalMinutes < 1 ? $"vor {(int)span.TotalSeconds} s"
+            : span.TotalMinutes < 60 ? $"vor {(int)span.TotalMinutes} Min."
+            : Ui.FormatTime(value);
+    }
+
+    /// <summary>"1 Widget", "3 Widgets".</summary>
+    public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{Ui.FormatCount(count)} {many}";
+
+    public static string SourceName(WidgetSource source) => source switch
+    {
+        WidgetSource.System => "Dieser Computer",
+        WidgetSource.HomeAssistant => "Home Assistant",
+        WidgetSource.UniFi => "UniFi",
+        WidgetSource.Web => "Web / REST-API",
+        WidgetSource.Script => "Skript",
+        WidgetSource.Ping => "Ping",
+        _ => "Uhr",
+    };
+
+    public static string SourceIcon(WidgetSource source) => source switch
+    {
+        WidgetSource.System => "monitor",
+        WidgetSource.HomeAssistant => "home",
+        WidgetSource.UniFi => "wifi",
+        WidgetSource.Web => "globe",
+        WidgetSource.Script => "terminal",
+        WidgetSource.Ping => "activity",
+        _ => "clock",
+    };
+
+    public static string MetricName(SystemMetric metric) => metric switch
+    {
+        SystemMetric.CpuLoad => "Prozessorlast",
+        SystemMetric.CpuTemperature => "Prozessortemperatur",
+        SystemMetric.Memory => "Arbeitsspeicher",
+        SystemMetric.Network => "Netzwerk (Download / Upload)",
+        SystemMetric.Disk => "Speicherplatz",
+        SystemMetric.Battery => "Akku",
+        _ => "Laufzeit seit dem Start",
+    };
+
+    public static string HomeAssistantModeName(HomeAssistantMode mode) => mode switch
+    {
+        HomeAssistantMode.State => "Zustand einer Entität",
+        HomeAssistantMode.Count => "Anzahl in einem Bereich (z. B. Lichter an)",
+        _ => "Summe mehrerer Entitäten (z. B. Leistung)",
+    };
+
+    public static string UniFiMetricName(UniFiMetric metric) => metric switch
+    {
+        UniFiMetric.WanThroughput => "WAN-Durchsatz (Download / Upload)",
+        UniFiMetric.Clients => "Geräte im Netz",
+        _ => "Internet-Status und Latenz",
+    };
+
+    public static string ShellName(ScriptShell shell) => shell switch
+    {
+        ScriptShell.PowerShell => OperatingSystem.IsWindows() ? "PowerShell (Windows PowerShell 5.1)" : "PowerShell",
+        ScriptShell.Pwsh => "PowerShell 7 (pwsh)",
+        _ => OperatingSystem.IsWindows() ? "Eingabeaufforderung (cmd)" : "Shell (zsh)",
+    };
+
+    public static string PlatformName(WidgetPlatforms platforms) => platforms switch
+    {
+        WidgetPlatforms.Windows => "Nur Windows",
+        WidgetPlatforms.MacOS => "Nur macOS",
+        _ => "Windows und macOS",
+    };
+
+    public static string ActionName(ActionKind kind) => kind switch
+    {
+        ActionKind.None => "Nichts",
+        ActionKind.ShowDetails => "Details anzeigen (Fenster)",
+        ActionKind.OpenUrl => "Web-Adresse öffnen",
+        ActionKind.RunScript => "Skript ausführen",
+        ActionKind.HomeAssistantService => "Home-Assistant-Dienst aufrufen",
+        ActionKind.Refresh => "Jetzt aktualisieren",
+        _ => "Programm oder Datei öffnen",
+    };
+
+    public static string ColorName(WidgetColor color) => color switch
+    {
+        WidgetColor.Default => "Text",
+        WidgetColor.Accent => "Akzent",
+        WidgetColor.Green => "Grün",
+        WidgetColor.Blue => "Blau",
+        WidgetColor.Amber => "Gelb",
+        WidgetColor.Red => "Rot",
+        WidgetColor.Violet => "Violett",
+        WidgetColor.Teal => "Türkis",
+        WidgetColor.Pink => "Pink",
+        _ => "Grau",
+    };
+
+    public static string ConnectionKindName(ConnectionKind kind) => kind switch
+    {
+        ConnectionKind.HomeAssistant => "Home Assistant",
+        ConnectionKind.UniFi => "UniFi-Konsole",
+        _ => "Web-Dienst",
+    };
+
+    public static string ConnectionIcon(ConnectionKind kind) => kind switch
+    {
+        ConnectionKind.HomeAssistant => "home",
+        ConnectionKind.UniFi => "wifi",
+        _ => "globe",
+    };
+
+    public static string PlacementName(BarPlacement placement) => placement switch
+    {
+        BarPlacement.TaskbarRight => "In der Taskleiste, links vom Infobereich",
+        BarPlacement.TaskbarLeft => "In der Taskleiste, am linken Rand",
+        BarPlacement.FloatingBottomRight => "Schwebend über der Taskleiste, unten rechts",
+        _ => "Schwebend am oberen Bildschirmrand",
+    };
+
+    public static string StyleName(WidgetStyle style) => style == WidgetStyle.Chip ? "Kacheln mit Hintergrund" : "Schlicht wie die Symbole des Systems";
+
+    /// <summary>The state of a widget in words: "OK", "Warnung", "Kritisch", "Fehler", "Pausiert".</summary>
+    public static string StatusName(WidgetStatus status) => status switch
+    {
+        WidgetStatus.Ok => "OK",
+        WidgetStatus.Warning => "Warnung",
+        WidgetStatus.Critical => "Kritisch",
+        WidgetStatus.Error => "Keine Antwort",
+        WidgetStatus.Paused => "Pausiert",
+        _ => "Wartet",
+    };
+
+    /// <summary>The theme token of a status (the dot of a row).</summary>
+    public static string StatusToken(WidgetStatus status) => status switch
+    {
+        WidgetStatus.Ok => "Mat.Success",
+        WidgetStatus.Warning => "Mat.Warning",
+        WidgetStatus.Critical or WidgetStatus.Error => "Mat.Danger",
+        _ => "Mat.TextFaint",
+    };
+
+    /// <summary>"Home Assistant · Zuhause · Lichter an", the second line of a widget.</summary>
+    public static string SourceLine(Widget widget)
+    {
+        var connection = WidgetService.ConnectionOf(widget) is { } id && id != Guid.Empty ? ConnectionService.Get(id)?.Name : null;
+        var what = widget.Source switch
+        {
+            WidgetSource.System => MetricName(widget.System.Metric),
+            WidgetSource.HomeAssistant => widget.HomeAssistant.Mode == HomeAssistantMode.Count
+                ? $"{widget.HomeAssistant.Domain} = {widget.HomeAssistant.CountedState}"
+                : string.Join(", ", widget.HomeAssistant.Entities.Take(2)),
+            WidgetSource.UniFi => UniFiMetricName(widget.UniFi.Metric),
+            WidgetSource.Web => widget.Web.JsonPath.Length > 0 ? widget.Web.JsonPath : widget.Web.Url,
+            WidgetSource.Script => ShellName(widget.Script.Shell),
+            WidgetSource.Ping => widget.Ping.Host,
+            _ => widget.Clock.TimeZone.Length > 0 ? widget.Clock.TimeZone : "Ortszeit",
+        };
+        return string.Join(" · ", new[] { SourceName(widget.Source), connection, what }.Where(part => !string.IsNullOrEmpty(part)));
+    }
+
+    /// <summary>"alle 30 s", "jede Minute", "alle 5 Min.".</summary>
+    public static string Interval(int seconds) => seconds switch
+    {
+        < 60 => $"alle {seconds} s",
+        60 => "jede Minute",
+        < 3600 when seconds % 60 == 0 => $"alle {seconds / 60} Min.",
+        3600 => "jede Stunde",
+        _ when seconds % 3600 == 0 => $"alle {seconds / 3600} Std.",
+        _ => $"alle {seconds} s",
+    };
+
+    public static string CloudState(SyncState state) => !SyncService.IsConnected ? "Nur hier (keine Cloud)" : state switch
+    {
+        SyncState.Synced => "In der Cloud",
+        SyncState.Pending => "Wartet auf die Cloud",
+        _ => "Nur auf diesem Gerät",
+    };
+}

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 256 256">
+  <!--
+    ThixBar tray / menu bar glyph (16-22 px): one colour, no tile – the window with its curve cut out, and the bar with its chips cut out. On macOS
+    it is a template image (black + alpha; the menu bar colours it), on Windows the app uses the small icon instead.
+  -->
+  <defs>
+    <mask id="window">
+      <rect x="0" y="0" width="256" height="256" fill="#FFFFFF"/>
+      <path d="M62 112L98 80L128 96L188 48" fill="none" stroke="#000000" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+    </mask>
+    <mask id="bar">
+      <rect x="0" y="0" width="256" height="256" fill="#FFFFFF"/>
+      <rect x="40" y="180" width="76" height="34" rx="17" fill="#000000"/>
+      <rect x="140" y="180" width="76" height="34" rx="17" fill="#000000"/>
+    </mask>
+  </defs>
+  <rect x="30" y="16" width="196" height="128" rx="28" fill="#000000" mask="url(#window)"/>
+  <rect x="14" y="160" width="228" height="74" rx="30" fill="#000000" mask="url(#bar)"/>
+</svg>

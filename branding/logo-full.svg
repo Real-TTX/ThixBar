@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="700" height="200" viewBox="0 0 700 200">
+  <!-- ThixBar full logo: app icon + word mark ("Thix" ink, "Bar" brand plum). For headers, README, about pages. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#B26ACE"/>
+      <stop offset="1" stop-color="#5B2273"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2E3547"/>
+      <stop offset="1" stop-color="#161B26"/>
+    </linearGradient>
+    <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C792DD"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g transform="scale(0.78125)">
+    <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#tile)"/>
+    <rect x="58" y="44" width="140" height="92" rx="18" fill="#FFFFFF"/>
+    <path d="M116 134L128 147L140 134Z" fill="#FFFFFF"/>
+    <path d="M76 116L94 98L110 106L130 80L148 90L180 64V118H76Z" fill="url(#area)" opacity="0.55"/>
+    <path d="M76 116L94 98L110 106L130 80L148 90L180 64" fill="none" stroke="#793393" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="180" cy="64" r="8" fill="#793393"/>
+    <rect x="34" y="154" width="188" height="56" rx="20" fill="url(#bar)"/>
+    <rect x="48" y="171" width="42" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.88"/>
+    <rect x="98" y="171" width="60" height="22" rx="11" fill="#5EEAD4"/>
+    <rect x="166" y="171" width="42" height="22" rx="11" fill="#FFFFFF" fill-opacity="0.5"/>
+  </g>
+  <text x="228" y="134" font-family="'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="104" font-weight="650" letter-spacing="-2">
+    <tspan fill="#111827">Thix</tspan><tspan fill="#793393">Bar</tspan>
+  </text>
+</svg>

@@ -1,0 +1,96 @@
+using ThixBar.Core.Infrastructure;
+using ThixBar.Core.Models;
+
+namespace ThixBar.Core.Business;
+
+/// <summary>
+/// Reading and changing the settings of this computer. Every change is checked here (values, policy) before it is
+/// saved; the UI only offers. <see cref="Changed"/> tells the app (theme, bar, tray) what is new.
+/// </summary>
+public static class SettingsService
+{
+    public const double MinFontSize = 9;
+    public const double MaxFontSize = 18;
+    public const int MaxPlacementOffset = 2000;
+
+    /// <summary>Raised after every saved change (any thread).</summary>
+    public static event EventHandler<AppSettings>? Changed;
+
+    public static AppSettings Get() => SettingsStore.Read();
+
+    /// <summary>Changes general settings (not the cloud connection: <see cref="SyncService"/>; not the secrets: <see cref="SecretService"/>).</summary>
+    public static AppSettings Update(Func<AppSettings, AppSettings> change)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        var current = SettingsStore.Read();
+        var changed = change(current);
+        var next = changed with
+        {
+            Cloud = current.Cloud,
+            ProtectedSecrets = current.ProtectedSecrets,
+            TrustedScripts = current.TrustedScripts,
+            HiddenWidgets = current.HiddenWidgets,
+        };
+        Validate(next);
+        return Save(_ => next);
+    }
+
+    /// <summary>Things the app remembers by itself (window, menu): no configuration lock.</summary>
+    public static AppSettings Remember(Func<AppSettings, AppSettings> change)
+    {
+        var current = SettingsStore.Read();
+        var next = change(current);
+        return Save(_ => current with
+        {
+            WindowWidth = Math.Clamp(next.WindowWidth, 720, 4000),
+            WindowHeight = Math.Clamp(next.WindowHeight, 480, 3000),
+            IsSidebarCollapsed = next.IsSidebarCollapsed,
+        });
+    }
+
+    /// <summary>The cloud part (only <see cref="SyncService"/>).</summary>
+    internal static AppSettings UpdateCloud(Func<CloudSettings, CloudSettings> change) =>
+        Save(settings => settings with { Cloud = change(settings.Cloud) });
+
+    /// <summary>The protected secrets (only <see cref="SecretService"/>).</summary>
+    internal static AppSettings UpdateSecrets(Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>> change) =>
+        Save(settings => settings with { ProtectedSecrets = change(settings.ProtectedSecrets) });
+
+    /// <summary>The scripts this computer trusts (only <see cref="ScriptTrust"/>).</summary>
+    internal static AppSettings UpdateTrustedScripts(Func<IReadOnlyList<string>, IReadOnlyList<string>> change) =>
+        Save(settings => settings with { TrustedScripts = change(settings.TrustedScripts) });
+
+    /// <summary>The widgets hidden on this computer (only <see cref="WidgetService"/>).</summary>
+    internal static AppSettings UpdateHiddenWidgets(Func<IReadOnlyList<Guid>, IReadOnlyList<Guid>> change) =>
+        Save(settings => settings with { HiddenWidgets = change(settings.HiddenWidgets) });
+
+    private static AppSettings Save(Func<AppSettings, AppSettings> change)
+    {
+        var saved = SettingsStore.Update(change);
+        Changed?.Invoke(null, saved);
+        return saved;
+    }
+
+    private static void Validate(AppSettings settings)
+    {
+        if (!Enum.IsDefined(settings.Theme) || !Enum.IsDefined(settings.Placement) || !Enum.IsDefined(settings.Style))
+        {
+            throw new BusinessException("Diese Auswahl gibt es nicht.");
+        }
+
+        if (settings.FontSize is < MinFontSize or > MaxFontSize || double.IsNaN(settings.FontSize))
+        {
+            throw new BusinessException($"Die Schriftgröße liegt zwischen {MinFontSize:0} und {MaxFontSize:0} Punkt.", nameof(AppSettings.FontSize));
+        }
+
+        if (settings.Spacing is < 0 or > 40 || double.IsNaN(settings.Spacing))
+        {
+            throw new BusinessException("Der Abstand liegt zwischen 0 und 40 Pixel.", nameof(AppSettings.Spacing));
+        }
+
+        if (settings.PlacementOffset is < 0 or > MaxPlacementOffset)
+        {
+            throw new BusinessException($"Der Abstand liegt zwischen 0 und {MaxPlacementOffset} Pixel.", nameof(AppSettings.PlacementOffset));
+        }
+    }
+}
