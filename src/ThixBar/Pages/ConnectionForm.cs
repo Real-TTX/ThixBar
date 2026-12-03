@@ -48,6 +48,7 @@ public sealed class ConnectionForm : UserControl
         this.Use(BackgroundProperty, "Mat.Surface");
         AutomationProperties.SetName(_name, "Name der Datenquelle");
         AutomationProperties.SetName(_secret, "Schlüssel");
+        AutomationProperties.SetName(_url, "Adresse");
         _kindField = FormFields.Field("Art", _kind, nameof(ConnectionInput.Kind));
         _consoleField = FormFields.Field("Konsole", _console, "Console");
         _siteField = FormFields.Field("Standort", _site, nameof(ConnectionInput.Site), "Meist „default“ – bei mehreren Standorten der kurze Name aus der Adresse der Network-Anwendung.");

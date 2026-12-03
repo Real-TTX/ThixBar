@@ -48,7 +48,7 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
   dashboard of Home Assistant, actions, policies, settings, pmset, the engine with a curve per value),
   `SyncTests` (two computers against `FakeCloud`: widgets with their values, looks and own colours and data sources shared; tokens, secret headers,
   trust and hidden widgets never),
-  `UiTests` (a widget from a template with its live preview, the cards of the values with their fields, errors and order, the controls and
+  `UiTests` (a widget from a template with its live preview, every template saved through the form, the cards of the values with their fields, errors and order, the controls and
   colours of the look (bars, rings, curve, the colour picker), a script tested and allowed, a data source made and tested, the window and menu of a
   widget, the window of a room switching, dimming and setting the thermostat, the bar with every control and the width numbers keep and its clicks, the page Darstellung, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.

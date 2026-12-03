@@ -188,13 +188,12 @@ public static class TemplateService
             }),
 
             // ---- Home Assistant ---------------------------------------------------------------------------------------
-            new("ha-light", "Licht", "Ein Licht als Schalter in der Leiste: ein Klick schaltet, im Fenster lässt es sich dimmen.", HomeAssistantCategory, "lightbulb", new WidgetInput
+            new("ha-light", "Licht", "Ein Licht als Schalter in der Leiste: ein Klick schaltet, im Fenster (Rechtsklick › Details) lässt es sich dimmen.", HomeAssistantCategory, "lightbulb", new WidgetInput
             {
                 Name = "Licht Wohnzimmer", IntervalSeconds = 10,
                 Values = [Entity("light.wohnzimmer", "Wohnzimmer", new() { Color = WidgetColor.Amber })],
                 Look = new() { Visual = WidgetVisual.Switch, Icon = "lightbulb", IconColor = WidgetColor.Amber, Label = "Licht" },
                 Click = new() { Kind = ActionKind.ToggleEntity },
-                QuickActions = [new() { Kind = ActionKind.ShowDetails, Label = "Dimmen", Icon = "sun" }],
             }, ConnectionKind.HomeAssistant),
             new("ha-switch", "Steckdose / Schalter", "Ein Schalter von Home Assistant: zeigt an/aus, ein Klick schaltet um.", HomeAssistantCategory, "power", new WidgetInput
             {
@@ -224,7 +223,6 @@ public static class TemplateService
                 Values = [new WidgetValue { Label = "Lichter an", Source = WidgetSource.HomeAssistant, HomeAssistant = new() { Mode = HomeAssistantMode.Count, Domain = "light", CountedState = "on" }, Look = new() { Format = "{value}" } }],
                 Look = new() { Icon = "home", Label = "HA" },
                 Click = new() { Kind = ActionKind.HomeAssistantDashboard, Target = "lovelace/0", Width = 480, Height = 680 },
-                QuickActions = [new() { Kind = ActionKind.ShowDetails, Label = "Details", Icon = "info" }],
             }, ConnectionKind.HomeAssistant),
             new("ha-sensors", "Mehrere Sensoren", "Drei Sensoren derselben Datenquelle in einem Widget, jeder mit seinem Namen – z. B. Temperaturen in drei Räumen.", HomeAssistantCategory, "thermometer", new WidgetInput
             {

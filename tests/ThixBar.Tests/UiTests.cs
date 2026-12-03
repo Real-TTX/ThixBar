@@ -152,6 +152,25 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void Every_template_saves_through_the_form_as_it_comes()
+    {
+        using var data = new TestData();
+        data.AddHomeAssistant();
+        data.AddUniFi();
+        var window = Open();
+        foreach (var template in TemplateService.All)
+        {
+            window.ShowNewWidget(TemplateService.InputFor(template));
+            Settle(window);
+            var form = window.WidgetsPage.Form;
+            Assert.True(form.Save() is not null, $"{template.Id}: {form.Message.Text} {string.Join(" ", Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(form).OfType<MatFormField>().Where(field => field.Error is not null).Select(field => field.Error))}");
+            Assert.Equal(template.Widget.QuickActions.Count, WidgetService.List().Single(widget => widget.TemplateId == template.Id).QuickActions.Count);
+        }
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void The_look_of_a_widget_is_its_control_with_colours_of_the_theme_or_its_own()
     {
         using var data = new TestData();
@@ -190,8 +209,8 @@ public sealed class UiTests
         // "Eigene Farbe": the colour picker has its look (spectrum, sliders, hex)
         form.BackgroundBox.Flyout!.ShowAt(form.BackgroundBox);
         Settle(window, waitLonger: true);
-        var picker = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Avalonia.Controls.Primitives.PopupRoot.GetTopLevel(form.BackgroundBox)!).OfType<ColorView>().FirstOrDefault()
-                     ?? Assert.IsType<ColorView>(((StackPanel)((Flyout)form.BackgroundBox.Flyout).Content!).Children.OfType<ColorView>().Single());
+        var picker = form.BackgroundBox.Picker();
+        Assert.Equal(Avalonia.Media.Color.FromRgb(30, 30, 60), picker.Color);
         Assert.NotEmpty(Avalonia.VisualTree.VisualExtensions.GetVisualChildren(picker));
         form.BackgroundBox.Flyout.Hide();
 

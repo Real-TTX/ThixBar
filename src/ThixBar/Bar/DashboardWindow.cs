@@ -88,7 +88,14 @@ internal sealed class DashboardWindow : Window
                 CloseOnce();
             }
         };
-        Deactivated += (_, _) => CloseOnce();
+        // a click into the page (the browser's own window inside this one) is no click elsewhere
+        Deactivated += (_, _) => Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            if (!IsStillInFront())
+            {
+                CloseOnce();
+            }
+        }, TimeSpan.FromMilliseconds(150));
         Opened += async (_, _) =>
         {
             Place();
@@ -140,6 +147,30 @@ internal sealed class DashboardWindow : Window
             _message.Show(exception.Message, InfoSeverity.Error);
         }
     }
+
+    /// <summary>Whether this window (or the browser inside it) is still in front – Windows only; elsewhere the page is part of the window.</summary>
+    private bool IsStillInFront()
+    {
+        if (IsActive)
+        {
+            return true;
+        }
+
+        if (!OperatingSystem.IsWindows() || TryGetPlatformHandle()?.Handle is not { } own || own == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var front = GetForegroundWindow();
+        return front == own || IsChild(own, front);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsChild(IntPtr parent, IntPtr window);
 
     private void OpenInBrowser()
     {

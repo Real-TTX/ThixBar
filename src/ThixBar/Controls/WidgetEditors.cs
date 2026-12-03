@@ -50,14 +50,9 @@ internal sealed class ColorChoice : Button
 {
     private readonly Border _swatch = new() { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _name = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly ColorView _custom = new()
-    {
-        IsAlphaEnabled = true,
-        IsColorPaletteVisible = false,
-        IsAccentColorsVisible = false,
-        Width = 300,
-    };
+    private readonly StackPanel _flyoutContent = new() { Spacing = 8, Margin = new Thickness(4) };
     private readonly Flyout _flyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
+    private ColorView? _custom;
     private readonly bool _allowNone;
     private WidgetColor _color;
     private bool _loading;
@@ -88,29 +83,12 @@ internal sealed class ColorChoice : Button
             swatches.Children.Add(pick);
         }
 
-        _custom.ColorChanged += (_, e) =>
-        {
-            if (_loading)
-            {
-                return;
-            }
-
-            var picked = e.NewColor;
-            Color = WidgetColor.FromRgb(picked.R, picked.G, picked.B, picked.A);
-            Changed?.Invoke(this, EventArgs.Empty);
-        };
-        _flyout.Content = new StackPanel
-        {
-            Spacing = 8,
-            Margin = new Thickness(4),
-            Children =
-            {
-                Caption("Farben des Themas (hell und dunkel)"),
-                swatches,
-                Caption("Eigene Farbe"),
-                _custom,
-            },
-        };
+        _flyoutContent.Children.Add(Caption("Farben des Themas (hell und dunkel)"));
+        _flyoutContent.Children.Add(swatches);
+        _flyoutContent.Children.Add(Caption("Eigene Farbe"));
+        _flyout.Content = _flyoutContent;
+        // the colour picker is made when it is opened the first time (a form has many colour choices)
+        _flyout.Opening += (_, _) => Picker();
         Flyout = _flyout;
         Color = WidgetColor.Default;
     }
@@ -128,13 +106,46 @@ internal sealed class ColorChoice : Button
             _color = value.IsNone && !_allowNone ? WidgetColor.Default : value;
             _name.Text = Texts.ColorName(_color);
             ApplySwatch();
-            if (_color.TryGetRgb(out var red, out var green, out var blue, out var alpha))
-            {
-                _loading = true;
-                _custom.Color = new Avalonia.Media.Color(alpha, red, green, blue);
-                _loading = false;
-            }
+            ShowInPicker();
         }
+    }
+
+    /// <summary>The picker of "Eigene Farbe" (spectrum, sliders, hex, opacity) – made once.</summary>
+    internal ColorView Picker()
+    {
+        if (_custom is { } existing)
+        {
+            return existing;
+        }
+
+        var picker = new ColorView { IsAlphaEnabled = true, IsColorPaletteVisible = false, IsAccentColorsVisible = false, Width = 300 };
+        picker.ColorChanged += (_, e) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            var picked = e.NewColor;
+            Color = WidgetColor.FromRgb(picked.R, picked.G, picked.B, picked.A);
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
+        _custom = picker;
+        _flyoutContent.Children.Add(picker);
+        ShowInPicker();
+        return picker;
+    }
+
+    private void ShowInPicker()
+    {
+        if (_custom is null || !_color.TryGetRgb(out var red, out var green, out var blue, out var alpha))
+        {
+            return;
+        }
+
+        _loading = true;
+        _custom.Color = new Avalonia.Media.Color(alpha, red, green, blue);
+        _loading = false;
     }
 
     private void ApplySwatch() => _swatch.Background = _color.IsNone ? null : WidgetPalette.Brush(_color, WidgetPalette.IsDark(this));
