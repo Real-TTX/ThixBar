@@ -242,9 +242,11 @@ public sealed class WidgetsPage : UserControl, IBarPage
         _duplicateButton.IsEnabled = !locked && widget is not null;
         _pauseButton.IsEnabled = !locked && widget is not null;
         _pauseButton.Content = new IconLabel { Icon = widget is { IsEnabled: false } ? "play" : "pause", Text = widget is { IsEnabled: false } ? "Aktivieren" : "Pausieren" };
+        Avalonia.Automation.AutomationProperties.SetName(_pauseButton, widget is { IsEnabled: false } ? "Aktivieren" : "Pausieren");
         _hideButton.IsEnabled = widget is not null;
         var hidden = widget is not null && WidgetService.IsHiddenHere(widget.Id);
         _hideButton.Content = new IconLabel { Icon = hidden ? "eye" : "eye-off", Text = hidden ? "Hier einblenden" : "Hier ausblenden" };
+        Avalonia.Automation.AutomationProperties.SetName(_hideButton, hidden ? "Hier einblenden" : "Hier ausblenden");
         _deleteButton.IsEnabled = !locked && widget is not null;
     }
 

@@ -50,6 +50,9 @@ public sealed class UiTests
         var form = page.Form;
         Assert.Same(form, page.Content);
         Assert.Equal("CPU-Last", form.NameBox.Text);
+        // buttons with icon and words carry the words as their name (screen readers, UI Automation)
+        Assert.Equal("Speichern", Avalonia.Automation.AutomationProperties.GetName(form.SaveButton));
+        Assert.Equal("Jetzt testen", Avalonia.Automation.AutomationProperties.GetName(form.TestButton));
         WaitUntil(window, () => form.PreviewState.StartsWith("Gelesen um", StringComparison.Ordinal));
         Assert.Equal("CPU 23 %", form.Preview.WindowsStrip.Chips.Single().Text);
         Save(window, "widget-new");

@@ -118,20 +118,27 @@ public static class PageLayout
     };
 
     /// <summary>The primary button (Speichern, Anlegen, Ausführen …).</summary>
-    public static Button Primary(string icon, string text) => new Button { Content = new IconLabel { Icon = icon, Text = text } }.Themed("MatButton.Primary");
+    public static Button Primary(string icon, string text) => Named(new Button { Content = new IconLabel { Icon = icon, Text = text } }.Themed("MatButton.Primary"), text);
 
-    public static Button Button(string icon, string text) => new() { Content = new IconLabel { Icon = icon, Text = text } };
+    public static Button Button(string icon, string text) => Named(new Button { Content = new IconLabel { Icon = icon, Text = text } }, text);
 
     /// <summary>The delete button: red, with the gap before it.</summary>
     public static Button Delete(string text = "Löschen")
     {
-        var button = new Button { Content = new IconLabel { Icon = "trash", Text = text } }.Themed("MatButton.Danger");
+        var button = Named(new Button { Content = new IconLabel { Icon = "trash", Text = text } }.Themed("MatButton.Danger"), text);
         ActionBar.SetSeparated(button, true);
         return button;
     }
 
     /// <summary>"Zurück" (Esc).</summary>
-    public static Button Back() => new() { Content = new IconLabel { Icon = "back", Text = "Zurück" }, IsCancel = true };
+    public static Button Back() => Named(new Button { Content = new IconLabel { Icon = "back", Text = "Zurück" }, IsCancel = true }, "Zurück");
+
+    /// <summary>A button with an icon and words gets the words as its name: screen readers and UI Automation find it (also when the bar shows only its icon).</summary>
+    public static Button Named(Button button, string name)
+    {
+        Avalonia.Automation.AutomationProperties.SetName(button, name);
+        return button;
+    }
 
     /// <summary>
     /// Shows the error of the business layer at its field (switching to the tab that holds it), or in <paramref name="message"/> when no field matches.

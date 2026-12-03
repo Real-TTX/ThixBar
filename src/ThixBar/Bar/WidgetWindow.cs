@@ -65,7 +65,7 @@ internal sealed class WidgetWindow : BarPopup
             CloseOnce();
             App.Instance.ShowMainWindow(window => window.ShowWidget(_widgetId));
         };
-        var hide = PageLayout.Button("eye-off", "Hier ausblenden");
+        var hide = PageLayout.Button("eye-off", "Ausblenden");
         ToolTip.SetTip(hide, "Nur auf diesem Computer ausblenden – die anderen Geräte zeigen es weiter.");
         hide.Click += (_, _) =>
         {
