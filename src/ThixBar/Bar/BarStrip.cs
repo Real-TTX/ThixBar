@@ -124,6 +124,11 @@ internal sealed class BarStrip : StackPanel
         get => _dark;
         set
         {
+            if (_dark == value)
+            {
+                return;
+            }
+
             _dark = value;
             foreach (var chip in _chips.Values)
             {

@@ -28,6 +28,7 @@ public static partial class TaskbarItems
     private static IReadOnlyList<TaskbarSpan>? _items;
     private static Thread? _thread;
     private static volatile bool _watching;
+    private static volatile bool _known;
 
     /// <summary>Raised (on the scanning thread) when what the task bar shows changed.</summary>
     public static event EventHandler? Changed;
@@ -44,12 +45,32 @@ public static partial class TaskbarItems
         }
     }
 
-    /// <summary>Looks at the task bar while <paramref name="on"/> (the bar sits in it), else rests.</summary>
+    /// <summary>
+    /// The task bar was looked at since watching began: <see cref="Items"/> is what it shows (or null: UI Automation does not answer here). Until
+    /// then the bar waits – it would not know where the buttons are.
+    /// </summary>
+    public static bool IsKnown => _known;
+
+    /// <summary>Looks at the task bar while <paramref name="on"/> (the bar sits in it), else rests – and forgets, so a later look starts fresh.</summary>
     public static void Watch(bool on)
     {
         var was = _watching;
         _watching = on;
-        if (!on || was)
+        if (!on)
+        {
+            if (was)
+            {
+                _known = false;
+                lock (Gate)
+                {
+                    _items = null;
+                }
+            }
+
+            return;
+        }
+
+        if (was)
         {
             return;
         }
@@ -94,6 +115,7 @@ public static partial class TaskbarItems
     {
         IUIAutomation? automation = null;
         var again = false;
+        var failures = 0;
         while (true)
         {
             var woken = Wake.WaitOne(!_watching ? Timeout.Infinite : again ? 900 : 3000);
@@ -114,24 +136,43 @@ public static partial class TaskbarItems
             {
                 automation ??= Create();
                 items = Scan(automation);
+                failures = 0;
             }
-            catch (Exception exception) when (exception is COMException or InvalidCastException or InvalidOperationException)
+            catch (Exception exception) when (exception is not OutOfMemoryException)
             {
+                // Explorer restarted, a button went while it was read, UI Automation timed out: a fresh start, and the last good look stays
+                // (a single failure must not let the bar spread over the buttons) – only when it keeps failing is the task bar unknown
                 Log.Warning($"The task bar could not be read: {exception.Message}");
-                automation = null; // Explorer restarted, or UI Automation is gone: a fresh start next time
+                Release(automation);
+                automation = null;
+                again = true;
+                failures++;
+                if (failures < 3 && Items is not null)
+                {
+                    continue;
+                }
+
                 items = null;
             }
 
             bool changed;
             lock (Gate)
             {
-                changed = !Same(_items, items);
+                changed = !Same(_items, items) || !_known;
                 _items = items;
             }
 
-            if (changed)
+            _known = _watching;
+            try
             {
-                Changed?.Invoke(null, EventArgs.Empty);
+                if (changed)
+                {
+                    Changed?.Invoke(null, EventArgs.Empty);
+                }
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Log.Warning($"A listener of the task bar failed: {exception.Message}");
             }
         }
     }
@@ -182,9 +223,10 @@ public static partial class TaskbarItems
             found.GetLength(out var count);
             for (var index = 0; index < Math.Min(count, 400); index++)
             {
-                found.GetElement(index, out var element);
+                IUIAutomationElement? element = null;
                 try
                 {
+                    found.GetElement(index, out element);
                     element.GetCurrentControlType(out var type);
                     if (type is not (ButtonType or SplitButtonType or MenuItemType or EditType or ComboBoxType))
                     {
@@ -197,6 +239,10 @@ public static partial class TaskbarItems
                     {
                         Add(rect);
                     }
+                }
+                catch (COMException)
+                {
+                    // this button went while it was read (a program ended): the others still count
                 }
                 finally
                 {
@@ -214,7 +260,7 @@ public static partial class TaskbarItems
         return TaskbarSpace.Merge(spans);
     }
 
-    /// <summary>Lets go of an object of Explorer at once (not when the collector comes by).</summary>
+    /// <summary>Lets go of an object of Explorer at once (not when the collector comes by: each is a unique instance for this).</summary>
     private static void Release(object? item)
     {
         if (item is ComObject comObject)
@@ -254,7 +300,7 @@ public static partial class TaskbarItems
 
         void GetRootElement();
 
-        void ElementFromHandle(IntPtr window, out IUIAutomationElement element);
+        void ElementFromHandle(IntPtr window, [MarshalUsing(typeof(UniqueComInterfaceMarshaller<IUIAutomationElement>))] out IUIAutomationElement element);
 
         void ElementFromPoint();
 
@@ -278,7 +324,7 @@ public static partial class TaskbarItems
 
         void GetRawViewCondition();
 
-        void GetControlViewCondition(out IUIAutomationCondition condition);
+        void GetControlViewCondition([MarshalUsing(typeof(UniqueComInterfaceMarshaller<IUIAutomationCondition>))] out IUIAutomationCondition condition);
     }
 
     [GeneratedComInterface]
@@ -293,7 +339,7 @@ public static partial class TaskbarItems
     {
         void GetLength(out int length);
 
-        void GetElement(int index, out IUIAutomationElement element);
+        void GetElement(int index, [MarshalUsing(typeof(UniqueComInterfaceMarshaller<IUIAutomationElement>))] out IUIAutomationElement element);
     }
 
     [GeneratedComInterface]
@@ -306,7 +352,7 @@ public static partial class TaskbarItems
 
         void FindFirst();
 
-        void FindAll(int scope, IUIAutomationCondition condition, out IUIAutomationElementArray found);
+        void FindAll(int scope, IUIAutomationCondition condition, [MarshalUsing(typeof(UniqueComInterfaceMarshaller<IUIAutomationElementArray>))] out IUIAutomationElementArray found);
 
         void FindFirstBuildCache();
 
@@ -384,7 +430,7 @@ public static partial class TaskbarItems
     }
 
     [LibraryImport("ole32.dll")]
-    private static partial int CoCreateInstance(in Guid classId, IntPtr outer, uint context, in Guid interfaceId, out IUIAutomation? automation);
+    private static partial int CoCreateInstance(in Guid classId, IntPtr outer, uint context, in Guid interfaceId, [MarshalUsing(typeof(UniqueComInterfaceMarshaller<IUIAutomation>))] out IUIAutomation? automation);
 
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial IntPtr FindWindowW(string? className, string? windowName);

@@ -26,6 +26,7 @@ internal sealed class BarPreview : StackPanel
     private readonly TextBlock _macClock = Clock();
     private readonly StackPanel _programs = new() { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
     private readonly Viewbox _windowsFit;
+    private readonly Grid _windowsContent = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,*,Auto"), ColumnSpacing = 14 };
     private readonly bool _isLive;
     private int _rebuildPosted;
 
@@ -70,6 +71,9 @@ internal sealed class BarPreview : StackPanel
     {
         var left = placement == BarPlacement.TaskbarLeft;
         Grid.SetColumn(_windowsFit, left ? 0 : 2);
+        // the widgets get all the room beside the programs, the other side only what it needs
+        _windowsContent.ColumnDefinitions[0].Width = left ? GridLength.Star : GridLength.Auto;
+        _windowsContent.ColumnDefinitions[2].Width = left ? GridLength.Auto : GridLength.Star;
         _windowsFit.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
     }
 
@@ -148,7 +152,7 @@ internal sealed class BarPreview : StackPanel
     /// <summary>The task bar: widgets on the left | Start and programs | widgets on the right | clock.</summary>
     private Grid WindowsRow()
     {
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*,Auto"), ColumnSpacing = 14 };
+        var content = _windowsContent;
         content.Children.Add(_windowsFit);
         Grid.SetColumn(_programs, 1);
         content.Children.Add(_programs);

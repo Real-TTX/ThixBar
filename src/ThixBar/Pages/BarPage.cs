@@ -149,7 +149,8 @@ public sealed class BarPage : UserControl, IBarPage
                 choice.IsChecked = choice.Tag is BarPlacement placement && placement == settings.Placement;
             }
 
-            _offset.Maximum = Math.Max(1000, settings.PlacementOffset);
+            // the scale only grows (a drag in the task bar can go further): never while the slider is held
+            _offset.Maximum = Math.Max(_offset.Maximum, settings.PlacementOffset);
             _offset.Value = settings.PlacementOffset;
             _offsetText.Text = $"{settings.PlacementOffset} px";
             _offsetReset.IsVisible = settings.PlacementOffset > 0;

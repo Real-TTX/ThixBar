@@ -11,7 +11,9 @@ public static class SettingsService
 {
     public const double MinFontSize = 9;
     public const double MaxFontSize = 18;
-    public const int MaxPlacementOffset = 2000;
+
+    /// <summary>The largest distance of the bar from its end (physical pixels: wider than any screen, so a drag is never cut).</summary>
+    public const int MaxPlacementOffset = 16384;
 
     /// <summary>Raised after every saved change (any thread).</summary>
     public static event EventHandler<AppSettings>? Changed;

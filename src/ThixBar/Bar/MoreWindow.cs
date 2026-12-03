@@ -15,7 +15,7 @@ internal sealed class MoreWindow : BarPopup
     public MoreWindow(IReadOnlyCollection<Guid> widgets)
     {
         Title = "ThixBar – Weitere Widgets";
-        _strip = new BarStrip { Only = widgets.ToHashSet(), Spacing = 4 };
+        _strip = new BarStrip { Only = widgets.ToHashSet() };
         _strip.Orientation = Orientation.Vertical;
         _strip.HorizontalAlignment = HorizontalAlignment.Stretch;
         _strip.ChipClicked += (_, chip) => ChipClicked?.Invoke(this, chip);

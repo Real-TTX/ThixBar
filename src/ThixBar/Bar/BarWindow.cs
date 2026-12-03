@@ -32,6 +32,17 @@ internal sealed class BarWindow : Window
     private PixelPoint? _pressedAt;
     private PixelPoint _pressedPosition;
     private bool _dragging;
+    private Placed _placed;
+    private TaskbarInfo? _placedOn;
+
+    /// <summary>Where <see cref="Place"/> put the bar last – what dragging moves (a setting for the task bar on a vertical one floats at the top).</summary>
+    private enum Placed
+    {
+        Hidden,
+        Taskbar,
+        BottomRight,
+        Top,
+    }
 
     public BarWindow()
     {
@@ -65,7 +76,6 @@ internal sealed class BarWindow : Window
                     TaskbarItems.Refresh();
                     Dispatcher.UIThread.Post(KeepOnTop);
                 });
-                TaskbarItems.Changed += OnTaskbarChanged;
             }
 
             Place();
@@ -73,6 +83,10 @@ internal sealed class BarWindow : Window
         SizeChanged += (_, _) => Place();
         WidgetEngine.WidgetsChanged += OnWidgetsChanged;
         SettingsService.Changed += OnSettingsChanged;
+        if (OperatingSystem.IsWindows())
+        {
+            TaskbarItems.Changed += OnTaskbarChanged;
+        }
     }
 
     public event EventHandler<WidgetChip>? ChipClicked;
@@ -152,7 +166,12 @@ internal sealed class BarWindow : Window
 
         var scaling = RenderScaling > 0 ? RenderScaling : 1;
         BarSpot? spot = null;
-        if (!hide && inTaskbar && taskbar is { } found)
+        if (!hide && inTaskbar && OperatingSystem.IsWindows() && !TaskbarItems.IsKnown)
+        {
+            // the first look at the task bar is a moment away: until then the bar does not know where the buttons are
+            hide = true;
+        }
+        else if (!hide && inTaskbar && taskbar is { } found)
         {
             // the free place of the task bar nearest to where the person wants the widgets (none at all: the bar waits for room)
             var wanted = (int)Math.Ceiling(_strip.NaturalWidth * scaling);
@@ -165,6 +184,7 @@ internal sealed class BarWindow : Window
 
         if (hide)
         {
+            _placed = Placed.Hidden;
             if (IsVisible)
             {
                 Hide();
@@ -187,6 +207,7 @@ internal sealed class BarWindow : Window
             _strip.Fit(room.Width / scaling);
             var widthPixels = (int)Math.Ceiling(Bounds.Width * scaling);
             Position = new PixelPoint(room.XFor(widthPixels), bar.Top);
+            (_placed, _placedOn) = (Placed.Taskbar, bar);
         }
         else if (Screens.Primary is { } screen)
         {
@@ -201,6 +222,7 @@ internal sealed class BarWindow : Window
             Position = placement == BarPlacement.FloatingBottomRight
                 ? new PixelPoint(Math.Max(area.X + margin, area.Right - widthPixels - margin - settings.PlacementOffset), area.Bottom - heightPixels - margin)
                 : new PixelPoint(area.X + (area.Width - widthPixels) / 2, area.Y + margin);
+            _placed = placement == BarPlacement.FloatingBottomRight ? Placed.BottomRight : Placed.Top;
         }
 
         KeepOnTop();
@@ -208,8 +230,7 @@ internal sealed class BarWindow : Window
 
     // ---- Dragging the bar: in the task bar left or right and how far from the end, floating bottom right how far from the right ----------------
 
-    private bool CanDrag => OperatingSystem.IsWindows() && SettingsService.Get().Placement is BarPlacement.TaskbarLeft or BarPlacement.TaskbarRight or BarPlacement.FloatingBottomRight
-                            && !AccessPolicy.IsConfigurationLocked;
+    private bool CanDrag => OperatingSystem.IsWindows() && _placed is Placed.Taskbar or Placed.BottomRight && !AccessPolicy.IsConfigurationLocked;
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -262,15 +283,18 @@ internal sealed class BarWindow : Window
         Drop();
     }
 
-    /// <summary>Where the bar may be dragged (pixels): the place for widgets in the task bar, the screen when floating.</summary>
+    /// <summary>Where the bar may be dragged (pixels): the place for widgets in the task bar, the screen within its margins when floating.</summary>
     private (int Left, int Right) DragRange(double scaling)
     {
-        if (SettingsService.Get().Placement is BarPlacement.TaskbarLeft or BarPlacement.TaskbarRight && OperatingSystem.IsWindows() && Taskbar.Find() is { IsHorizontal: true } bar)
+        if (_placed == Placed.Taskbar && _placedOn is { } bar)
         {
             return TaskbarSpace.Ends(bar, scaling);
         }
 
-        return Screens.Primary is { } screen ? (screen.WorkingArea.X, screen.WorkingArea.Right) : (Position.X, Position.X + (int)(Bounds.Width * scaling));
+        var margin = (int)(10 * scaling);
+        return Screens.Primary is { } screen
+            ? (screen.WorkingArea.X + margin, screen.WorkingArea.Right - margin)
+            : (Position.X, Position.X + (int)(Bounds.Width * scaling));
     }
 
     /// <summary>The bar was let go: its side and distance become the setting (where it would cover a button, it moves to the nearest free place).</summary>
@@ -279,10 +303,9 @@ internal sealed class BarWindow : Window
         EndDrag();
         var scaling = RenderScaling > 0 ? RenderScaling : 1;
         var width = (int)Math.Ceiling(Bounds.Width * scaling);
-        var settings = SettingsService.Get();
         try
         {
-            if (settings.Placement is BarPlacement.TaskbarLeft or BarPlacement.TaskbarRight && OperatingSystem.IsWindows() && Taskbar.Find() is { IsHorizontal: true } bar)
+            if (_placed == Placed.Taskbar && _placedOn is { } bar)
             {
                 var (left, offset) = TaskbarSpace.SideOf(bar, Position.X, width, scaling);
                 SettingsService.Update(current => current with
@@ -291,7 +314,7 @@ internal sealed class BarWindow : Window
                     PlacementOffset = Math.Min(offset, SettingsService.MaxPlacementOffset),
                 });
             }
-            else if (Screens.Primary is { } screen)
+            else if (_placed == Placed.BottomRight && Screens.Primary is { } screen)
             {
                 var offset = screen.WorkingArea.Right - (int)(10 * scaling) - (Position.X + width);
                 SettingsService.Update(current => current with { PlacementOffset = Math.Clamp(offset, 0, SettingsService.MaxPlacementOffset) });
