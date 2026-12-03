@@ -111,6 +111,25 @@ public static class TaskbarSpace
         return (left, Math.Max(0, offset));
     }
 
+    /// <summary>
+    /// Windows in front that are never "a program in full screen" although they cover the screen: the desktop (after Win+D or a click on it), the
+    /// task bars, task view and Alt+Tab, the start and search panels.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NotFullScreen = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow", "MultitaskingViewFrame",
+        "TaskSwitcherWnd", "ForegroundStaging", "Windows.UI.Core.CoreWindow", "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow",
+    };
+
+    /// <summary>
+    /// The window in front (its class, whether it has a title bar, left/right, top and bottom) is a program in full screen on the task bar's screen:
+    /// it covers all of it (also when it spans several screens), has no title bar – a maximized window has one, also under a task bar that hides
+    /// itself – and it is not the desktop or a part of the shell.
+    /// </summary>
+    public static bool IsFullScreen(string windowClass, bool framed, TaskbarSpan window, int windowTop, int windowBottom, TaskbarSpan screen, int screenTop, int screenBottom) =>
+        !framed && !NotFullScreen.Contains(windowClass)
+        && window.Left <= screen.Left && window.Right >= screen.Right && windowTop <= screenTop && windowBottom >= screenBottom;
+
     /// <summary>Stretches that touch or overlap become one, left to right.</summary>
     public static IReadOnlyList<TaskbarSpan> Merge(IEnumerable<TaskbarSpan> spans)
     {

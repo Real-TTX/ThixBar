@@ -27,14 +27,19 @@ same on every device. UI language German; code, comments and identifiers English
 
 Where the widgets sit:
 - **Windows:** a tool window that never takes the focus (`BarWindow`), in the task bar on its right (before the notification area) or its left
-  (Shell_TrayWnd / TrayNotifyWnd via SHAppBarMessage, kept above the task bar after every foreground change, light/dark like the task bar), or
+  (the windows Shell_TrayWnd / TrayNotifyWnd and their screen, kept above the task bar, light/dark like the task bar), or
   floating (bottom right above the task bar, or at the top). In the task bar it **never covers Start, the search, the programs or the widgets of
   Windows**: `TaskbarItems` reads their buttons through UI Automation (a thread of its own, every 3 s and soon after a foreground change; source-
   generated COM, `IUIAutomation`) and `TaskbarSpace` (pure arithmetic, tested) puts the bar into the free place nearest to the side and distance
   the person set – it stays on its side as long as that place shows one widget and "+n"; widgets that do not fit go behind the chip "+n"
-  (`BarStrip.Fit`, `MoreWindow`). Dragging the bar with the mouse sets side and distance. Every chip of a row is as high as the tallest. It steps
-  aside in full screen (SHQueryUserNotificationState) and with a task bar that hides itself (then only floating). No deskband (gone in Windows 11),
-  no injection into Explorer, no SetParent into the task bar.
+  (`BarStrip.Fit`, `MoreWindow`); with no room at all it floats just above the task bar. Dragging the bar with the mouse sets side and
+  distance. Every chip of a row is as high as the tallest. **It stays visible:** a guard (120 ms, local window-manager calls only) raises it when
+  Explorer put the task bar over it again (after Win+D, a click on the task bar, Start or search closing) and shows it again when the system
+  minimized or hid it; it is excluded from Aero Peek and cannot be minimized; every placing is guarded (an exception would stop an Avalonia
+  timer for good); `Taskbar.Find` never sends a message to Explorer on the UI thread (a hanging Explorer would freeze the bar). It steps aside
+  in full screen on its screen (`Taskbar.IsFullScreenAppRunning`: Direct3D / presentation, or a window in front covering the whole screen – not
+  the desktop after Win+D, not the shell; `TaskbarSpace.IsFullScreen` is the tested rule) and with a task bar that hides itself (then only
+  floating). No deskband (gone in Windows 11), no injection into Explorer, no SetParent into the task bar.
 - **macOS:** one NSStatusItem per widget (`MacStatusItems`, Objective-C runtime: a target class of ThixBar's own receives the clicks), the icon as a
   template image, the text as an attributed title in the widget's colours; or the floating bar.
 

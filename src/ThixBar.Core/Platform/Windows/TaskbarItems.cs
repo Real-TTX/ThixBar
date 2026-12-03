@@ -51,22 +51,16 @@ public static partial class TaskbarItems
     /// </summary>
     public static bool IsKnown => _known;
 
-    /// <summary>Looks at the task bar while <paramref name="on"/> (the bar sits in it), else rests – and forgets, so a later look starts fresh.</summary>
+    /// <summary>
+    /// Looks at the task bar while <paramref name="on"/> (the bar sits in it), else rests – keeping the last look, so a bar coming back (after a
+    /// full-screen program) shows at once where it was; the next look a moment later corrects it.
+    /// </summary>
     public static void Watch(bool on)
     {
         var was = _watching;
         _watching = on;
         if (!on)
         {
-            if (was)
-            {
-                _known = false;
-                lock (Gate)
-                {
-                    _items = null;
-                }
-            }
-
             return;
         }
 
@@ -162,7 +156,7 @@ public static partial class TaskbarItems
                 _items = items;
             }
 
-            _known = _watching;
+            _known = true;
             try
             {
                 if (changed)

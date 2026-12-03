@@ -1027,6 +1027,22 @@ public sealed class CoreTests : IDisposable
         var scaled = new TaskbarInfo(0, 1008, 2304, 1080, TaskbarEdge.Bottom, 1990, IsAutoHide: false);
         Assert.Equal((12, 1978), TaskbarSpace.Ends(scaled, 1.5));
 
+        // full screen: a window without a title bar covering the whole screen – not the desktop after Win+D, not a maximized window
+        var screen = new TaskbarSpan(0, 1920);
+        Assert.True(TaskbarSpace.IsFullScreen("Chrome_WidgetWin_1", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        Assert.True(TaskbarSpace.IsFullScreen("UnrealWindow", framed: false, new(-8, 1928), -8, 1088, screen, 0, 1080));
+        // a remote desktop over two screens covers the task bar's screen, too
+        Assert.True(TaskbarSpace.IsFullScreen("TscShellContainerClass", framed: false, new(-2560, 1920), 0, 1440, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("WorkerW", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("Progman", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("XamlExplorerHostIslandWindow", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        // maximized: the task bar stays free – and under a task bar that hides itself the title bar tells it apart
+        Assert.False(TaskbarSpace.IsFullScreen("Chrome_WidgetWin_1", framed: true, new(-8, 1928), -8, 1040, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("Notepad", framed: true, new(-8, 1928), -8, 1088, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("Notepad", framed: true, new(100, 900), 100, 700, screen, 0, 1080));
+        // a window on the other screen only
+        Assert.False(TaskbarSpace.IsFullScreen("VLC", framed: false, new(1920, 4480), 0, 1440, screen, 0, 1080));
+
         // dropped after dragging: the nearer end and the distance from it
         Assert.Equal((true, 92), TaskbarSpace.SideOf(bar, 100, 200, 1));
         Assert.Equal((false, 119), TaskbarSpace.SideOf(bar, 1000, 200, 1));

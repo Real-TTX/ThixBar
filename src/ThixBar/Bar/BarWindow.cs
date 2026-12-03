@@ -18,15 +18,21 @@ namespace ThixBar.Bar;
 /// of its own: the chips sit on the task bar, in its light or dark – and never on Start, the search or the buttons of the programs: it takes the
 /// free place nearest to where the person wants it (<see cref="TaskbarSpace"/>, <see cref="TaskbarItems"/>), and when the widgets do not fit there
 /// the first ones show with "+n" for the rest. Dragging it with the mouse moves it (left or right, how far from the end). It is a tool window that
-/// never takes the focus, is put above the task bar again whenever another window comes to the front, follows the task bar when it moves or
-/// changes its size, and steps aside while a program runs in full screen; with a task bar that hides itself only the floating places show it (the
-/// task bar would cover it half the time).
+/// never takes the focus and cannot be minimized, is put above the task bar again whenever another window comes to the front (and a moment later:
+/// the task bar raises itself after Win+D or a click on it), shows itself again when the system minimized or hid it, follows the task bar when it
+/// moves or changes its size, and steps aside while a program runs in full screen on its screen (not for the desktop after Win+D); with a task bar
+/// that hides itself only the floating places show it (the task bar would cover it half the time). Without any room in the task bar it floats just
+/// above it instead of going away.
 /// </summary>
 internal sealed class BarWindow : Window
 {
     private readonly BarStrip _strip = new();
     private readonly Border _frame = new() { VerticalAlignment = VerticalAlignment.Stretch };
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private readonly DispatcherTimer _guard = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private DateTimeOffset _lastFailure;
+    private int _raised;
+    private IntPtr _handle;
     private IDisposable? _foregroundWatch;
     private bool _wanted;
     private PixelPoint? _pressedAt;
@@ -42,6 +48,9 @@ internal sealed class BarWindow : Window
         Taskbar,
         BottomRight,
         Top,
+
+        /// <summary>No room in the task bar: just above it, bottom right, until there is.</summary>
+        AboveTaskbar,
     }
 
     public BarWindow()
@@ -64,11 +73,14 @@ internal sealed class BarWindow : Window
         AddHandler(PointerMovedEvent, OnMoved, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, OnReleased, RoutingStrategies.Tunnel);
         AddHandler(PointerCaptureLostEvent, (_, _) => EndDrag(), RoutingStrategies.Direct);
-        _timer.Tick += (_, _) => Place();
+        // a tick that throws would stop an Avalonia timer for good: every place call is guarded (SafePlace)
+        _timer.Tick += (_, _) => SafePlace();
+        _guard.Tick += (_, _) => Guard();
         Opened += (_, _) =>
         {
             if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.Handle is { } handle && handle != IntPtr.Zero)
             {
+                _handle = handle;
                 Taskbar.MakeToolWindow(handle);
                 Taskbar.KeepOnTop(handle);
                 _foregroundWatch ??= Taskbar.WatchForeground(() =>
@@ -78,9 +90,9 @@ internal sealed class BarWindow : Window
                 });
             }
 
-            Place();
+            SafePlace();
         };
-        SizeChanged += (_, _) => Place();
+        SizeChanged += (_, _) => SafePlace();
         WidgetEngine.WidgetsChanged += OnWidgetsChanged;
         SettingsService.Changed += OnSettingsChanged;
         if (OperatingSystem.IsWindows())
@@ -105,19 +117,25 @@ internal sealed class BarWindow : Window
         if (wanted)
         {
             _timer.Start();
+            if (OperatingSystem.IsWindows())
+            {
+                _guard.Start();
+            }
         }
         else
         {
             _timer.Stop();
+            _guard.Stop();
         }
 
-        Place();
+        SafePlace();
     }
 
     /// <summary>Ends the bar for good (the application ends).</summary>
     public void Shutdown()
     {
         _timer.Stop();
+        _guard.Stop();
         _foregroundWatch?.Dispose();
         if (OperatingSystem.IsWindows())
         {
@@ -130,16 +148,65 @@ internal sealed class BarWindow : Window
         Close();
     }
 
-    private void OnWidgetsChanged(object? sender, EventArgs e) => Ui.Post(Place);
+    private void OnWidgetsChanged(object? sender, EventArgs e) => Ui.Post(SafePlace);
 
-    private void OnSettingsChanged(object? sender, AppSettings settings) => Ui.Post(Place);
+    private void OnSettingsChanged(object? sender, AppSettings settings) => Ui.Post(SafePlace);
 
-    private void OnTaskbarChanged(object? sender, EventArgs e) => Ui.Post(Place);
+    private void OnTaskbarChanged(object? sender, EventArgs e) => Ui.Post(SafePlace);
+
+    /// <summary>Places the bar; a failure is logged (once a minute) and never stops the bar from being placed again.</summary>
+    private void SafePlace()
+    {
+        try
+        {
+            Place();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            if (AppClock.UtcNow - _lastFailure > TimeSpan.FromMinutes(1))
+            {
+                _lastFailure = AppClock.UtcNow;
+                Log.Error("The bar could not be placed.", exception);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Eight times a second, cheap and local (a few calls of the window manager, no message to Explorer): the bar shows again when the system minimized or hid it, and comes up when the task bar lies on it
+    /// (Explorer raises the task bar after Win+D and other moments without another window coming to the front).
+    /// </summary>
+    private void Guard()
+    {
+        var handle = _handle;
+        if (handle == IntPtr.Zero || _placed is Placed.Hidden || !IsVisible || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        try
+        {
+            var restored = !Taskbar.IsShown(handle) && Taskbar.EnsureShown(handle);
+            if (restored || Taskbar.IsBelowTaskbar(handle))
+            {
+                Taskbar.KeepOnTop(handle);
+                if (++_raised is 1 or 10 or 100 or 1000)
+                {
+                    Log.Info($"The bar came up again over the task bar ({_raised}×{(restored ? ", it had been minimized or hidden" : "")}).");
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Log.Warning($"The bar could not be kept above the task bar: {exception.Message}");
+        }
+    }
 
     private void KeepOnTop()
     {
         if (IsVisible && OperatingSystem.IsWindows() && TryGetPlatformHandle()?.Handle is { } handle && handle != IntPtr.Zero)
         {
+            // minimized or hidden by the system (Win+D, Win+M) while it should show: back, without the focus
+            Taskbar.EnsureShown(handle);
             Taskbar.KeepOnTop(handle);
         }
     }
@@ -179,8 +246,10 @@ internal sealed class BarWindow : Window
             var useful = (int)Math.Ceiling(_strip.FirstWidth * scaling);
             var items = OperatingSystem.IsWindows() ? TaskbarItems.Items : null;
             spot = TaskbarSpace.Place(found, items, placement == BarPlacement.TaskbarLeft, wanted, settings.PlacementOffset, minimum, scaling, useful);
-            hide = spot is null;
         }
+
+        // no room at all in the task bar (a small screen full of programs): just above it instead of gone
+        var aboveTaskbar = !hide && inTaskbar && spot is null;
 
         if (hide)
         {
@@ -193,15 +262,16 @@ internal sealed class BarWindow : Window
             return;
         }
 
-        var dark = inTaskbar ? OperatingSystem.IsWindows() && !Taskbar.UsesLightTaskbar() : WidgetPalette.IsDark(this);
+        var onTaskbar = inTaskbar && !aboveTaskbar;
+        var dark = onTaskbar ? OperatingSystem.IsWindows() && !Taskbar.UsesLightTaskbar() : WidgetPalette.IsDark(this);
         _strip.Dark = dark;
-        StyleFrame(inTaskbar, dark);
+        StyleFrame(onTaskbar, dark);
         if (!IsVisible)
         {
             Show();
         }
 
-        if (inTaskbar && taskbar is { } bar && spot is { } room)
+        if (onTaskbar && taskbar is { } bar && spot is { } room)
         {
             Height = bar.Height / scaling;
             _strip.Fit(room.Width / scaling);
@@ -215,14 +285,16 @@ internal sealed class BarWindow : Window
             var area = screen.WorkingArea;
             var margin = (int)(10 * scaling);
             var frame = _frame.Padding.Left + _frame.Padding.Right + _frame.BorderThickness.Left + _frame.BorderThickness.Right;
-            var space = placement == BarPlacement.FloatingBottomRight ? area.Width - 2 * margin - settings.PlacementOffset : area.Width - 2 * margin;
+            var bottomRight = placement == BarPlacement.FloatingBottomRight || aboveTaskbar;
+            var offset = placement == BarPlacement.FloatingBottomRight ? settings.PlacementOffset : 0;
+            var space = bottomRight ? area.Width - 2 * margin - offset : area.Width - 2 * margin;
             _strip.Fit(Math.Max(_strip.MoreWidth, space / scaling - frame));
             var widthPixels = (int)Math.Ceiling(Bounds.Width * scaling);
             var heightPixels = (int)Math.Ceiling(Height * scaling);
-            Position = placement == BarPlacement.FloatingBottomRight
-                ? new PixelPoint(Math.Max(area.X + margin, area.Right - widthPixels - margin - settings.PlacementOffset), area.Bottom - heightPixels - margin)
+            Position = bottomRight
+                ? new PixelPoint(Math.Max(area.X + margin, area.Right - widthPixels - margin - offset), area.Bottom - heightPixels - margin)
                 : new PixelPoint(area.X + (area.Width - widthPixels) / 2, area.Y + margin);
-            _placed = placement == BarPlacement.FloatingBottomRight ? Placed.BottomRight : Placed.Top;
+            _placed = aboveTaskbar ? Placed.AboveTaskbar : bottomRight ? Placed.BottomRight : Placed.Top;
         }
 
         KeepOnTop();
@@ -325,7 +397,7 @@ internal sealed class BarWindow : Window
             Log.Warning($"The bar could not be moved: {exception.Message}");
         }
 
-        Place();
+        SafePlace();
     }
 
     private void EndDrag()
