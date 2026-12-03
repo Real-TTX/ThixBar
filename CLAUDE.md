@@ -65,7 +65,7 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - **The MatCloud contract** (`src/ThixBar.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixBar.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. ThixBar was
   registered with contract 1.19.0 (app id `bar`).
-- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.2.0): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.4.0): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The widget icons the sprite lacks (cpu, thermometer, memory, battery, zap, lightbulb, wifi …) are ThixBar's own (`Bar/WidgetIcons.cs`, installed
   as resources `MatIcon.<name>`): content of the widgets, not chrome.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixBar/Assets`
@@ -81,7 +81,8 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
   Models/              BarEntity (+ Widget with Values, WidgetInput, Connection, ConnectionInput), Widgets (WidgetSource and the options of each source,
                        WidgetValue + ValueLook, WidgetLook (WidgetVisual, GraphStyle, TextPlacement), WidgetAction, WidgetStatus, EntityState,
                        ValueReading, WidgetReading + ReadingSegment/ReadingDetail, EntityChoice, WidgetTemplate, BarPlacement, WidgetStyle), WidgetColor
-                       (theme key or hex, JSON also the numbers of 0.1), AppSettings (+ CloudSettings: the bar, HiddenWidgets, TrustedScripts, secrets),
+                       (theme key or hex, JSON also the numbers of 0.1), AppSettings (+ CloudSettings: the bar, HiddenWidgets, TrustedScripts, secrets, the main window
+                       WindowX / WindowY / WindowWidth / WindowHeight / WindowMode – MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it),
                        BusinessException
   Business/            WidgetService (CRUD, order, duplicate, pause, hide here, Preview = checked but unsaved, all rules per value – errors name
                        "Value{n}.{Field}" –, UsesConnection, HomeAssistantOf), HomeAssistantEntities (entities from states, switch / dim / thermostat /
@@ -107,7 +108,9 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
                        bar, tool window, keep on top, foreground hook), Windows/ShellLink, Mac/ObjC, Mac/MacStatusItems (NSStatusItem per widget)
 src/ThixBar            (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine and the bar host, a notification when a widget turns red
-  MainWindow           MatTitleBar (in the middle "n Widgets aktiv" = pause / resume), MatNav: Widgets, Vorlagen, Datenquellen, Darstellung, Einstellungen;
+  MainWindow           starts where it was (MatWindow.RestorePlacement: off the screens connected now centred in its default size, maximised
+                       or full screen again on the screen where it was – else the primary one – with normal bounds that fit; PlacementChanged →
+                       SettingsService.Remember); MatTitleBar (in the middle "n Widgets aktiv" = pause / resume), MatNav: Widgets, Vorlagen, Datenquellen, Darstellung, Einstellungen;
                        foot: cloud state, version = About; IBarPage.Refresh (F5); Ctrl/Cmd+1…4, +N new widget, +, settings, +B fold
   Bar/                 BarHost (Windows: BarWindow; macOS: MenuBarHost or the floating BarWindow; clicks, one popup at a time, the dashboard window),
                        BarWindow, MenuBarHost (a text widget as attributed title, the others as a picture of the chip), BarStrip (a row of chips, live),
