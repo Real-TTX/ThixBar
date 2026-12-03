@@ -632,8 +632,20 @@ public sealed class CoreTests : IDisposable
         Assert.Equal([("Prozesse", "212"), ("Dienste", "97")], several.Values.Select(value => (value.Label, value.Text)));
         Assert.Equal(WidgetColor.Green, several.Values[1].Color);
 
+        // the file holds exactly the code whose hash is trusted: every line end "\n" (a lone "\r" too – zsh would read it as one line)
+        string? written = null;
+        _data.ProgramAnswer = (_, arguments) =>
+        {
+            written = File.ReadAllText(arguments[^1]);
+            return new ProcessResult(0, "1", "");
+        };
+        var lines = WidgetService.Update(widget.Id, WidgetService.ToInput(widget) with { Values = [Script("eins\rzwei", shell)] });
+        await WidgetEngine.ReadOnceAsync(lines);
+        Assert.EndsWith("eins\nzwei", written, StringComparison.Ordinal);
+        Assert.Equal("eins\nzwei", lines.Values[0].Script.Code);
+
         _data.ProgramAnswer = (_, _) => new ProcessResult(3, "", "Zugriff verweigert\nmehr");
-        Assert.Equal("Das Skript endete mit Code 3: Zugriff verweigert", (await WidgetEngine.ReadOnceAsync(widget)).Error);
+        Assert.Equal("Das Skript endete mit Code 3: Zugriff verweigert", (await WidgetEngine.ReadOnceAsync(lines)).Error);
     }
 
     [Fact]

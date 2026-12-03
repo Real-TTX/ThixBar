@@ -29,6 +29,9 @@ internal sealed class EntityRow : Border
     private MatIcon? _icon;
     private int _sending;
     private bool _sliderHeld;
+
+    /// <summary>The controls show a change Home Assistant refused (the dimmer was still held): the next reading puts them right.</summary>
+    private bool _showsRefused;
     private bool _loading;
 
     public EntityRow(EntityState entity)
@@ -56,10 +59,12 @@ internal sealed class EntityRow : Border
     public void Update(EntityState entity)
     {
         if (_pending is not null || _debounce.IsEnabled || _sending > 0 || _sliderHeld || DateTime.UtcNow - _lastTouched < TimeSpan.FromMilliseconds(300)
-            || Same(entity, _entity))
+            || Same(entity, _entity) && !_showsRefused)
         {
             return;
         }
+
+        _showsRefused = false;
 
         if (!SameControls(entity, _entity))
         {
@@ -313,9 +318,20 @@ internal sealed class EntityRow : Border
     private Slider HeldSlider(Slider slider)
     {
         slider.AddHandler(PointerPressedEvent, (_, _) => _sliderHeld = true, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
-        slider.AddHandler(PointerReleasedEvent, (_, _) => _sliderHeld = false, Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
-        slider.AddHandler(PointerCaptureLostEvent, (_, _) => _sliderHeld = false, Avalonia.Interactivity.RoutingStrategies.Direct | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        slider.AddHandler(PointerReleasedEvent, (_, _) => Released(), Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        slider.AddHandler(PointerCaptureLostEvent, (_, _) => Released(), Avalonia.Interactivity.RoutingStrategies.Direct | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         return slider;
+    }
+
+    /// <summary>The thumb is let go: a change refused meanwhile shows what Home Assistant last reported.</summary>
+    private void Released()
+    {
+        _sliderHeld = false;
+        if (_showsRefused && _pending is null && !_debounce.IsEnabled && _sending == 0)
+        {
+            _showsRefused = false;
+            Build();
+        }
     }
 
     private async Task Send(Func<Task> call, EntityState? expected, bool rebuild = false)
@@ -343,6 +359,10 @@ internal sealed class EntityRow : Border
             if (_pending is null && !_debounce.IsEnabled && !_sliderHeld)
             {
                 Build();
+            }
+            else
+            {
+                _showsRefused = true;
             }
 
             Acted?.Invoke(this, exception.Message);

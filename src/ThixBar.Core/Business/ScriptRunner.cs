@@ -48,7 +48,8 @@ public static partial class ScriptRunner
         var folder = Path.Combine(AppPaths.DataDirectory, "scripts");
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, $"{widget.Id:N}-{Guid.NewGuid():N}{extension}");
-        var text = prelude + code.Replace("\r\n", "\n");
+        // exactly the code whose hash is trusted: every line end as "\n" (a lone "\r" would be one line for zsh but two for the trust)
+        var text = prelude + ScriptTrust.Normalized(code);
         if (extension == ".cmd")
         {
             text = text.Replace("\n", "\r\n");
