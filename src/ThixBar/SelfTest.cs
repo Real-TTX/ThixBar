@@ -136,11 +136,12 @@ internal static class SelfTest
             }
         });
 
+        // a cold Windows PowerShell on a CI runner (virus scanner, first start) may take far longer than on a computer in use: two minutes
         await Check(OperatingSystem.IsWindows() ? "script (Windows PowerShell, JSON output)" : "script (zsh)", async () =>
         {
             var input = OperatingSystem.IsWindows()
-                ? new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.PowerShell, Code = "@{ text = 'läuft'; value = 6 * 7; status = 'ok' } | ConvertTo-Json -Compress" } }
-                : new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.Shell, Code = "echo \"$((6 * 7)) °C\"" } };
+                ? new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.PowerShell, Code = "@{ text = 'läuft'; value = 6 * 7; status = 'ok' } | ConvertTo-Json -Compress", TimeoutSeconds = 120 } }
+                : new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.Shell, Code = "echo \"$((6 * 7)) °C\"", TimeoutSeconds = 120 } };
             var (reading, _) = await WidgetEngine.TestAsync(input, null);
             Ensure(reading.Status != WidgetStatus.Error && reading.Value == 42, $"script: {reading.Error}{reading.Text}");
             return reading.Text;
