@@ -47,9 +47,6 @@ internal static class BarSyncItems
         return new SyncItemDto { Collection = collection, Key = key, Data = data, UpdatedAt = row.ClientUpdateDate };
     }
 
-    /// <summary>Whether the stored widget was edited with values and controls (not only taken over from 0.1).</summary>
-    private static bool IsOfToday(EntityKind kind, Guid id) => kind == EntityKind.Widget && BarStore.Find<Widget>(id) is { Legacy: false };
-
     /// <summary>What only this device knew of a row the cloud deleted.</summary>
     private static void ForgetDeviceData(EntityKind kind, Guid id)
     {
@@ -74,15 +71,20 @@ internal static class BarSyncItems
         }
 
         var local = BarStore.StateOf(kind, id);
-        if (local is { } known && known.Updated >= item.UpdatedAt)
+        var fromLegacy = item.Collection == EntityKinds.LegacyWidgets;
+        var incoming = item.IsDeleted || item.Data is null ? null : BarStore.Deserialize(kind, item.Data);
+        var localWidget = kind == EntityKind.Widget && local is { IsDeleted: false } ? BarStore.Find<Widget>(id) : null;
+
+        // a widget of today replaces a copy of 0.1 here even when that copy is newer (a 0.1 write this computer took before it knew "widgets2")
+        var todayOverLegacy = localWidget is { Legacy: true } && incoming is Widget { Legacy: false };
+        if (local is { } known && known.Updated >= item.UpdatedAt && !todayOverLegacy)
         {
             return;
         }
 
-        var fromLegacy = item.Collection == EntityKinds.LegacyWidgets;
-        if (fromLegacy && !item.IsDeleted && item.Data is not null && local is { IsDeleted: false } && IsOfToday(kind, id))
+        if ((fromLegacy || incoming is Widget { Legacy: true }) && incoming is not null && localWidget is { Legacy: false })
         {
-            // a computer still on 0.1 wrote its old copy back (a move, an interval): it cannot carry values or controls – the widget here stays
+            // a copy of 0.1 (from "widgets", or passed on unchanged) cannot carry values or controls: the widget of today here stays
             return;
         }
 
@@ -100,7 +102,7 @@ internal static class BarSyncItems
             return;
         }
 
-        if (BarStore.Deserialize(kind, item.Data) is not { } entity || entity.Id != id)
+        if (incoming is not { } entity || entity.Id != id)
         {
             Log.Warning($"Sync: item {item.Collection}/{item.Key} could not be read");
             return;

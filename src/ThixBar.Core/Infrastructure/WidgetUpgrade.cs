@@ -158,11 +158,23 @@ internal static class WidgetUpgrade
             {
                 first.Add(before);
                 second.Add(group[at..].Replace("{value2}", "{value}", StringComparison.Ordinal));
+                continue;
             }
-            else
+
+            // {value2} first: what follows it up to the first value's text is the second's ("↑ {value2} {unit} ↓ {value} {unit}")
+            var rest = group[(at + "{value2}".Length)..];
+            var next = new[] { rest.IndexOf("{value}", StringComparison.Ordinal), rest.IndexOf("{text}", StringComparison.Ordinal) }
+                .Where(index => index >= 0).DefaultIfEmpty(-1).Min();
+            if (next < 0)
             {
                 second.Add(group.Replace("{value2}", "{value}", StringComparison.Ordinal));
+                continue;
             }
+
+            var close = next > 0 ? rest.LastIndexOf('}', next - 1) : -1;
+            var cut = close >= 0 ? close + 1 : next;
+            second.Add(group[..(at + "{value2}".Length + cut)].Replace("{value2}", "{value}", StringComparison.Ordinal));
+            first.Add(rest[cut..]);
         }
 
         static string Clean(IEnumerable<string> parts) => string.Join(" ", parts.Select(part => part.Trim()).Where(part => part.Length > 0));

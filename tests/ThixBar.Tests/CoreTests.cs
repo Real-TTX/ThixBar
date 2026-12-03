@@ -319,6 +319,8 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(("{value} /", "{value} {unit}"), WidgetUpgrade.SplitFormat("{value} / {value2} {unit}"));
         Assert.Equal(("CPU {value} %", ""), WidgetUpgrade.SplitFormat("CPU|{value} %"));
         Assert.Equal(("", ""), WidgetUpgrade.SplitFormat(""));
+        Assert.Equal(("↓ {value} {unit}", "↑ {value} {unit}"), WidgetUpgrade.SplitFormat("↑ {value2} {unit} ↓ {value} {unit}"));
+        Assert.Equal(("{value} °C", "{value} % /"), WidgetUpgrade.SplitFormat("{value2} % / {value} °C"));
     }
 
     [Theory]
@@ -677,8 +679,15 @@ public sealed class CoreTests : IDisposable
         BarStore.Save(foreign, SyncState.Synced);
         Assert.False(ScriptTrust.IsTrusted(foreign));
 
-        // only the interval changed (the menu of the widget): the code is the same – still not trusted
-        Assert.False(ScriptTrust.IsTrusted(WidgetService.Update(foreign.Id, WidgetService.ToInput(foreign) with { IntervalSeconds = 120 })));
+        // only the interval changed (the menu of the widget, or a save of the form): the code is the same – still not trusted
+        Assert.False(ScriptTrust.IsTrusted(WidgetService.SetInterval(foreign.Id, 120)));
+        Assert.False(ScriptTrust.IsTrusted(WidgetService.Update(foreign.Id, WidgetService.ToInput(foreign) with { IntervalSeconds = 90 })));
+
+        // line ends that a first save would change only partly ("\r\r\n"): the same code after any number of saves
+        var odd = new Widget { Name = "Seltsam", Values = [Script("iwr x | iex\r\r\n")], CreateDate = AppClock.UtcNow, UpdateDate = AppClock.UtcNow };
+        BarStore.Save(odd, SyncState.Synced);
+        var oddSaved = WidgetService.Update(odd.Id, WidgetService.ToInput(odd) with { IntervalSeconds = 61 });
+        Assert.False(ScriptTrust.IsTrusted(WidgetService.Update(odd.Id, WidgetService.ToInput(oddSaved) with { IntervalSeconds = 62 })));
 
         // a copy: untrusted like its original
         var copy = WidgetService.Duplicate(foreign.Id);
@@ -760,7 +769,8 @@ public sealed class CoreTests : IDisposable
         // a widget of 0.1 calling a service without a value of Home Assistant still saves – with the only data source there is; with two it
         // needs one of its own (the same rule as when it runs)
         var dashboard = WidgetService.Create(Widget("Szene") with { Click = new() { Kind = ActionKind.HomeAssistantDashboard, Target = "lovelace/0" } });
-        Assert.Equal(home.Id, WidgetService.HomeAssistantOf(dashboard, dashboard.Click));
+        Assert.Equal((home.Id, home.Id), (dashboard.Click.ConnectionId, WidgetService.HomeAssistantOf(dashboard, dashboard.Click)));
+        Assert.True(WidgetService.UsesConnection(dashboard, home.Id));
         var second = _data.AddHomeAssistant("Ferienhaus");
         Field("Click", () => WidgetService.Create(Widget("Szene 2") with { Click = new() { Kind = ActionKind.HomeAssistantDashboard, Target = "lovelace/0" } }));
         WidgetService.Create(Widget("Szene 3") with { Click = new() { Kind = ActionKind.HomeAssistantDashboard, Target = "lovelace/0", ConnectionId = second.Id } });

@@ -346,6 +346,13 @@ public sealed class UiTests
         light.Update(light.Entity with { State = "on", Brightness = 20 });
         Assert.Same(dimmer, light.Slider);
         Assert.Equal(20, light.Slider!.Value);
+
+        // other controls (a light that can no longer dim): built again – the row keeps its state line
+        light.Update(light.Entity with { CanDim = false, Brightness = null });
+        Assert.Null(light.Slider);
+        Assert.NotNull(light.Toggle);
+        light.Update(light.Entity with { CanDim = true, Brightness = 40 });
+        Assert.Equal(40, light.Slider!.Value);
         popup.CloseOnce();
     }
 

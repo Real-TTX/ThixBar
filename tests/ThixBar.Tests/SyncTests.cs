@@ -175,6 +175,35 @@ public sealed class SyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_widget_of_today_wins_over_a_newer_copy_of_0_1_on_a_computer_that_had_taken_it()
+    {
+        // a widget of 0.1, edited on Anna's computer with values (widgets2)
+        _anna.Use();
+        var oldId = Guid.NewGuid();
+        var old = $$"""{"id":"{{oldId}}","name":"Netz","source":"System","system":{"metric":"Network"},"look":{"format":"↓ {value} {unit}|↑ {value2} {unit}"},"intervalSeconds":2}""";
+        _cloud.Put("widgets", oldId.ToString("D"), old, DateTimeOffset.UtcNow);
+        await _anna.ConnectAsync();
+        await _anna.SyncAsync();
+        Thread.Sleep(20);
+        WidgetService.Update(oldId, WidgetService.ToInput(WidgetService.Get(oldId)!) with { Values = [.. WidgetService.Get(oldId)!.Values, Inputs.Ping()] });
+        await _anna.SyncAsync();
+
+        // the laptop, still on 0.1 then, moved its copy later (a newer write to "widgets") – then it is updated and reads the cloud again
+        await _laptop.ConnectAsync();
+        Thread.Sleep(20);
+        _cloud.Put("widgets", oldId.ToString("D"), old.Replace("\"intervalSeconds\":2", "\"intervalSeconds\":5"), DateTimeOffset.UtcNow);
+        _laptop.Use();
+        SettingsService.UpdateCloud(cloud => cloud with { LastRevision = 0, SyncFormat = 0 });
+        await _laptop.SyncAsync();
+        await _laptop.SyncAsync();
+        Assert.Equal(3, WidgetService.Get(oldId)!.Values.Count);
+
+        // and Anna keeps her values too
+        await _anna.SyncAsync();
+        Assert.Equal(3, WidgetService.Get(oldId)!.Values.Count);
+    }
+
+    [Fact]
     public async Task A_deletion_on_a_computer_still_on_0_1_reaches_the_widgets_of_today_too()
     {
         _anna.Use();

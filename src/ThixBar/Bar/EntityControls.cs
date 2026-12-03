@@ -145,6 +145,8 @@ internal sealed class EntityRow : Border
         Target = null;
         var name = new TextBlock { Text = entity.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         _state.Text = StateText(entity);
+        // the state line is the row's own: a second build takes it from the first one's panel
+        (_state.Parent as Panel)?.Children.Remove(_state);
         var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, _state } };
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
         head.Children.Add(icon);
@@ -337,6 +339,12 @@ internal sealed class EntityRow : Border
         }
         catch (BusinessException exception)
         {
+            // Home Assistant did not do it: the row shows again what it last reported (unless the person is already at the next change)
+            if (_pending is null && !_debounce.IsEnabled && !_sliderHeld)
+            {
+                Build();
+            }
+
             Acted?.Invoke(this, exception.Message);
         }
         finally

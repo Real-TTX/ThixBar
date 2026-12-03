@@ -95,6 +95,27 @@ public static class WidgetService
     }
 
     /// <summary>On (read and shown on every computer) or paused.</summary>
+    /// <summary>How often the widget is read (its menu in the bar). A widget of 0.1 stays one: its copy of 0.1 carries an interval too.</summary>
+    public static Widget SetInterval(Guid id, int seconds)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        var widget = BarStore.Find<Widget>(id) ?? throw new BusinessException("Dieses Widget gibt es nicht mehr.");
+        if (seconds is < MinIntervalSeconds or > MaxIntervalSeconds)
+        {
+            throw new BusinessException($"Das Intervall liegt zwischen {MinIntervalSeconds} Sekunde und 24 Stunden.", nameof(WidgetInput.IntervalSeconds));
+        }
+
+        if (widget.IntervalSeconds == seconds)
+        {
+            return widget;
+        }
+
+        var changed = widget with { IntervalSeconds = seconds, UpdateDate = AppClock.Stamp() };
+        BarStore.Save(changed);
+        DataEvents.Raise(EntityKind.Widget, id);
+        return changed;
+    }
+
     public static Widget SetEnabled(Guid id, bool enabled)
     {
         AccessPolicy.EnsureConfigurationEditable();
@@ -447,7 +468,7 @@ public static class WidgetService
             throw new BusinessException("Die Laufzeit liegt zwischen 1 und 600 Sekunden.", ValueField(index, "ScriptTimeout"));
         }
 
-        return options with { Code = options.Code.Replace("\r\n", "\n") };
+        return options with { Code = ScriptTrust.Normalized(options.Code) };
     }
 
     private static PingSourceOptions CheckPing(PingSourceOptions options, int index)
@@ -599,14 +620,19 @@ public static class WidgetService
         }
 
         var usesConnection = action.Kind is ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard;
+        // an action that took the only data source keeps it: it shows as used (no delete under it) and a second data source changes nothing
+        var connectionId = action.ConnectionId == Guid.Empty && !values.Any(value => value.Source == WidgetSource.HomeAssistant)
+                           && ConnectionService.OfKind(ConnectionKind.HomeAssistant) is [var only]
+            ? only.Id
+            : action.ConnectionId;
         return action with
         {
             Label = action.Label.Trim(),
             Icon = action.Icon.Trim(),
             Target = target,
             Argument = argument,
-            Code = action.Kind == ActionKind.RunScript ? action.Code.Replace("\r\n", "\n") : "",
-            ConnectionId = usesConnection ? action.ConnectionId : Guid.Empty,
+            Code = action.Kind == ActionKind.RunScript ? ScriptTrust.Normalized(action.Code) : "",
+            ConnectionId = usesConnection ? connectionId : Guid.Empty,
             Width = action.Kind == ActionKind.HomeAssistantDashboard ? action.Width : new WidgetAction().Width,
             Height = action.Kind == ActionKind.HomeAssistantDashboard ? action.Height : new WidgetAction().Height,
         };

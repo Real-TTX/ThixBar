@@ -93,9 +93,9 @@ public static class ScriptTrust
         _ => null,
     };
 
-    /// <summary>Code as WidgetService saves it: line ends "\n".</summary>
-    internal static string Normalized(string code) => code.Replace("\r\n", "\n", StringComparison.Ordinal);
+    /// <summary>Code as WidgetService saves it: every line end "\n" – the same after a second time ("\r\r\n" too), so saving never changes it.</summary>
+    internal static string Normalized(string code) => code.ReplaceLineEndings("\n");
 
     internal static string Key(Guid widgetId, string code) =>
-        $"{widgetId:D}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code.Replace("\r\n", "\n")))).ToLowerInvariant()}";
+        $"{widgetId:D}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Normalized(code)))).ToLowerInvariant()}";
 }

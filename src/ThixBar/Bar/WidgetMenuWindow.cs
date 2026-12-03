@@ -58,10 +58,7 @@ internal sealed class WidgetMenuWindow : BarPopup
 
     private void SetInterval(int seconds)
     {
-        if (WidgetService.Get(_widgetId) is { } widget)
-        {
-            WidgetService.Update(_widgetId, WidgetService.ToInput(widget) with { IntervalSeconds = seconds });
-        }
+        WidgetService.SetInterval(_widgetId, seconds);
     }
 
     private Button Item(string icon, string text, Action action, bool enabled = true)
