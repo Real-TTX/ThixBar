@@ -52,6 +52,14 @@ internal sealed class ValueEditor : Border
     private readonly TextBox _attribute = FormFields.TextBox("leer: der Zustand (z. B. current_temperature)");
     private readonly AutoCompleteBox _area = new() { MinWidth = 300, FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 0, Watermark = "Wohnzimmer" };
     private readonly TextBlock _entityState = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _energyHint = new()
+    {
+        Text = "Nichts einzustellen: ThixBar übernimmt, was im Energie-Dashboard von Home Assistant eingetragen ist – Netz, Solar, Akku, Haus, Gas, "
+               + "Wasser und Geräte; die Leistung jetzt aus seinen Leistungssensoren, die Energie von heute aus seiner Statistik. Als Darstellung passt „Energiefluss“.",
+        FontSize = MatTokens.Type.FsSm,
+        TextWrapping = TextWrapping.Wrap,
+        IsVisible = false,
+    };
     private readonly ComboBox _unifiConnection = new() { MinWidth = 300 };
     private readonly ComboBox _unifiMetric = new() { ItemsSource = Enum.GetValues<UniFiMetric>().Select(Texts.UniFiMetricName).ToList(), MinWidth = 300 };
     private readonly ComboBox _webConnection = new() { MinWidth = 300 };
@@ -107,6 +115,7 @@ internal sealed class ValueEditor : Border
         this.Use(BorderBrushProperty, "Mat.Border").Use(BackgroundProperty, "Mat.Surface2");
         _summary.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _entityState.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        _energyHint.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _chevron.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
         AutomationProperties.SetName(_source, "Quelle");
         AutomationProperties.SetName(_script, "Skript");
@@ -157,7 +166,7 @@ internal sealed class ValueEditor : Border
         _sourcePanels[WidgetSource.System] = Column(Field("Messwert", _metric, "Metric"), _driveField, _adapterField);
         _sourcePanels[WidgetSource.HomeAssistant] = Column(
             ConnectionRow(_haConnection, ConnectionKind.HomeAssistant),
-            Field("Art", _haMode, "HaMode"), _entityField, _entitiesField, _domainField, _countedStateField, _attributeField, _areaField, _entityState);
+            Field("Art", _haMode, "HaMode"), _entityField, _entitiesField, _domainField, _countedStateField, _attributeField, _areaField, _energyHint, _entityState);
         _sourcePanels[WidgetSource.UniFi] = Column(ConnectionRow(_unifiConnection, ConnectionKind.UniFi), Field("Messwert", _unifiMetric, "UniFiMetric"));
         _sourcePanels[WidgetSource.Web] = Column(
             ConnectionRow(_webConnection, ConnectionKind.Web, optional: true),
@@ -524,6 +533,7 @@ internal sealed class ValueEditor : Border
         _entitiesField.IsVisible = mode == HomeAssistantMode.Sum;
         _domainField.IsVisible = _countedStateField.IsVisible = mode == HomeAssistantMode.Count;
         _areaField.IsVisible = mode == HomeAssistantMode.Area;
+        _energyHint.IsVisible = mode == HomeAssistantMode.Energy;
         _headerNameField.IsVisible = ConnectionOf(_webConnection) == Guid.Empty;
         _entityState.IsVisible = _entityState.Text is { Length: > 0 };
     }

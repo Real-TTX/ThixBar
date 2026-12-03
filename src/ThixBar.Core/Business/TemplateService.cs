@@ -251,6 +251,14 @@ public static class TemplateService
                 Click = Details(),
                 QuickActions = [new() { Kind = ActionKind.HomeAssistantService, Label = "Alle aus", Icon = "power", Target = "light.turn_off", Argument = "all" }, Refresh()],
             }, ConnectionKind.HomeAssistant),
+            new("ha-energy-flow", "Energiefluss", "Das Energie-Dashboard von Home Assistant, so wie es dort eingerichtet ist – nichts einzustellen: Solar, Haus, Netz und Akku jetzt und heute, mit dem Fluss dazwischen.", HomeAssistantCategory, "zap", new WidgetInput
+            {
+                Name = "Energiefluss", IntervalSeconds = 10,
+                Values = [new WidgetValue { Label = "Energie", Source = WidgetSource.HomeAssistant, HomeAssistant = new() { Mode = HomeAssistantMode.Energy } }],
+                Look = new() { Visual = WidgetVisual.Flow, Icon = "zap", IconColor = WidgetColor.Amber, ShowIcon = false },
+                Click = Details(),
+                QuickActions = [new() { Kind = ActionKind.HomeAssistantDashboard, Label = "Energie-Dashboard", Icon = "dashboard", Target = "energy", Width = 1100, Height = 760 }, Refresh()],
+            }, ConnectionKind.HomeAssistant),
             new("ha-energy", "Energie", "Die Leistung mehrerer Steckdosen oder Zähler zusammen (W / kWh) – als Kurve.", HomeAssistantCategory, "zap", new WidgetInput
             {
                 Name = "Stromverbrauch", IntervalSeconds = 15,

@@ -43,7 +43,7 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-widgets", "main-widget", "main-widget-values", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-bar",
-        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-menu", "toast",
+        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-energy", "widget-menu", "toast",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -315,6 +315,13 @@ internal static class Snapshot
         Save(roomWindow, folder, $"widget-room-{theme}.png", report);
         roomWindow.CloseOnce();
 
+        var energy = WidgetService.List().First(widget => widget.TemplateId == "ha-energy-flow");
+        var energyWindow = new Bar.WidgetWindow(energy.Id);
+        energyWindow.Show();
+        Settle(energyWindow, waitLonger: true);
+        Save(energyWindow, folder, $"widget-energy-{theme}.png", report);
+        energyWindow.CloseOnce();
+
         var menu = new Bar.WidgetMenuWindow(wan.Id, () => { });
         menu.Show();
         Settle(menu, waitLonger: true);
@@ -379,7 +386,7 @@ internal static class Snapshot
         report.Written.Add(name);
     }
 
-    /// <summary>Pins clock, version and computer name and keeps tokens, policies and autostart in memory.</summary>
+    /// <summary>Pins clock (and the dots of the energy flow), version and computer name and keeps tokens, policies and autostart in memory.</summary>
     private static IDisposable Isolate()
     {
         AppClock.Pin(Moment);
@@ -389,8 +396,10 @@ internal static class Snapshot
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
         SystemStats.ForTests = new SystemStatsFake();
+        Bar.FlowClock.PinnedSeconds = 0.35; // the dots of the energy flow stand still
         return new Restore(() =>
         {
+            Bar.FlowClock.PinnedSeconds = null;
             SystemStats.ForTests = null;
             ProcessRunner.ForTests = null;
             AccessPolicy.UsePolicyReaderForTests(null);

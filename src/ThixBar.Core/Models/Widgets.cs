@@ -65,6 +65,12 @@ public enum HomeAssistantMode
 
     /// <summary>A room (an area of Home Assistant): its temperature and lights in the bar, every entity of it in the window.</summary>
     Area = 3,
+
+    /// <summary>
+    /// The energy dashboard of Home Assistant as it is set up there – nothing to choose: the home, the sun, the grid and the battery now and today,
+    /// the flows between them, gas, water and the devices.
+    /// </summary>
+    Energy = 4,
 }
 
 public enum UniFiMetric
@@ -165,6 +171,9 @@ public enum WidgetVisual
 
     /// <summary>A switch (on / off) of an entity of Home Assistant – a click switches it.</summary>
     Switch = 5,
+
+    /// <summary>The flow of energy (the energy dashboard of Home Assistant): sun, home and grid with moving dots between them, the battery.</summary>
+    Flow = 6,
 }
 
 public enum GraphStyle
@@ -583,6 +592,9 @@ public sealed record ValueReading
 
     /// <summary>The entities of Home Assistant behind the value (one, a room, the ones counted) – the window switches and sets them.</summary>
     public IReadOnlyList<EntityState> Entities { get; init; } = [];
+
+    /// <summary>The energy dashboard of Home Assistant behind the value (its flow now and today), or null.</summary>
+    public EnergyFlow? Energy { get; init; }
 }
 
 /// <summary>
@@ -623,6 +635,10 @@ public sealed record WidgetReading
 
     [JsonIgnore]
     public string Unit => Values.Count > 0 ? Values[0].Unit : "";
+
+    /// <summary>The energy dashboard of Home Assistant one of the values reads (the flow the bar and the window draw), or null.</summary>
+    [JsonIgnore]
+    public EnergyFlow? Energy => Values.Select(value => value.Energy).FirstOrDefault(energy => energy is not null);
 
     /// <summary>The whole text in one line (tests, accessibility, the menu bar of macOS): the parts with a space between them.</summary>
     [JsonIgnore]

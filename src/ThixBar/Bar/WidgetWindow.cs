@@ -25,6 +25,8 @@ internal sealed class WidgetWindow : BarPopup
     private readonly TextBlock _source = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ToggleSwitch _enabled = new() { OnContent = "Aktiv", OffContent = "Pausiert", VerticalAlignment = VerticalAlignment.Center };
     private readonly WrapPanel _tiles = new() { Orientation = Orientation.Horizontal };
+    private readonly EnergyFlowView _energy = new();
+    private readonly Border _energyCard = Card();
     private readonly StackPanel _entities = new() { Spacing = 0 };
     private readonly Border _entitiesCard = Card();
     private readonly HistoryChart _chart = new() { Height = 150 };
@@ -58,6 +60,8 @@ internal sealed class WidgetWindow : BarPopup
         _enabled.IsCheckedChanged += (_, _) => SetEnabled(_enabled.IsChecked == true);
 
         _chartCard.Child = new StackPanel { Children = { _chart, _legend } };
+        _energyCard.Child = _energy;
+        _energyCard.IsVisible = false;
         _entitiesCard.Child = _entities;
         _entitiesCard.Padding = new Thickness(12, 4);
         _detailsCard.Child = _details;
@@ -85,7 +89,7 @@ internal sealed class WidgetWindow : BarPopup
             Width = 440,
             Margin = new Thickness(18, 16),
             Spacing = 12,
-            Children = { header, _message, _trustButton, _tiles, _entitiesCard, _chartCard, _detailsCard, _quickActions, actions, _footer },
+            Children = { header, _message, _trustButton, _energyCard, _tiles, _entitiesCard, _chartCard, _detailsCard, _quickActions, actions, _footer },
         };
         Opened += (_, _) => WidgetEngine.ReadingChanged += OnReading;
         Closed += (_, _) => WidgetEngine.ReadingChanged -= OnReading;
@@ -102,6 +106,9 @@ internal sealed class WidgetWindow : BarPopup
     public IReadOnlyList<Button> QuickActionButtons => _quickActions.Children.OfType<Button>().ToList();
 
     public HistoryChart Chart => _chart;
+
+    /// <summary>The flow of the energy dashboard (an energy widget), or null.</summary>
+    public EnergyFlowView? Energy => _energyCard.IsVisible ? _energy : null;
 
     public InfoBar Message => _message;
 
@@ -138,6 +145,12 @@ internal sealed class WidgetWindow : BarPopup
 
         ShowTiles(widget, reading, history, dark);
         ShowEntities(reading);
+        // the energy dashboard: its flow instead of the tiles (they would say the same)
+        _energyCard.IsVisible = reading?.Energy is not null;
+        if (reading?.Energy is { } flow)
+        {
+            _energy.Show(flow);
+        }
         var values = reading?.Values ?? [];
         var series = values.Select((value, index) => new ChartSeries(value.Key, WidgetFormat.SeriesColor(value, index), value.Max is null ? null : value.Min, value.Max)).ToList();
         var shared = widget.Look.SharedScale && values.Select(value => value.Unit).Distinct().Count() <= 1;
@@ -211,17 +224,23 @@ internal sealed class WidgetWindow : BarPopup
     private void ShowTiles(Widget widget, WidgetReading? reading, IReadOnlyList<HistoryPoint> history, bool dark)
     {
         _tiles.Children.Clear();
-        var values = reading?.Values ?? [];
+        // with the energy flow on top, the tiles show only the values of other sources (each keeps its place for its colour)
+        var all = reading?.Values ?? [];
+        var shown = Enumerable.Range(0, all.Count).Where(index => reading?.Energy is null || all[index].Energy is null).ToList();
+        _tiles.IsVisible = reading?.Energy is null || shown.Count > 0;
+        var values = shown.Select(index => all[index]).ToList();
         if (values.Count == 0)
         {
             values = [new ValueReading { Text = reading is null ? "…" : "–", Color = WidgetColor.Muted, Status = reading?.Status ?? WidgetStatus.Unknown }];
+            shown = [0];
         }
 
         var columns = values.Count switch { 1 => 1, 2 or 4 => 2, _ => 3 };
         var width = Math.Floor((440 - 10.0 * (columns - 1)) / columns);
-        for (var index = 0; index < Math.Min(values.Count, 8); index++)
+        for (var place = 0; place < Math.Min(values.Count, 8); place++)
         {
-            var value = values[index];
+            var value = values[place];
+            var index = shown[place];
             var caption = value.Label.Length > 0 ? value.Label : reading is null ? "Wert" : Texts.StatusName(value.Status);
             if (value.Status is WidgetStatus.Warning or WidgetStatus.Critical && value.Label.Length > 0)
             {
@@ -256,7 +275,7 @@ internal sealed class WidgetWindow : BarPopup
             var tile = Card();
             tile.Tag = value.Text;
             tile.Width = width;
-            tile.Margin = new Thickness(0, 0, (index + 1) % columns == 0 ? 0 : 10, 10);
+            tile.Margin = new Thickness(0, 0, (place + 1) % columns == 0 ? 0 : 10, 10);
             tile.Child = content;
             _tiles.Children.Add(tile);
         }

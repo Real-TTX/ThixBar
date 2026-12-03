@@ -13,6 +13,11 @@ Kurven, den Schaltern von Home Assistant, Details und Schnellaktionen:
   alles darin im Fenster); im Fenster **schalten** (Licht, Steckdose, Ventilator), **dimmen**, **Thermostat** (Soll-Temperatur mit − / +, Modus),
   Rollos, Szenen, Player; als Klick **schalten** oder **das Dashboard** von Home Assistant in einem eigenen Fenster öffnen (angemeldet mit dem Token
   der Datenquelle)
+- **Energiefluss – das Energie-Dashboard von Home Assistant ohne Einrichtung:** ThixBar liest, was dort eingetragen ist (Netz, Solar, Akku, Haus,
+  Gas, Wasser, Geräte), die Leistung jetzt aus den Leistungssensoren des Dashboards (ab Home Assistant 2025.12) und die Energie von heute aus seiner
+  Statistik – die Flüsse dazwischen gerechnet wie Home Assistant selbst. In der Leiste Sonne → Haus → Netz mit laufenden Punkten und der Ladung des
+  Akkus; im Fenster der Energiefluss wie im Dashboard (Kreise, Linien mit Punkten je nach Leistung, der Ring des Hauses nach Herkunft), „Jetzt“
+  und „Heute“, Autarkie, Gas, Wasser und die Geräte; ein Klick öffnet das Energie-Dashboard selbst
 - **UniFi:** WAN-Bandbreite, Geräte im Netz, Internet-Status mit Latenz – UniFi-OS-Konsole (UDM, UCG, Cloud Key) oder klassische Network-Anwendung,
   lokales Konto oder API-Schlüssel
 - **Web / REST-API:** ein Wert per JSON-Pfad (`data.items[0].value`) oder die erste Zeile einer Antwort, mit geheimem Header
@@ -44,9 +49,13 @@ Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC un
 |---|---|
 | ![Die Widgets mit Live-Wert, Zustand und Cloud](docs/images/main-widgets-dark.png) | ![Upload und Download, Kurven, Details, Schnellaktionen](docs/images/widget-window-dark.png) |
 
-| Ein Raum von Home Assistant | Die Werte eines Widgets |
+| Ein Raum von Home Assistant | Der Energiefluss von Home Assistant |
 |---|---|
-| ![Licht schalten und dimmen, Thermostat, Rollo, Szene](docs/images/widget-room-dark.png) | ![Jeder Wert mit seiner Quelle und seinem Aussehen](docs/images/main-widget-values-light.png) |
+| ![Licht schalten und dimmen, Thermostat, Rollo, Szene](docs/images/widget-room-dark.png) | ![Solar, Haus, Netz und Akku – jetzt und heute, ohne Einrichtung](docs/images/widget-energy-dark.png) |
+
+| Die Werte eines Widgets | |
+|---|---|
+| ![Jeder Wert mit seiner Quelle und seinem Aussehen](docs/images/main-widget-values-light.png) | |
 
 | Ein Widget | Darstellung eines Widgets |
 |---|---|

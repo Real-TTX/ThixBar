@@ -461,6 +461,144 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task The_energy_dashboard_of_home_assistant_becomes_a_widget_with_nothing_to_set_up()
+    {
+        _data.AddHomeAssistant();
+        var widget = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        var reading = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(WidgetStatus.Ok, reading.Status);
+
+        // what the dashboard is set up with, nothing chosen here: the home, the sun, the grid (into it is below zero), the battery's charge
+        Assert.Equal(["Haus", "Solar", "Netz", "Akku"], reading.Values.Select(value => value.Label));
+        Assert.Equal([1.2, 3.4, -1.8, 76], reading.Values.Select(value => Math.Round(value.Number!.Value, 2)));
+        Assert.Equal("1,20 kW 3,40 kW -1,80 kW 76 %", reading.Text);
+        Assert.Equal([WidgetColor.Accent, WidgetColor.Amber, WidgetColor.Violet, WidgetColor.Teal], reading.Values.Select(value => value.Color));
+
+        // now: the sun feeds the home (1,2 kW), the battery (0,4 kW) and the grid (1,8 kW)
+        var flow = reading.Energy!;
+        Assert.True(flow is { HasGrid: true, HasSolar: true, HasBattery: true, HasLive: true, HasToday: true });
+        double Round(double value) => Math.Round(value, 2);
+        Assert.Equal((1.2, 0.4, 1.8, 0.0), (Round(flow.Now.SolarToHome), Round(flow.Now.SolarToBattery), Round(flow.Now.SolarToGrid), flow.Now.GridToHome));
+
+        // today: the statistics worked out hour by hour like Home Assistant's dashboard
+        var today = flow.Today;
+        Assert.Equal((3.0, 1.7, 0.5, 1.0, 1.7, 0.3, 0.2), (Round(today.Solar), Round(today.Home), Round(today.GridToHome), Round(today.SolarToHome), Round(today.SolarToGrid), Round(today.SolarToBattery), Round(today.BatteryToHome)));
+        Assert.Contains(new ReadingDetail("Autarkie heute", "71 %"), reading.Details);
+        Assert.Contains(new ReadingDetail("Verbrauch heute", "1,70 kWh"), reading.Details);
+        Assert.Equal((76.0, 0.8, "m³"), (flow.BatteryLevel!.Value, Round(flow.GasToday!.Value), flow.GasUnit));
+        var washer = flow.Devices.Single();
+        Assert.Equal(("Waschmaschine", 0.31, 0.9), (washer.Name, Round(washer.Power!.Value), Round(washer.Today!.Value)));
+
+        // the dashboard and its statistics over the WebSocket API, once; the sensors in one template call
+        Assert.Equal(["energy/get_prefs", "recorder/statistics_during_period"], _data.Server.Commands.Select(command => command["type"]!.GetValue<string>()));
+        var statistics = _data.Server.Commands[1];
+        Assert.Equal(("hour", "kWh"), (statistics["period"]!.GetValue<string>(), statistics["units"]!["energy"]!.GetValue<string>()));
+        Assert.Contains("sensor.waschmaschine_energie", statistics["statistic_ids"]!.AsArray().Select(id => id!.GetValue<string>()));
+        _data.Server.Requests.Clear();
+        await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(2, _data.Server.Commands.Count);
+        Assert.Equal(["/api/template"], _data.Server.Requests.Select(request => request.Path));
+    }
+
+    [Fact]
+    public async Task The_flows_of_energy_are_worked_out_like_home_assistant_does_also_for_older_and_unset_dashboards()
+    {
+        // at night the grid charges the battery: what the home does not need goes into it
+        var night = EnergyDashboard.Split(solar: 0, fromGrid: 3, toGrid: 0, fromBattery: 0, toBattery: 2);
+        Assert.Equal((1.0, 2.0, 1.0), (night.Home, night.GridToBattery, night.GridToHome));
+        // in the evening the battery feeds the home, the rest comes from the grid
+        var evening = EnergyDashboard.Split(0, 0.5, 0, 1.5, 0);
+        Assert.Equal((2.0, 1.5, 0.5), (evening.Home, evening.BatteryToHome, evening.GridToHome));
+        // a measured home wins over what comes in less what goes out
+        var measured = EnergyDashboard.Split(2, 0, 1, 0, 0, home: 0.9);
+        Assert.Equal((0.9, 0.9, 1.0), (measured.Home, measured.SolarToHome, measured.SolarToGrid));
+        Assert.Null(EnergyDashboard.SelfSufficiency(new EnergyFigures()));
+        Assert.Equal(0.75, EnergyDashboard.SelfSufficiency(EnergyDashboard.Split(3, 1, 0, 0, 0)));
+        // self-sufficiency like Home Assistant's gauge: 1 − import / use (the grid charging the battery counts too)
+        Assert.Equal(0.0, EnergyDashboard.SelfSufficiency(EnergyDashboard.Split(0, 3, 0, 0, 2)));
+        // a battery measured per direction keeps its measured flows: 2 from the grid into it, the sun for the home
+        var direct = EnergyDashboard.Split(1, 2, 0, 0, 0, null, new EnergyDashboard.BatteryFlows(FromGrid: 2, FromSolar: 0, ToHome: 0, ToGrid: 0));
+        Assert.Equal((2.0, 1.0, 0.0, 1.0, 2.0), (direct.GridToBattery, direct.SolarToHome, direct.GridToHome, direct.Home, direct.BatteryIn));
+
+        // power in kW whatever the sensor says
+        Assert.Equal(0.83, EnergyDashboard.Kilowatts(new("830", "W", "")));
+        Assert.Equal(1.2, EnergyDashboard.Kilowatts(new("1.2", "kW", "")));
+        Assert.Equal(2000, EnergyDashboard.Kilowatts(new("2", "MW", "")));
+        Assert.Null(EnergyDashboard.Kilowatts(new("unavailable", "W", "")));
+
+        // Home Assistant before 2026.3 (one grid with flow_from / flow_to / power) and a battery measured per direction (2026.12)
+        var older = EnergyDashboard.ParsePrefs(JsonDocument.Parse("""
+            {"energy_sources":[
+              {"type":"grid","flow_from":[{"stat_energy_from":"sensor.a"},{"stat_energy_from":"sensor.b"}],"flow_to":[{"stat_energy_to":"sensor.c"}],"power":[{"stat_rate":"sensor.p"}],"cost_adjustment_day":0},
+              {"type":"battery","stat_energy_to_home":"sensor.out_home","stat_energy_to_grid":"sensor.out_grid","stat_energy_from_grid":"sensor.in_grid","stat_energy_from_solar":"sensor.in_sun","power_config":{"stat_rate_to_home":"sensor.x"}},
+              {"type":"home","stat_energy_to":"sensor.home","stat_rate":"sensor.home_power"}],
+             "device_consumption":[{"stat_consumption":"sensor.d"},{"stat_consumption":"sensor.d"}]}
+            """).RootElement);
+        Assert.Equal(["sensor.a", "sensor.b"], older.GridImport);
+        Assert.Equal(["sensor.c"], older.GridExport);
+        Assert.Equal(["sensor.p"], older.GridPower);
+        Assert.Equal(["sensor.out_home"], older.BatteryToHome);
+        Assert.Equal(["sensor.out_grid"], older.BatteryToGrid);
+        Assert.Equal(["sensor.in_grid"], older.BatteryFromGrid);
+        Assert.Equal(["sensor.in_sun"], older.BatteryFromSolar);
+        Assert.Empty(older.BatteryOut);
+        Assert.True(older.HasBattery);
+        Assert.Equal(["sensor.home"], older.Home);
+        Assert.Equal(["sensor.home_power"], older.HomePower);
+        Assert.Single(older.Devices);
+
+        // without power sensors (before 2025.12): the energy of today
+        _data.AddHomeAssistant();
+        var widget = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        _data.Server.EnergyPrefs = """
+            {"energy_sources":[{"type":"grid","flow_from":[{"stat_energy_from":"sensor.netz_bezug"}],"flow_to":[{"stat_energy_to":"sensor.netz_einspeisung"}],"cost_adjustment_day":0},
+              {"type":"solar","stat_energy_from":"sensor.solar_energie"}],"device_consumption":[]}
+            """;
+        var today = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(["Haus", "Solar", "Netz"], today.Values.Select(value => value.Label));
+        Assert.Equal(["kWh", "kWh", "kWh"], today.Values.Select(value => value.Unit));
+        Assert.Equal([1.8, 3.0, -1.2], today.Values.Select(value => Math.Round(value.Number!.Value, 2)));
+        Assert.False(today.Energy!.HasLive);
+        Assert.Contains(today.Details, detail => detail.Label == "Leistung jetzt");
+
+        // only a device has a power sensor: still the energy of today (a device does not make "now")
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyPrefs = """
+            {"energy_sources":[{"type":"grid","stat_energy_from":"sensor.netz_bezug","stat_energy_to":"sensor.netz_einspeisung"}],
+             "device_consumption":[{"stat_consumption":"sensor.waschmaschine_energie","stat_rate":"sensor.waschmaschine_leistung","name":"Waschmaschine"}]}
+            """;
+        var devices = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.False(devices.Energy!.HasLive);
+        Assert.Equal(["kWh", "kWh"], devices.Values.Select(value => value.Unit));
+        Assert.Equal(0.31, Math.Round(devices.Energy.Devices.Single().Power!.Value, 2));
+
+        // a token that is not an administrator's (no template API): the sensors one by one
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyPrefs = """{"energy_sources":[{"type":"solar","stat_energy_from":"sensor.solar_energie","stat_rate":"sensor.solar_leistung"}]}""";
+        _data.Server.TemplatesForbidden = true;
+        var limited = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(3.4, limited.Values.Single(value => value.Label == "Solar").Number);
+        Assert.True(limited.Energy!.HasLive);
+        _data.Server.TemplatesForbidden = false;
+
+        // no power sensors and the statistics fail: the reason instead of zeros
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyPrefs = """{"energy_sources":[{"type":"solar","stat_energy_from":"sensor.solar_energie"}]}""";
+        _data.Server.StatisticsFail = true;
+        Assert.Equal("Die Statistik des Energie-Dashboards konnte nicht gelesen werden: Home Assistant: Recorder is busy", (await WidgetEngine.ReadOnceAsync(widget)).Error);
+        _data.Server.StatisticsFail = false;
+        Assert.Equal(WidgetStatus.Ok, (await WidgetEngine.ReadOnceAsync(widget)).Status);
+
+        // not set up in Home Assistant: the widget says where to do it
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyMissing = true;
+        Assert.Equal("Das Energie-Dashboard ist in Home Assistant noch nicht eingerichtet (Einstellungen › Dashboards › Energie).", (await WidgetEngine.ReadOnceAsync(widget)).Error);
+
+        // the look "Energiefluss" needs a value of the energy dashboard
+        Assert.Equal("Visual", Assert.Throws<BusinessException>(() => WidgetService.Create(Widget("CPU") with { Look = new() { Visual = WidgetVisual.Flow } })).Field);
+    }
+
+    [Fact]
     public async Task The_controls_of_home_assistant_switch_dim_set_a_thermostat_and_its_dashboard_signs_in_with_the_token()
     {
         var home = _data.AddHomeAssistant();

@@ -38,6 +38,7 @@ public static class ConnectionService
         BarStore.Save(connection);
         SaveSecret(id, checkedInput);
         UniFiSession.Forget(id);
+        EnergyDashboard.Forget(id);
         DataEvents.Raise(EntityKind.Connection, id);
         return Get(id)!;
     }
@@ -97,6 +98,7 @@ public static class ConnectionService
             if (id is null)
             {
                 UniFiSession.Forget(connection.Id);
+                EnergyDashboard.Forget(connection.Id);
             }
         }
     }
@@ -109,6 +111,7 @@ public static class ConnectionService
     {
         SecretService.Forget(SecretKey(id));
         UniFiSession.Forget(id);
+        EnergyDashboard.Forget(id);
     }
 
     internal static string SecretKey(Guid id) => $"connection:{id:D}:secret";

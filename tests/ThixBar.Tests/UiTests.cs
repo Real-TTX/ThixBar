@@ -309,6 +309,46 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void The_energy_widget_draws_the_flow_of_home_assistant_in_the_bar_and_its_window()
+    {
+        using var data = new TestData();
+        data.AddHomeAssistant();
+        var energy = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        var reading = WidgetEngine.ReadOnceAsync(energy).GetAwaiter().GetResult();
+        WidgetEngine.UseReadings([energy], [reading], new Dictionary<Guid, IReadOnlyList<HistoryPoint>>());
+
+        // the bar: sun → home → grid, the dots run from the sun into the home and out of it into the grid (the sun gives more than the home needs)
+        var strip = new Bar.BarStrip { Dark = true };
+        var host = new Window { Content = strip, SizeToContent = SizeToContent.Width, Height = 60 };
+        host.Show();
+        Settle(host, waitLonger: true);
+        var chip = strip.Chips.Single();
+        Assert.Equal([1, 1], chip.FlowDots.Select(dots => dots.Direction));
+        Assert.Equal(["1,20 kW", "3,40 kW", "-1,80 kW", "76 %"], chip.ValueTexts.Select(text => text.Text).OrderBy(text => text != "1,20 kW").ThenBy(text => text != "3,40 kW").ThenBy(text => text != "-1,80 kW"));
+        Save(host, "bar-energy");
+        host.Close();
+
+        // the window: like the energy dashboard of Home Assistant – the nodes with their numbers, the flows, the devices, now and today
+        var popup = new Bar.WidgetWindow(energy.Id);
+        popup.Show();
+        Settle(popup, waitLonger: true);
+        var flow = popup.Energy!;
+        Assert.False(flow.ShowsToday);
+        Assert.Contains("Solar 3,40 kW", flow.NodeTexts);
+        Assert.Contains("Haus 1,20 kW", flow.NodeTexts);
+        Assert.Contains("Netz → 0,00 kW ← 1,80 kW", flow.NodeTexts);
+        Assert.Contains("Akku 76 % ↓ 0,40 kW ↑ 0,00 kW", flow.NodeTexts);
+        Assert.Equal(3, flow.Lines.Flows.Count(amount => amount > 0));
+        Assert.Equal(["Waschmaschine 0,31 kW"], flow.DeviceTexts);
+        Save(popup, "widget-energy");
+        flow.Choose(today: true);
+        Settle(popup);
+        Assert.Contains("Haus 1,70 kWh", flow.NodeTexts);
+        Assert.Equal(["Waschmaschine 0,90 kWh"], flow.DeviceTexts);
+        popup.CloseOnce();
+    }
+
+    [AvaloniaFact]
     public void The_window_of_a_room_switches_dims_and_sets_the_thermostat_in_home_assistant()
     {
         using var data = new TestData();
@@ -366,7 +406,7 @@ public sealed class UiTests
         host.Show();
         Settle(host, waitLonger: true);
         Assert.Equal(9, strip.Chips.Count);
-        Assert.Equal(["23 %", "68 %", "↑ 23,8 Mbit/s ↓ 124,6 Mbit/s", "C: 69 % D: 26 %", "Build OK", "Licht an · 60 %", "21,5 °C · 2 Lichter an", "1,42 kW", "21,5 °C"],
+        Assert.Equal(["23 %", "68 %", "↑ 23,8 Mbit/s ↓ 124,6 Mbit/s", "C: 69 % D: 26 %", "Build OK", "Licht an · 60 %", "21,5 °C · 2 Lichter an", "1,20 kW 3,40 kW -1,80 kW 76 %", "21,5 °C"],
             strip.Chips.Select(chip => chip.Text));
         // each its control: a curve, a bar, two values on top of each other, a bar per drive, a switch that is on
         Assert.NotNull(strip.Chips[0].Sparkline);

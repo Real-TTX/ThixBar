@@ -5,7 +5,7 @@ namespace ThixBar.Core.Business;
 
 /// <summary>
 /// Sample data for the snapshots, the self test and the tests: two data sources (Home Assistant "Zuhause", UniFi "UDM Pro"), the widgets of the
-/// pictures (CPU curve, RAM bar, UniFi WAN up/down, every drive, a PowerShell status, a light, a room, energy, a thermostat, a clock) and their readings with a curve –
+/// pictures (CPU curve, RAM bar, UniFi WAN up/down, every drive, a PowerShell status, a light, a room, the energy flow, a thermostat, a clock) and their readings with a curve –
 /// without asking any source. Everything lives in the data folder of the run (never the person's).
 /// </summary>
 public static class SampleData
@@ -80,6 +80,7 @@ public static class SampleData
                 Details = [new("Entität", "Heizung"), new("Zustand", "heizt"), new("Soll", "22,0 °C")],
             }]), Curve(21.2, 0.8, 7)),
             "ha-energy" => (Each([new SourceValue { Value = 1.42, Unit = "kW", DefaultDecimals = 2, Details = [new("Büro", "0,38 kW"), new("Wohnzimmer", "1,04 kW")] }]), Curve(1.2, 0.6, 4)),
+            "ha-energy-flow" => (Each([.. EnergyDashboard.Values(Energy)]), EnergyCurve()),
             "world-clock" => (Each([new SourceValue { Text = "04:24", DefaultFormat = "{text}", Details = [new("Zeitzone", "(UTC-05:00) Eastern Time"), new("Datum", "Montag, 30. November 2026")] }]), []),
             _ => (Each(), Curve(20, 10, 5)),
         };
@@ -130,19 +131,44 @@ public static class SampleData
         });
         WidgetService.Create(FromTemplate("ha-light") with { Description = "Home Assistant · Licht schalten und dimmen" });
         WidgetService.Create(FromTemplate("ha-room") with { Description = "Home Assistant · Raum mit allem darin" });
-        WidgetService.Create(FromTemplate("ha-energy") with
-        {
-            Name = "Home Assistant Energie", Description = "Home Assistant · Leistung (kW)",
-            Values = [new WidgetValue
-            {
-                Label = "Leistung", Source = WidgetSource.HomeAssistant,
-                HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Sum, Entities = ["sensor.buero_leistung", "sensor.wohnzimmer_leistung"] },
-                Look = new() { Color = WidgetColor.Amber, WarningAbove = 2.5, CriticalAbove = 3.5 },
-            }],
-        });
+        WidgetService.Create(FromTemplate("ha-energy-flow") with { Name = "Energie", Description = "Home Assistant · Energie-Dashboard (Solar, Haus, Netz, Akku)" });
         WidgetService.Create(FromTemplate("ha-thermostat") with { Description = "Home Assistant · Heizung im Wohnzimmer" });
         var clock = WidgetService.Create(FromTemplate("world-clock") with { Description = "Uhr · Zeitzone New York" });
         WidgetService.SetEnabled(clock.Id, false);
+    }
+
+    /// <summary>The home of the pictures at noon: the sun gives 3,4 kW, the home uses 1,2 kW, 1,8 kW go into the grid, the battery (76 %) takes 0,4 kW.</summary>
+    private static EnergyFlow Energy => new()
+    {
+        HasGrid = true,
+        HasSolar = true,
+        HasBattery = true,
+        HasLive = true,
+        HasToday = true,
+        Now = EnergyDashboard.Split(3.4, 0, 1.8, 0, 0.4),
+        Today = EnergyDashboard.Sum([EnergyDashboard.Split(0, 2.1, 0, 1.4, 0), EnergyDashboard.Split(11.2, 0.4, 4.6, 0, 3.1), EnergyDashboard.Split(2.4, 1.2, 0.3, 0.2, 0.1)]),
+        BatteryLevel = 76,
+        GasToday = 2.41,
+        GasUnit = "m³",
+        Devices = [new("Wärmepumpe", 0.62, 5.8), new("Waschmaschine", 0.31, 0.9), new("Kühlschrank", 0.08, 1.1), new("Server", 0.05, 1.2)],
+    };
+
+    /// <summary>The curves of the energy widget: the home, the sun, the grid (into it is below zero), the battery's charge.</summary>
+    private static IReadOnlyList<HistoryPoint> EnergyCurve()
+    {
+        var now = AppClock.UtcNow;
+        return Enumerable.Range(0, 40).Select(index =>
+        {
+            var sun = 3.4 + Math.Sin(index / 6.0) * 0.5;
+            var home = 1.2 + Math.Cos(index / 4.0) * 0.3;
+            return new HistoryPoint(now.AddSeconds((index - 39) * 10), new Dictionary<string, double>
+            {
+                ["0:Haus"] = Math.Round(home, 2),
+                ["0:Solar"] = Math.Round(sun, 2),
+                ["0:Netz"] = Math.Round(home + 0.4 - sun, 2),
+                ["0:Akku"] = 70 + index * 0.15,
+            });
+        }).ToList();
     }
 
     /// <summary>A smooth curve of 40 points around a value, and a second one when asked (the same every time: snapshots stay alike).</summary>

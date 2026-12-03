@@ -36,6 +36,9 @@ public sealed record SourceValue
     /// <summary>The entities of Home Assistant behind the value (to switch them in the window).</summary>
     public IReadOnlyList<EntityState> Entities { get; init; } = [];
 
+    /// <summary>The energy dashboard of Home Assistant this value comes from (its whole flow), or null.</summary>
+    public EnergyFlow? Energy { get; init; }
+
     /// <summary>The scale the source knows (percent: 0–100); null: none.</summary>
     public double? Min { get; init; }
 
@@ -238,6 +241,7 @@ public static partial class WidgetFormat
             ShowLabel = look.ShowLabel,
             ShowInBar = look.ShowInBar,
             Entities = answer.Entities,
+            Energy = answer.Energy,
         };
     }
 

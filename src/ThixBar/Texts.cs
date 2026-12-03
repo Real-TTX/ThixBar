@@ -60,6 +60,7 @@ internal static class Texts
         HomeAssistantMode.State => "Zustand einer Entität",
         HomeAssistantMode.Count => "Anzahl in einem Bereich (z. B. Lichter an)",
         HomeAssistantMode.Area => "Raum (Temperatur, Lichter, alles darin)",
+        HomeAssistantMode.Energy => "Energie-Dashboard (Netz, Solar, Akku, Haus – ohne Einrichtung)",
         _ => "Summe mehrerer Entitäten (z. B. Leistung)",
     };
 
@@ -121,6 +122,7 @@ internal static class Texts
         WidgetVisual.Graph => "Kurve",
         WidgetVisual.Bars => "Balken",
         WidgetVisual.Gauge => "Ring",
+        WidgetVisual.Flow => "Energiefluss",
         _ => "Schalter",
     };
 
@@ -131,6 +133,7 @@ internal static class Texts
         WidgetVisual.Graph => "activity",
         WidgetVisual.Bars => "bar-chart",
         WidgetVisual.Gauge => "circle",
+        WidgetVisual.Flow => "zap",
         _ => "toggle",
     };
 
@@ -220,6 +223,7 @@ internal static class Texts
             {
                 HomeAssistantMode.Count => $"{value.HomeAssistant.Domain} = {value.HomeAssistant.CountedState}",
                 HomeAssistantMode.Area => $"Raum {value.HomeAssistant.Area}",
+                HomeAssistantMode.Energy => "Energie-Dashboard",
                 _ => string.Join(", ", value.HomeAssistant.Entities.Take(2)),
             },
             WidgetSource.UniFi => UniFiMetricName(value.UniFi.Metric),

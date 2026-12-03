@@ -9,7 +9,7 @@ using ThixBar.Core.Models;
 namespace ThixBar.Core.Business;
 
 /// <summary>A source that did not answer as expected: the words for the widget's tooltip (no secret in them).</summary>
-public sealed class SourceException(string message) : Exception(message);
+public class SourceException(string message) : Exception(message);
 
 /// <summary>
 /// Home Assistant's REST API (<c>/api/…</c> with a long-lived access token): states of entities, all states, calling a service.
