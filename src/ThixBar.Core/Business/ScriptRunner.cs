@@ -19,9 +19,8 @@ public static partial class ScriptRunner
     /// <summary>The output a script may give (more is cut).</summary>
     public const int MaxOutput = 64 * 1024;
 
-    internal static async Task<SourceValue> ReadAsync(Widget widget, CancellationToken cancellationToken, bool codeWrittenHere = false)
+    internal static async Task<IReadOnlyList<SourceValue>> ReadAsync(Widget widget, ScriptSourceOptions options, CancellationToken cancellationToken, bool codeWrittenHere = false)
     {
-        var options = widget.Script;
         if (codeWrittenHere)
         {
             AccessPolicy.EnsureScriptsAllowed();
@@ -39,7 +38,7 @@ public static partial class ScriptRunner
             throw new SourceException($"Das Skript endete mit Code {result.ExitCode}{(message.Length > 0 ? $": {message}" : ".")}");
         }
 
-        return ParseOutput(result.Output);
+        return ParseOutputs(result.Output);
     }
 
     /// <summary>Runs a script of a widget (its source or an action) – the caller checked the trust.</summary>
@@ -108,11 +107,17 @@ public static partial class ScriptRunner
         }
     }
 
-    /// <summary>What a script printed, as a value: JSON with its fields, or the first line of text.</summary>
-    public static SourceValue ParseOutput(string output)
+    /// <summary>What a script printed, as its first value (tests and the hint of the form).</summary>
+    public static SourceValue ParseOutput(string output) => ParseOutputs(output)[0];
+
+    /// <summary>
+    /// What a script printed, as values: JSON with its fields (also "value2", or a list "values" – one value each), or the first line of text
+    /// (a number in it is the value).
+    /// </summary>
+    public static IReadOnlyList<SourceValue> ParseOutputs(string output)
     {
         var trimmed = output.Trim();
-        if (trimmed.StartsWith('{') && TryParseJson(trimmed) is { } json)
+        if (trimmed.StartsWith('{') && TryParseJson(trimmed) is { Count: > 0 } json)
         {
             return json;
         }
@@ -122,49 +127,30 @@ public static partial class ScriptRunner
         if (match.Success && WidgetFormat.ParseNumber(match.Groups["number"].Value) is { } value)
         {
             var decimals = match.Groups["number"].Value.Split('.', ',') is { Length: > 1 } parts ? Math.Min(parts[^1].Length, 2) : 0;
-            return new SourceValue { Value = value, Unit = match.Groups["unit"].Value, Text = line, DefaultFormat = "{value} {unit}", DefaultDecimals = decimals, Icon = "terminal" };
+            return [new SourceValue { Value = value, Unit = match.Groups["unit"].Value, Text = line, DefaultFormat = "{value} {unit}", DefaultDecimals = decimals, Icon = "terminal" }];
         }
 
-        return new SourceValue { Text = line, DefaultFormat = "{text}", Icon = "terminal", Tooltip = trimmed.Length > line.Length ? Shorten(trimmed, 400) : "" };
+        return [new SourceValue { Text = line, DefaultFormat = "{text}", Icon = "terminal", Tooltip = trimmed.Length > line.Length ? Shorten(trimmed, 400) : "" }];
     }
 
-    private static SourceValue? TryParseJson(string json)
+    private static List<SourceValue>? TryParseJson(string json)
     {
         try
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
-            string Get(string name) => root.TryGetProperty(name, out var value) ? JsonPath.TextOf(value) : "";
-            double? Number(string name) => root.TryGetProperty(name, out var value) ? JsonPath.NumberOf(value) : null;
-            var details = new List<ReadingDetail>();
-            if (root.TryGetProperty("details", out var detailElement) && detailElement.ValueKind == JsonValueKind.Object)
+            if (root.TryGetProperty("values", out var list) && list.ValueKind == JsonValueKind.Array)
             {
-                details.AddRange(detailElement.EnumerateObject().Take(20).Select(property => new ReadingDetail(property.Name, JsonPath.TextOf(property.Value))));
+                return list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object).Take(12).Select(item => ValueOf(item, root)).ToList();
             }
 
-            var text = Get("text");
-            var value = Number("value");
-            var decimals = root.TryGetProperty("value", out var raw) && raw.ValueKind == JsonValueKind.Number && raw.GetRawText().Split('.') is { Length: 2 } parts ? Math.Min(parts[1].Length, 2) : 0;
-            return new SourceValue
+            var first = ValueOf(root, root);
+            if (root.TryGetProperty("value2", out var second) && JsonPath.NumberOf(second) is { } number)
             {
-                Text = Shorten(text, 80),
-                Value = value,
-                Value2 = Number("value2"),
-                Unit = Get("unit"),
-                Status = Get("status").ToLowerInvariant() switch
-                {
-                    "ok" or "success" or "green" => WidgetStatus.Ok,
-                    "warning" or "warn" or "amber" => WidgetStatus.Warning,
-                    "critical" or "error" or "failed" or "red" => WidgetStatus.Critical,
-                    _ => null,
-                },
-                Icon = Get("icon"),
-                Color = ColorByName(Get("color")),
-                Tooltip = Get("tooltip"),
-                Details = details,
-                DefaultFormat = text.Length > 0 ? "{text}" : root.TryGetProperty("value2", out _) ? "{value} {unit}|{value2} {unit}" : "{value} {unit}",
-                DefaultDecimals = decimals,
-            };
+                return [first, first with { Value = number, Text = "", Label = "", Details = [], Color = null, DefaultFormat = "{value} {unit}" }];
+            }
+
+            return [first];
         }
         catch (JsonException)
         {
@@ -172,21 +158,46 @@ public static partial class ScriptRunner
         }
     }
 
-    /// <summary>A colour by its English or German name ("green", "grün", "accent").</summary>
-    public static WidgetColor? ColorByName(string name) => name.Trim().ToLowerInvariant() switch
+    /// <summary>One value of the JSON of a script (the fields it lacks come from the whole answer: unit, status, icon).</summary>
+    private static SourceValue ValueOf(JsonElement element, JsonElement root)
     {
-        "accent" or "akzent" => WidgetColor.Accent,
-        "green" or "grün" or "gruen" => WidgetColor.Green,
-        "blue" or "blau" => WidgetColor.Blue,
-        "amber" or "yellow" or "orange" or "gelb" => WidgetColor.Amber,
-        "red" or "rot" => WidgetColor.Red,
-        "violet" or "purple" or "lila" => WidgetColor.Violet,
-        "teal" or "türkis" or "cyan" => WidgetColor.Teal,
-        "pink" or "rosa" => WidgetColor.Pink,
-        "muted" or "grey" or "gray" or "grau" => WidgetColor.Muted,
-        "default" or "text" => WidgetColor.Default,
-        _ => null,
-    };
+        string Get(string name) => element.TryGetProperty(name, out var value) ? JsonPath.TextOf(value)
+            : name is "unit" or "icon" or "status" && root.TryGetProperty(name, out var shared) ? JsonPath.TextOf(shared) : "";
+        double? Number(string name) => element.TryGetProperty(name, out var value) ? JsonPath.NumberOf(value) : null;
+        var details = new List<ReadingDetail>();
+        if (element.TryGetProperty("details", out var detailElement) && detailElement.ValueKind == JsonValueKind.Object)
+        {
+            details.AddRange(detailElement.EnumerateObject().Take(20).Select(property => new ReadingDetail(property.Name, JsonPath.TextOf(property.Value))));
+        }
+
+        var text = Get("text");
+        var decimals = element.TryGetProperty("value", out var raw) && raw.ValueKind == JsonValueKind.Number && raw.GetRawText().Split('.') is { Length: 2 } parts ? Math.Min(parts[1].Length, 2) : 0;
+        return new SourceValue
+        {
+            Label = Shorten(Get("label"), 40),
+            Text = Shorten(text, 80),
+            Value = Number("value"),
+            Min = Number("min"),
+            Max = Number("max"),
+            Unit = Get("unit"),
+            Status = Get("status").ToLowerInvariant() switch
+            {
+                "ok" or "success" or "green" => WidgetStatus.Ok,
+                "warning" or "warn" or "amber" => WidgetStatus.Warning,
+                "critical" or "error" or "failed" or "red" => WidgetStatus.Critical,
+                _ => null,
+            },
+            Icon = Get("icon"),
+            Color = ColorByName(Get("color")),
+            Tooltip = Get("tooltip"),
+            Details = details,
+            DefaultFormat = text.Length > 0 ? "{text}" : "{value} {unit}",
+            DefaultDecimals = decimals,
+        };
+    }
+
+    /// <summary>A colour by its English or German name ("green", "grün", "accent") or a hex value ("#FF8800").</summary>
+    public static WidgetColor? ColorByName(string name) => WidgetColor.TryParse(name, out var color) ? color : null;
 
     /// <summary>The program, its arguments, the extension of the script file and what goes before the script.</summary>
     private static (string Program, string[] Arguments, string Extension, string Prelude) Interpreter(ScriptShell shell)

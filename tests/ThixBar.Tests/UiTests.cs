@@ -49,12 +49,13 @@ public sealed class UiTests
         var page = Assert.IsType<WidgetsPage>(window.CurrentPage);
         var form = page.Form;
         Assert.Same(form, page.Content);
-        Assert.Equal("CPU-Last", form.NameBox.Text);
+        Assert.Equal("CPU", form.NameBox.Text);
         // buttons with icon and words carry the words as their name (screen readers, UI Automation)
         Assert.Equal("Speichern", Avalonia.Automation.AutomationProperties.GetName(form.SaveButton));
         Assert.Equal("Jetzt testen", Avalonia.Automation.AutomationProperties.GetName(form.TestButton));
         WaitUntil(window, () => form.PreviewState.StartsWith("Gelesen um", StringComparison.Ordinal));
-        Assert.Equal("CPU 23 %", form.Preview.WindowsStrip.Chips.Single().Text);
+        Assert.Equal("23 %", form.Preview.WindowsStrip.Chips.Single().Text);
+        Assert.NotNull(form.Preview.WindowsStrip.Chips.Single().Sparkline);
         Save(window, "widget-new");
 
         // the look changes the preview at once, without asking the source again
@@ -66,7 +67,7 @@ public sealed class UiTests
         form.SaveButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Settle(window, waitLonger: true);
         Assert.NotSame(form, page.Content);
-        Assert.Equal("Das Widget „CPU-Last“ ist gespeichert.", page.Message.Text);
+        Assert.Equal("Das Widget „CPU“ ist gespeichert.", page.Message.Text);
         var saved = Assert.IsType<Widget>(Assert.Single(page.Table.Items));
         Assert.Equal(("cpu-load", "Prozessor"), (saved.TemplateId, saved.Look.Label));
 
@@ -83,37 +84,122 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
-    public void The_widget_form_shows_only_the_fields_of_its_source_and_errors_at_their_field_on_their_tab()
+    public void The_widget_form_shows_only_the_fields_of_each_value_and_errors_at_their_field_in_their_value()
     {
         using var data = new TestData();
         var window = Open();
-        window.ShowNewWidget(new WidgetInput { Name = "Neu" });
+        window.ShowNewWidget(Inputs.Widget("Neu"));
         Settle(window, waitLonger: true);
         var form = window.WidgetsPage.Form;
         form.Tabs.SelectedIndex = 1;
         form.SourceBox.SelectedIndex = (int)WidgetSource.HomeAssistant;
         Settle(window);
-        Assert.True(IsShown(form, "Entities"));
-        Assert.False(IsShown(form, "Script"));
-        Assert.False(IsShown(form, "Domain"));
+        Assert.True(IsShown(form, "Value0.Entities"));
+        Assert.False(IsShown(form, "Value0.Script"));
+        Assert.False(IsShown(form, "Value0.Domain"));
+        form.ValueEditors[0].ModeBox.SelectedIndex = (int)HomeAssistantMode.Area;
+        Settle(window);
+        Assert.True(IsShown(form, "Value0.Area"));
+        Assert.False(IsShown(form, "Value0.Entities"));
 
         form.SaveButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Settle(window, waitLonger: true);
         Assert.Equal(1, form.Tabs.SelectedIndex);
-        Assert.Equal("Bitte eine Home-Assistant-Datenquelle wählen (oder unter „Datenquellen“ anlegen).", FieldError(form, "Connection"));
+        Assert.Equal("Bitte eine Home-Assistant-Datenquelle wählen (oder unter „Datenquellen“ anlegen).", FieldError(form, "Value0.Connection"));
 
         form.SourceBox.SelectedIndex = (int)WidgetSource.Script;
         Settle(window);
-        Assert.True(IsShown(form, "Script"));
-        Assert.False(IsShown(form, "Entities"));
+        Assert.True(IsShown(form, "Value0.Script"));
+        Assert.False(IsShown(form, "Value0.Entities"));
         form.SourceBox.SelectedIndex = (int)WidgetSource.System;
         form.MetricBox.SelectedIndex = (int)SystemMetric.Disk;
         Settle(window);
-        Assert.True(IsShown(form, "Target"));
+        Assert.True(IsShown(form, "Value0.Target"));
+        Assert.Contains(form.ValueEditors[0].DriveBox.Items.Cast<object>(), item => item.ToString() == "Alle Laufwerke (jedes ein Wert)");
         form.MetricBox.SelectedIndex = (int)SystemMetric.CpuLoad;
         Settle(window);
-        Assert.False(IsShown(form, "Target"));
+        Assert.False(IsShown(form, "Value0.Target"));
+
+        // a second value: its own card, its own fields; an error in it unfolds it and names it
+        form.AddValueButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Settle(window);
+        Assert.Equal(2, form.ValueEditors.Count);
+        var second = form.ValueEditors[1];
+        second.SourceBox.SelectedIndex = (int)WidgetSource.Ping;
+        Settle(window);
+        Assert.True(IsShown(form, "Value1.PingHost"));
+        second.IsExpanded = false;
+        var input = form.Read();
+        Assert.Equal([WidgetSource.System, WidgetSource.Ping], input.Values.Select(value => value.Source));
+        second.SourceBox.SelectedIndex = (int)WidgetSource.Web;
+        Settle(window);
+        form.SaveButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Settle(window, waitLonger: true);
+        Assert.True(second.IsExpanded);
+        Assert.Equal("Das ist keine Web-Adresse (https://…).", FieldError(form, "Value1.WebUrl"));
+
+        // up and down, and away: the numbers and the names of the fields follow
+        second.UpButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Settle(window);
+        Assert.Equal((second, 0), (form.ValueEditors[0], second.Index));
+        Assert.True(IsShown(form, "Value0.WebUrl"));
+        second.RemoveButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Settle(window);
+        Assert.Single(form.ValueEditors);
+        Assert.False(form.ValueEditors[0].RemoveButton.IsEnabled);
         Save(window, "widget-form");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_look_of_a_widget_is_its_control_with_colours_of_the_theme_or_its_own()
+    {
+        using var data = new TestData();
+        var window = Open();
+        window.ShowNewWidget(Inputs.Widget("System", Inputs.Computer(SystemMetric.CpuLoad, label: "CPU"), Inputs.Computer(SystemMetric.Memory, label: "RAM")));
+        Settle(window, waitLonger: true);
+        var form = window.WidgetsPage.Form;
+        WaitUntil(window, () => form.PreviewState.StartsWith("Gelesen um", StringComparison.Ordinal));
+        form.Tabs.SelectedIndex = 2;
+        form.VisualBox.SelectedItem = WidgetVisual.Bars;
+        Settle(window, waitLonger: true);
+        Assert.True(IsShown(form, "Chart"));
+        Assert.False(IsShown(form, "GraphStyle"));
+        WaitUntil(window, () => form.Preview.WindowsStrip.Chips.Single().Bars is { Count: 2 });
+        Assert.Equal([0.23, 0.69], form.Preview.WindowsStrip.Chips.Single().Bars!.Fractions.Select(fraction => Math.Round(fraction, 2)));
+
+        form.VisualBox.SelectedItem = WidgetVisual.Gauge;
+        Settle(window, waitLonger: true);
+        Assert.False(IsShown(form, "GraphStyle"));
+        WaitUntil(window, () => form.Preview.WindowsStrip.Chips.Single().Gauges.Count == 2);
+
+        form.VisualBox.SelectedItem = WidgetVisual.Graph;
+        Settle(window, waitLonger: true);
+        Assert.True(IsShown(form, "GraphStyle"));
+        form.GraphStyleBox.SelectedIndex = (int)GraphStyle.Columns;
+        form.BackgroundBox.Color = WidgetColor.FromRgb(30, 30, 60);
+        form.TextColorBox.Color = WidgetColor.Green;
+        form.ValueEditors[1].ColorBox.Color = WidgetColor.FromRgb(255, 136, 0);
+        form.ValueEditors[1].MinWidthBox.Value = 5;
+        Settle(window, waitLonger: true);
+        Save(window, "widget-look");
+        var widget = Assert.IsType<Widget>(form.Save());
+        Assert.Equal((WidgetVisual.Graph, GraphStyle.Columns, "#1E1E3C", "Green"), (widget.Look.Visual, widget.Look.GraphStyle, widget.Look.Background.Key, widget.Look.TextColor.Key));
+        Assert.Equal(("#FF8800", 5), (widget.Values[1].Look.Color.Key, widget.Values[1].Look.MinWidth));
+
+        // "Eigene Farbe": the colour picker has its look (spectrum, sliders, hex)
+        form.BackgroundBox.Flyout!.ShowAt(form.BackgroundBox);
+        Settle(window, waitLonger: true);
+        var picker = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Avalonia.Controls.Primitives.PopupRoot.GetTopLevel(form.BackgroundBox)!).OfType<ColorView>().FirstOrDefault()
+                     ?? Assert.IsType<ColorView>(((StackPanel)((Flyout)form.BackgroundBox.Flyout).Content!).Children.OfType<ColorView>().Single());
+        Assert.NotEmpty(Avalonia.VisualTree.VisualExtensions.GetVisualChildren(picker));
+        form.BackgroundBox.Flyout.Hide();
+
+        // the icons of the values stay what the template says (also those the choice does not list first)
+        window.ShowNewWidget(TemplateService.InputFor(TemplateService.Find("network")!));
+        Settle(window, waitLonger: true);
+        var network = Assert.IsType<Widget>(window.WidgetsPage.Form.Save());
+        Assert.Equal(["arrow-up", "arrow-down"], network.Values.Select(value => value.Look.Icon));
         window.Close();
     }
 
@@ -123,7 +209,7 @@ public sealed class UiTests
         using var data = new TestData();
         data.ProgramAnswer = (_, _) => new ProcessResult(0, "Build OK", "");
         var window = Open();
-        window.ShowNewWidget(new WidgetInput { Name = "Build", Source = WidgetSource.Script });
+        window.ShowNewWidget(Inputs.Widget("Build", Inputs.Script("")));
         Settle(window, waitLonger: true);
         var form = window.WidgetsPage.Form;
         form.ScriptBox.Text = "Get-Build";
@@ -132,7 +218,7 @@ public sealed class UiTests
         Assert.Equal("Build OK", form.Preview.MacStrip.Chips.Single().Text);
 
         // from another device: not trusted here – the form offers to allow it
-        var foreign = new Widget { Name = "Fremd", Source = WidgetSource.Script, Script = new() { Code = "Get-Secret" }, CreateDate = AppClock.UtcNow, UpdateDate = AppClock.UtcNow };
+        var foreign = new Widget { Name = "Fremd", Values = [Inputs.Script("Get-Secret")], CreateDate = AppClock.UtcNow, UpdateDate = AppClock.UtcNow };
         BarStore.Save(foreign, SyncState.Synced);
         window.ShowWidget(foreign.Id);
         Settle(window, waitLonger: true);
@@ -186,8 +272,7 @@ public sealed class UiTests
         var popup = new Bar.WidgetWindow(wan.Id);
         popup.Show();
         Settle(popup, waitLonger: true);
-        Assert.Contains("↓ 124,6 Mbit/s", popup.ValueText, StringComparison.Ordinal);
-        Assert.Contains("↑ 23,8 Mbit/s", popup.ValueText, StringComparison.Ordinal);
+        Assert.Equal("23,8 Mbit/s 124,6 Mbit/s", popup.ValueText);
         Assert.Equal(40, popup.Chart.Points.Count);
         Save(popup, "widget-window");
         var open = popup.QuickActionButtons.Single(button => button.Content is IconLabel { Text: "UniFi öffnen" });
@@ -205,6 +290,40 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void The_window_of_a_room_switches_dims_and_sets_the_thermostat_in_home_assistant()
+    {
+        using var data = new TestData();
+        var home = data.AddHomeAssistant();
+        var room = WidgetService.Create(Inputs.Widget("Wohnzimmer", Inputs.HomeAssistant(home.Id, new() { Mode = HomeAssistantMode.Area, Area = "Wohnzimmer" })));
+        var reading = WidgetEngine.ReadOnceAsync(room).GetAwaiter().GetResult();
+        WidgetEngine.UseReadings([room], [reading], new Dictionary<Guid, IReadOnlyList<HistoryPoint>>());
+        var popup = new Bar.WidgetWindow(room.Id);
+        popup.Show();
+        Settle(popup, waitLonger: true);
+        Assert.Equal(["Wohnzimmer Licht", "Heizung", "Luftfeuchte", "Wohnzimmer Temperatur"], popup.EntityRows.Select(row => row.Entity.Name));
+        Save(popup, "widget-room");
+        data.Server.Requests.Clear();
+
+        var light = popup.EntityRows[0];
+        light.Toggle!.IsChecked = false;
+        WaitUntil(popup, () => data.Server.Requests.Any(request => request.Path == "/api/services/light/turn_off"));
+        Assert.Contains(data.Server.Requests, request => request.Path == "/api/services/light/turn_off" && request.Body == """{"entity_id":"light.wohnzimmer"}""");
+        light.Slider!.Value = 35;
+        WaitUntil(popup, () => data.Server.Requests.Any(request => request.Path == "/api/services/light/turn_on"));
+        Assert.Contains(data.Server.Requests, request => request.Body == """{"brightness_pct":35,"entity_id":"light.wohnzimmer"}""");
+
+        var heating = popup.EntityRows[1];
+        Assert.Equal("22,0 °C", heating.Target!.Text);
+        heating.Buttons.Single(button => Avalonia.Automation.AutomationProperties.GetName(button) == "Wärmer").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        heating.Buttons.Single(button => Avalonia.Automation.AutomationProperties.GetName(button) == "Wärmer").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("23,0 °C", heating.Target.Text);
+        WaitUntil(popup, () => data.Server.Requests.Any(request => request.Path == "/api/services/climate/set_temperature"));
+        Assert.Single(data.Server.Requests, request => request.Path == "/api/services/climate/set_temperature" && request.Body == """{"temperature":23,"entity_id":"climate.wohnzimmer"}""");
+        Assert.Null(popup.EntityRows[2].Toggle);
+        popup.CloseOnce();
+    }
+
+    [AvaloniaFact]
     public void The_bar_shows_the_widgets_in_their_colours_and_a_click_or_a_right_click_reaches_its_widget()
     {
         using var data = new TestData();
@@ -213,8 +332,17 @@ public sealed class UiTests
         var host = new Window { Content = strip, Width = 1200, Height = 60 };
         host.Show();
         Settle(host, waitLonger: true);
-        Assert.Equal(6, strip.Chips.Count);
-        Assert.Equal(["CPU 52°C", "RAM 68 %", "↓ 124,6 Mbit/s ↑ 23,8 Mbit/s", "Build OK", "8 Lichter an", "1,42 kW"], strip.Chips.Select(chip => chip.Text));
+        Assert.Equal(9, strip.Chips.Count);
+        Assert.Equal(["23 %", "68 %", "↑ 23,8 Mbit/s ↓ 124,6 Mbit/s", "C: 69 % D: 26 %", "Build OK", "Licht an · 60 %", "21,5 °C · 2 Lichter an", "1,42 kW", "21,5 °C"],
+            strip.Chips.Select(chip => chip.Text));
+        // each its control: a curve, a bar, two values on top of each other, a bar per drive, a switch that is on
+        Assert.NotNull(strip.Chips[0].Sparkline);
+        Assert.Equal(1, strip.Chips[1].Bars!.Count);
+        Assert.Equal(2, strip.Chips[2].ValueTexts.Count);
+        Assert.Equal(2, strip.Chips[3].Bars!.Count);
+        Assert.True(strip.Chips[5].Switch!.IsOn);
+        // a number keeps the width of the top of its scale ("100 %"): 68 % is not narrower
+        Assert.True(strip.Chips[1].ValueTexts[0].MinWidth > strip.Chips[1].ValueTexts[0].DesiredSize.Width - 1);
         var clicked = new List<string>();
         strip.ChipClicked += (_, chip) => clicked.Add("left " + chip.Widget!.Name);
         strip.ChipMenuRequested += (_, chip) => clicked.Add("right " + chip.Widget!.Name);
@@ -232,7 +360,7 @@ public sealed class UiTests
         WidgetService.SetHiddenHere(wan.Widget!.Id, true);
         SampleData.UseReadings();
         Settle(host, waitLonger: true);
-        Assert.Equal(5, strip.Chips.Count);
+        Assert.Equal(8, strip.Chips.Count);
         host.Close();
     }
 
@@ -245,7 +373,7 @@ public sealed class UiTests
         window.KeyPressQwerty(PhysicalKey.Digit4, CommandModifier);
         Settle(window, waitLonger: true);
         var page = Assert.IsType<BarPage>(window.CurrentPage);
-        Assert.Equal(6, page.Preview.WindowsStrip.Chips.Count);
+        Assert.Equal(9, page.Preview.WindowsStrip.Chips.Count);
         page.StyleBox.SelectedIndex = (int)WidgetStyle.Plain;
         page.FontSizeSlider.Value = 14;
         Settle(window, waitLonger: true);
@@ -265,7 +393,7 @@ public sealed class UiTests
             Application.Current!.RequestedThemeVariant = theme;
             var window = Open();
             Assert.IsType<WidgetsPage>(window.CurrentPage);
-            Assert.Equal("6 Widgets aktiv", window.StatusLine);
+            Assert.Equal("9 Widgets aktiv", window.StatusLine);
             Save(window, $"widgets-{theme}");
             var pages = new (PhysicalKey Key, Type Page, string Name)[]
             {
@@ -283,7 +411,7 @@ public sealed class UiTests
                 Save(window, $"{name}-{theme}");
             }
 
-            Assert.Equal(7, window.WidgetsPage.Table.Items.Count);
+            Assert.Equal(10, window.WidgetsPage.Table.Items.Count);
             Assert.Equal(3, window.ConnectionsPage.Table.Items.Count);
             window.PauseButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Settle(window);
@@ -399,7 +527,7 @@ public sealed class UiTests
         var entries = tray.Menu.Build();
         Assert.Equal($"ThixBar {AppInfo.Version}", entries[0].Text);
         Assert.Equal("ThixBar öffnen", entries[3].Text);
-        Assert.Contains(entries, entry => entry.Role == MatTrayRole.Own && entry.Text == "UniFi WAN-Bandbreite: ↓ 124,6 Mbit/s ↑ 23,8 Mbit/s");
+        Assert.Contains(entries, entry => entry.Role == MatTrayRole.Own && entry.Text == "UniFi WAN-Bandbreite: ↑ 23,8 Mbit/s ↓ 124,6 Mbit/s");
         Assert.Contains(entries, entry => entry.Role == MatTrayRole.Own && entry.Text == "Widgets ausblenden");
         Assert.Contains(entries, entry => entry.Role == MatTrayRole.Own && entry.Text == "Pausieren");
         Assert.Contains(entries, entry => entry.Role == MatTrayRole.Own && entry.Text == "Neues Widget …");

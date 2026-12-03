@@ -2,24 +2,35 @@
 
 # ThixBar
 
-Widgets für die **Taskleiste von Windows** und die **Menüleiste des Mac** (C#, Avalonia mit MatDesktop). Ein Wert auf einen Blick – ein Klick
-öffnet sein Fenster mit Kurve, Details und Schnellaktionen:
+Widgets für die **Taskleiste von Windows** und die **Menüleiste des Mac** (C#, Avalonia mit MatDesktop). Ein Widget ist ein **Control** mit
+seinen **Werten**: jeder Wert hat seine eigene Quelle – drei Entitäten derselben Home-Assistant-Datenquelle, Download und Upload, jedes
+Laufwerk – und das Widget zeigt sie als **Text, übereinander, Kurve, Balken, Ring oder Schalter**. Ein Klick öffnet sein Fenster mit Kacheln,
+Kurven, den Schaltern von Home Assistant, Details und Schnellaktionen:
 
-- **Dieser Computer:** Prozessorlast und -temperatur, Arbeitsspeicher, Netzwerk (Download / Upload), Speicherplatz, Akku, Laufzeit
-- **Home Assistant:** der Zustand einer Entität, „8 Lichter an“, die Summe mehrerer Sensoren (Leistung) – und Dienste wie `light.turn_off` per Klick
+- **Dieser Computer:** Prozessorlast und -temperatur, Arbeitsspeicher, Netzwerk (Download und Upload als zwei Werte), Laufwerke (belegt in % oder frei
+  in GB – das Systemlaufwerk, eines oder **alle Laufwerke**, jedes ein eigener Wert), Akku, Laufzeit
+- **Home Assistant:** der Zustand einer Entität, „8 Lichter an“, die Summe mehrerer Sensoren, ein **Raum** (Temperatur und Lichter in der Leiste,
+  alles darin im Fenster); im Fenster **schalten** (Licht, Steckdose, Ventilator), **dimmen**, **Thermostat** (Soll-Temperatur mit − / +, Modus),
+  Rollos, Szenen, Player; als Klick **schalten** oder **das Dashboard** von Home Assistant in einem eigenen Fenster öffnen (angemeldet mit dem Token
+  der Datenquelle)
 - **UniFi:** WAN-Bandbreite, Geräte im Netz, Internet-Status mit Latenz – UniFi-OS-Konsole (UDM, UCG, Cloud Key) oder klassische Network-Anwendung,
   lokales Konto oder API-Schlüssel
 - **Web / REST-API:** ein Wert per JSON-Pfad (`data.items[0].value`) oder die erste Zeile einer Antwort, mit geheimem Header
 - **Eigene Skripte:** PowerShell, PowerShell 7, zsh / cmd – die Ausgabe wird zum Widget: Text, eine Zahl mit Einheit oder JSON mit `text`, `value`,
   `status` (ok / warning / critical), `icon`, `color`, `tooltip`, `details`
 - **Ping** und **Weltzeit**
-- **Aussehen:** Symbol, Beschriftung, Format mit Platzhaltern (`↓ {value} {unit}|↑ {value2} {unit}`), Farben, Schwellen (gelb / rot, auch
-  „niedrig ist schlecht“), kleine Kurve, Kacheln oder schlicht, Schriftgröße
-- **Aktionen:** Klick und bis zu sechs Schnellaktionen – Web-Adresse, Skript, Programm, Home-Assistant-Dienst, aktualisieren; Rechtsklick für das Menü
+- **Darstellung:** Text, übereinander (z. B. ↑ / ↓ wie ein Netzwerkmonitor), Kurve (Linie mit Fläche, Linie, Säulen – Breite, Anzahl Messungen,
+  Stärke, eine Skala oder jede ihre eigene), Balken übereinander, Ringe, Schalter; der Text daneben, darauf oder gar nicht
+- **Farben:** alle frei – Symbol, Beschriftung, Text, Hintergrund, Grund von Kurve/Balken/Ring und jeder Wert: aus dem Theme (folgt hell und dunkel)
+  oder eine eigene Farbe (Farbfeld, Hex, Deckkraft)
+- **Werte:** Name, Symbol (z. B. Pfeile), Format mit Platzhaltern (`{value} {unit}`), Einheit, Nachkommastellen, Skala, Schwellen (gelb / rot, auch
+  „niedrig ist schlecht“), **Mindestbreite** – Zahlen behalten ihre Breite (die des größten Werts der Skala, und nie schmaler, solange ThixBar läuft),
+  damit die Widgets daneben nicht springen
+- **Aktionen:** Klick und bis zu sechs Schnellaktionen – Web-Adresse, Skript, Programm, Home-Assistant-Dienst, schalten, Dashboard, aktualisieren; Rechtsklick für das Menü
   des Widgets (Intervall, verschieben, pausieren, hier ausblenden)
 - **Vorlagen** für alles oben – anlegen, anpassen, fertig
-- **Datenquellen** für Home Assistant, UniFi und Web-Dienste: Adresse einmal, Widgets lesen daraus; Token, Passwort und API-Schlüssel bleiben auf
-  jedem Computer
+- **Datenquellen** für Home Assistant, UniFi und Web-Dienste: einmal anlegen, beliebig viele Werte lesen daraus (was mehrere Werte eines Widgets
+  brauchen, wird nur einmal abgefragt); Token, Passwort und API-Schlüssel bleiben auf jedem Computer
 - **Sicher:** ein Skript von einem anderen Gerät läuft erst, wenn du es auf diesem Computer erlaubst; Administratoren können Skripte, Netzwerk,
   Cloud und Updates per Richtlinie sperren
 
@@ -31,11 +42,15 @@ Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC un
 
 | Widgets | Das Fenster eines Widgets |
 |---|---|
-| ![Die Widgets mit Live-Wert, Zustand und Cloud](docs/images/main-widgets-dark.png) | ![Download und Upload, Kurve, Details, Schnellaktionen](docs/images/widget-window-dark.png) |
+| ![Die Widgets mit Live-Wert, Zustand und Cloud](docs/images/main-widgets-dark.png) | ![Upload und Download, Kurven, Details, Schnellaktionen](docs/images/widget-window-dark.png) |
+
+| Ein Raum von Home Assistant | Die Werte eines Widgets |
+|---|---|
+| ![Licht schalten und dimmen, Thermostat, Rollo, Szene](docs/images/widget-room-dark.png) | ![Jeder Wert mit seiner Quelle und seinem Aussehen](docs/images/main-widget-values-light.png) |
 
 | Ein Widget | Darstellung eines Widgets |
 |---|---|
-| ![Allgemein, Quelle, Darstellung, Aktionen – mit Live-Vorschau](docs/images/main-widget-light.png) | ![Symbol, Beschriftung, Format, Farben, Schwellen](docs/images/main-widget-look-dark.png) |
+| ![Allgemein, Werte, Darstellung, Aktionen – mit Live-Vorschau](docs/images/main-widget-light.png) | ![Kurve, Balken, Ring, Schalter – Farben, Schrift](docs/images/main-widget-look-dark.png) |
 
 | Skript als Quelle | Vorlagen |
 |---|---|
@@ -75,8 +90,9 @@ $service = Get-Service -Name 'Spooler'
    details = @{ Dienst = $service.DisplayName } } | ConvertTo-Json -Compress
 ```
 
-Felder: `text`, `value`, `value2`, `unit`, `status` (`ok` | `warning` | `critical`), `icon`, `color` (`green`, `blue`, `amber`, `red`, `violet`, …),
-`tooltip`, `details` (Objekt). Variablen: `THIXBAR_WIDGET`, `THIXBAR_WIDGET_ID`, `THIXBAR_LAST`.
+Felder: `text`, `value`, `unit`, `min`, `max`, `status` (`ok` | `warning` | `critical`), `icon`, `color` (`green`, `blue`, `amber`, `red`,
+`violet`, … oder `#FF8800`), `tooltip`, `details` (Objekt). **Mehrere Werte** auf einmal: `{"values": [{"label": "C:", "value": 63, "unit": "%"}, …]}` –
+jeder wird ein eigener Wert des Widgets. Variablen: `THIXBAR_WIDGET`, `THIXBAR_WIDGET_ID`, `THIXBAR_LAST`.
 
 ## Entwickeln
 

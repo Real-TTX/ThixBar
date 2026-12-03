@@ -1,0 +1,291 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using MatDesktop;
+using ThixBar.Controls;
+using ThixBar.Core.Business;
+using ThixBar.Core.Models;
+
+namespace ThixBar.Bar;
+
+/// <summary>
+/// One entity of Home Assistant in the window of a widget, with the control that fits it – ONE code base for every entity of every widget: a
+/// light (switch, and a slider to dim it), a socket / switch / fan (switch), a thermostat (the temperature in the room, − and + for the one it aims
+/// at, its modes), a cover (open, stop, close), a scene / script / button (Ausführen), a media player (back, play / pause, next, volume), a sensor
+/// (its value). What it does goes to Home Assistant at once; the row shows the new state straight away, the widget reads again shortly after.
+/// </summary>
+internal sealed class EntityRow : Border
+{
+    private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly TextBlock _state = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis };
+    private EntityState _entity;
+    private Func<Task>? _pending;
+    private bool _loading;
+
+    public EntityRow(EntityState entity)
+    {
+        _entity = entity;
+        Padding = new Thickness(0, 6);
+        _state.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        _debounce.Tick += async (_, _) =>
+        {
+            _debounce.Stop();
+            if (_pending is { } pending)
+            {
+                _pending = null;
+                await pending();
+            }
+        };
+        Build();
+    }
+
+    /// <summary>Home Assistant was asked to do something (the window reads the widget again); a failure in words.</summary>
+    public event EventHandler<string?>? Acted;
+
+    public EntityState Entity => _entity;
+
+    /// <summary>The switch of a light, socket, fan … (tests).</summary>
+    public ToggleSwitch? Toggle { get; private set; }
+
+    /// <summary>The dimmer of a light, the volume of a player (tests).</summary>
+    public Slider? Slider { get; private set; }
+
+    /// <summary>The target temperature of a thermostat as shown (tests).</summary>
+    public TextBlock? Target { get; private set; }
+
+    public IReadOnlyList<Button> Buttons { get; private set; } = [];
+
+    private void Build()
+    {
+        _loading = true;
+        var entity = _entity;
+        var icon = new MatIcon { Icon = HomeAssistantEntities.IconOf(entity.EntityId), Size = 18, VerticalAlignment = VerticalAlignment.Center };
+        icon.Use(MatIcon.ForegroundProperty, entity.IsOn ? "Mat.AccentText" : "Mat.TextMuted");
+        var name = new TextBlock { Text = entity.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        _state.Text = StateText(entity);
+        var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, _state } };
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 10 };
+        head.Children.Add(icon);
+        Grid.SetColumn(titles, 1);
+        head.Children.Add(titles);
+        var control = ControlFor(entity);
+        if (control is not null)
+        {
+            Grid.SetColumn(control, 2);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            head.Children.Add(control);
+        }
+
+        var body = new StackPanel { Spacing = 4, Children = { head } };
+        if (BelowFor(entity) is { } below)
+        {
+            below.Margin = new Thickness(28, 0, 0, 0);
+            body.Children.Add(below);
+        }
+
+        Child = body;
+        AutomationProperties.SetName(this, entity.Name);
+        _loading = false;
+    }
+
+    /// <summary>The control at the right: a switch, − / + of a thermostat, the buttons of a cover, Ausführen.</summary>
+    private Control? ControlFor(EntityState entity)
+    {
+        if (!entity.IsAvailable)
+        {
+            return null;
+        }
+
+        switch (entity.Domain)
+        {
+            case "climate":
+                var minus = IconButton("minus", "Kälter");
+                var plus = IconButton("plus", "Wärmer");
+                Target = new TextBlock { Text = TargetText(entity.TargetTemperature), FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, MinWidth = 64, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                minus.Click += (_, _) => StepTemperature(-1);
+                plus.Click += (_, _) => StepTemperature(1);
+                Buttons = [minus, plus];
+                return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { minus, Target, plus } };
+            case "cover":
+                var open = IconButton("chevron-up", "Öffnen");
+                var stop = IconButton("stop", "Anhalten");
+                var close = IconButton("chevron-down", "Schließen");
+                open.Click += (_, _) => Act(() => HomeAssistantEntities.CoverAsync(_entity, "open"), _entity with { State = "opening" });
+                stop.Click += (_, _) => Act(() => HomeAssistantEntities.CoverAsync(_entity, "stop"), null);
+                close.Click += (_, _) => Act(() => HomeAssistantEntities.CoverAsync(_entity, "close"), _entity with { State = "closing" });
+                Buttons = [open, stop, close];
+                return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { open, stop, close } };
+            case "media_player":
+                var back = IconButton("chevron-left", "Zurück");
+                var play = IconButton(entity.State == "playing" ? "pause" : "play", entity.State == "playing" ? "Pause" : "Abspielen");
+                var next = IconButton("chevron-right", "Weiter");
+                back.Click += (_, _) => Act(() => HomeAssistantEntities.MediaAsync(_entity, "previous"), null);
+                play.Click += (_, _) => Act(() => HomeAssistantEntities.MediaAsync(_entity, "play_pause"), _entity with { State = _entity.State == "playing" ? "paused" : "playing" });
+                next.Click += (_, _) => Act(() => HomeAssistantEntities.MediaAsync(_entity, "next"), null);
+                Buttons = [back, play, next];
+                return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { back, play, next } };
+            case var domain when HomeAssistantEntities.CanRun(domain):
+                var run = PageLayout.Button("play", "Ausführen");
+                run.Click += (_, _) => Act(() => HomeAssistantEntities.RunAsync(_entity), null);
+                Buttons = [run];
+                return run;
+            case var domain when HomeAssistantEntities.CanSwitch(domain):
+                Toggle = new ToggleSwitch { IsChecked = entity.IsOn, OnContent = "", OffContent = "", MinWidth = 0 };
+                AutomationProperties.SetName(Toggle, $"{entity.Name} schalten");
+                Toggle.IsCheckedChanged += (_, _) =>
+                {
+                    if (!_loading)
+                    {
+                        var on = Toggle.IsChecked == true;
+                        Act(() => domain == "lock" ? HomeAssistantEntities.ToggleAsync(_entity) : HomeAssistantEntities.SetOnAsync(_entity, on),
+                            _entity with { State = domain == "lock" ? on ? "unlocked" : "locked" : on ? "on" : "off" }, rebuild: false);
+                    }
+                };
+                return Toggle;
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>What goes under the name: the dimmer of a light, the modes of a thermostat, the volume of a player.</summary>
+    private Control? BelowFor(EntityState entity)
+    {
+        if (!entity.IsAvailable)
+        {
+            return null;
+        }
+
+        switch (entity.Domain)
+        {
+            case "light" when entity.CanDim:
+                Slider = new Slider { Minimum = 0, Maximum = 100, Value = entity.IsOn ? entity.Brightness ?? 100 : 0, SmallChange = 1, LargeChange = 10 };
+                AutomationProperties.SetName(Slider, $"{entity.Name} dimmen");
+                Slider.ValueChanged += (_, e) =>
+                {
+                    if (_loading)
+                    {
+                        return;
+                    }
+
+                    var percent = Math.Round(e.NewValue);
+                    _state.Text = percent <= 0 ? "aus" : $"an · {percent:0} %";
+                    Later(() => Send(() => HomeAssistantEntities.SetBrightnessAsync(_entity, percent), _entity with { State = percent > 0 ? "on" : "off", Brightness = percent }));
+                };
+                return Slider;
+            case "media_player" when entity.Volume is not null:
+                Slider = new Slider { Minimum = 0, Maximum = 100, Value = entity.Volume ?? 0, SmallChange = 2, LargeChange = 10 };
+                AutomationProperties.SetName(Slider, $"{entity.Name} Lautstärke");
+                Slider.ValueChanged += (_, e) =>
+                {
+                    if (!_loading)
+                    {
+                        var percent = Math.Round(e.NewValue);
+                        Later(() => Send(() => HomeAssistantEntities.SetVolumeAsync(_entity, percent), _entity with { Volume = percent }));
+                    }
+                };
+                return Slider;
+            case "climate" when entity.HvacModes.Count > 1:
+                var modes = new WrapPanel { Orientation = Orientation.Horizontal };
+                foreach (var mode in entity.HvacModes)
+                {
+                    var button = new ToggleButton { Content = ModeName(mode), IsChecked = mode == entity.State, Margin = new Thickness(0, 0, 6, 4), Padding = new Thickness(10, 3) };
+                    AutomationProperties.SetName(button, ModeName(mode));
+                    button.Click += (_, _) => Act(() => HomeAssistantEntities.SetHvacModeAsync(_entity, mode), _entity with { State = mode });
+                    modes.Children.Add(button);
+                }
+
+                return modes;
+            default:
+                return null;
+        }
+    }
+
+    private void StepTemperature(int direction)
+    {
+        var step = _entity.TemperatureStep > 0 ? _entity.TemperatureStep : 0.5;
+        var target = Math.Clamp((_entity.TargetTemperature ?? _entity.CurrentTemperature ?? 20) + direction * step, _entity.MinTemperature, _entity.MaxTemperature);
+        _entity = _entity with { TargetTemperature = target };
+        if (Target is not null)
+        {
+            Target.Text = TargetText(target);
+        }
+
+        // several clicks in a row send the last value once
+        Later(() => Send(() => HomeAssistantEntities.SetTemperatureAsync(_entity, target), _entity with { TargetTemperature = target }));
+    }
+
+    private void Later(Func<Task> send)
+    {
+        _pending = send;
+        _debounce.Stop();
+        _debounce.Start();
+    }
+
+    private void Act(Func<Task> call, EntityState? expected, bool rebuild = true) => _ = Send(call, expected, rebuild);
+
+    private async Task Send(Func<Task> call, EntityState? expected, bool rebuild = false)
+    {
+        try
+        {
+            await call();
+            if (expected is not null)
+            {
+                _entity = expected;
+                _state.Text = StateText(expected);
+                if (rebuild)
+                {
+                    Build();
+                }
+            }
+
+            Acted?.Invoke(this, null);
+        }
+        catch (BusinessException exception)
+        {
+            Acted?.Invoke(this, exception.Message);
+        }
+    }
+
+    private static Button IconButton(string icon, string name)
+    {
+        var button = new Button { Content = new MatIcon { Icon = icon, Size = 16 }, Padding = new Thickness(7), MinWidth = 0 };
+        ToolTip.SetTip(button, name);
+        return PageLayout.Named(button, name);
+    }
+
+    private static string TargetText(double? celsius) => celsius is { } value ? $"{WidgetFormat.Number(value, 1)} °C" : "–";
+
+    /// <summary>The line under the name: "an · 60 %", "21,5 °C · heizt", "offen · 80 %", "48 %".</summary>
+    internal static string StateText(EntityState entity)
+    {
+        if (!entity.IsAvailable)
+        {
+            return "nicht verfügbar";
+        }
+
+        return entity.Domain switch
+        {
+            "light" when entity.IsOn && entity.CanDim && entity.Brightness is { } level => $"an · {level:0} %",
+            "climate" => $"{(entity.CurrentTemperature is { } current ? $"{WidgetFormat.Number(current, 1)} °C · " : "")}{WidgetSources.StateWord(entity.State)}",
+            "cover" when entity.Position is { } position => $"{WidgetSources.StateWord(entity.State)} · {position:0} %",
+            "scene" or "script" or "button" or "input_button" => "ausführen",
+            _ => $"{WidgetSources.StateWord(entity.State)} {entity.Unit}".Trim(),
+        };
+    }
+
+    private static string ModeName(string mode) => mode switch
+    {
+        "off" => "Aus",
+        "heat" => "Heizen",
+        "cool" => "Kühlen",
+        "heat_cool" => "Heizen / Kühlen",
+        "auto" => "Automatisch",
+        "dry" => "Entfeuchten",
+        "fan_only" => "Lüften",
+        _ => mode,
+    };
+}

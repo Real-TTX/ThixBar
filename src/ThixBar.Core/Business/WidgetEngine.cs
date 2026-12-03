@@ -4,14 +4,27 @@ using ThixBar.Core.Models;
 
 namespace ThixBar.Core.Business;
 
-/// <summary>A point of a widget's curve: the time and its values.</summary>
-public sealed record HistoryPoint(DateTimeOffset Time, double? Value, double? Value2);
+/// <summary>A point of a widget's curves: the time and the number of each value (in the order of the reading).</summary>
+public sealed record HistoryPoint(DateTimeOffset Time, IReadOnlyList<double?> Values)
+{
+    public HistoryPoint(DateTimeOffset time, double? value, double? value2 = null)
+        : this(time, value2 is null ? [value] : [value, value2])
+    {
+    }
+
+    /// <summary>The number of the value at a place (null: none then).</summary>
+    public double? this[int index] => index < Values.Count ? Values[index] : null;
+
+    public double? Value => this[0];
+
+    public double? Value2 => this[1];
+}
 
 /// <summary>A new reading of a widget, with the status it had before (the app tells when a widget turns red).</summary>
 public sealed record ReadingChange(Widget Widget, WidgetReading Reading, WidgetStatus Previous);
 
 /// <summary>
-/// Keeps the widgets of this computer up to date: one loop per shown widget reads its source every interval (at once on "Aktualisieren"), keeps
+/// Keeps the widgets of this computer up to date: one loop per shown widget reads its values every interval (at once on "Aktualisieren"), keeps
 /// the last reading and a curve of the last <see cref="HistoryLength"/> values, and tells the bar (<see cref="ReadingChanged"/>). Widgets that
 /// change (here or from the cloud), are hidden, paused or deleted are followed at once (<see cref="WidgetsChanged"/>). One read of a widget at a
 /// time; a slow source never holds up another widget. "Pausieren" stops reading everything until "Fortsetzen".
@@ -148,8 +161,8 @@ public static class WidgetEngine
     {
         try
         {
-            var value = await WidgetSources.ReadAsync(widget, cancellationToken);
-            return WidgetFormat.Compose(widget, value, AppClock.UtcNow);
+            var results = await WidgetSources.ReadAsync(widget, cancellationToken);
+            return WidgetFormat.Compose(widget, results, AppClock.UtcNow);
         }
         catch (SourceException exception)
         {
@@ -164,17 +177,17 @@ public static class WidgetEngine
     }
 
     /// <summary>
-    /// "Jetzt testen" of the widget form: checks the input (a BusinessException names the field) and reads its source once – a script as the
-    /// person is writing it runs without the trust of a saved widget. Returns the reading and what the source answered (null when it failed), so
-    /// the form can show the look again without asking the source.
+    /// "Jetzt testen" of the widget form: checks the input (a BusinessException names the field) and reads its values once – a script as the
+    /// person is writing it runs without the trust of a saved widget. Returns the reading and what the sources answered (null when it failed),
+    /// so the form can show the look again without asking the sources.
     /// </summary>
-    public static async Task<(WidgetReading Reading, SourceValue? Value)> TestAsync(WidgetInput input, Guid? id, CancellationToken cancellationToken = default)
+    public static async Task<(WidgetReading Reading, IReadOnlyList<ValueResult>? Results)> TestAsync(WidgetInput input, Guid? id, CancellationToken cancellationToken = default)
     {
         var widget = WidgetService.Preview(input, id);
         try
         {
-            var value = await WidgetSources.ReadAsync(widget, cancellationToken, codeWrittenHere: true);
-            return (WidgetFormat.Compose(widget, value, AppClock.UtcNow), value);
+            var results = await WidgetSources.ReadAsync(widget, cancellationToken, codeWrittenHere: true);
+            return (WidgetFormat.Compose(widget, results, AppClock.UtcNow), results);
         }
         catch (SourceException exception)
         {
@@ -253,7 +266,7 @@ public static class WidgetEngine
 
             foreach (var widget in shown)
             {
-                var usesChangedSource = restart is { } connection && WidgetService.ConnectionOf(widget) == connection;
+                var usesChangedSource = restart is { } connection && WidgetService.UsesConnection(widget, connection);
                 if (Runners.TryGetValue(widget.Id, out var runner) && runner.Widget.UpdateDate == widget.UpdateDate && !usesChangedSource)
                 {
                     continue;
@@ -286,18 +299,18 @@ public static class WidgetEngine
     private static (Guid, DateTimeOffset) Key(Widget widget) => (widget.Id, widget.UpdateDate);
 
     /// <summary>The source of a widget as JSON (its lists compare by content, not by reference).</summary>
-    private static string SourceKey(Widget widget) => System.Text.Json.JsonSerializer.Serialize(new object[] { widget.Source, widget.System, widget.HomeAssistant, widget.UniFi, widget.Web, widget.Script, widget.Ping, widget.Clock });
+    private static string SourceKey(Widget widget) => System.Text.Json.JsonSerializer.Serialize(widget.Values.Select(value => value with { Label = "", Look = new ValueLook() }).ToList());
 
     private static void Store(Widget widget, WidgetReading reading)
     {
         var previous = ReadingOf(widget.Id)?.Status ?? WidgetStatus.Unknown;
         Readings[widget.Id] = reading;
-        if (reading.Status != WidgetStatus.Error && (reading.Value is not null || reading.Value2 is not null))
+        if (reading.Status != WidgetStatus.Error && reading.Values.Any(value => value.Number is not null))
         {
             var history = Histories.GetOrAdd(widget.Id, _ => []);
             lock (history)
             {
-                history.Add(new HistoryPoint(reading.Time, reading.Value, reading.Value2));
+                history.Add(new HistoryPoint(reading.Time, reading.Values.Select(value => value.Number).ToList()));
                 if (history.Count > HistoryLength)
                 {
                     history.RemoveRange(0, history.Count - HistoryLength);

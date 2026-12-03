@@ -100,6 +100,37 @@ internal sealed class TestData : IDisposable
     });
 }
 
+/// <summary>The inputs of widgets the tests make: a name and its values (this computer, Home Assistant, UniFi, web, script, ping, clock).</summary>
+internal static class Inputs
+{
+    /// <summary>A widget with its values (none given: the processor load).</summary>
+    public static WidgetInput Widget(string name, params WidgetValue[] values) => new() { Name = name, Values = values.Length > 0 ? values : [Cpu()] };
+
+    public static WidgetValue Cpu(ValueLook? look = null) => Computer(SystemMetric.CpuLoad, look: look);
+
+    public static WidgetValue Computer(SystemMetric metric, string target = "", ValueLook? look = null, string label = "") =>
+        new() { Label = label, Source = WidgetSource.System, System = new() { Metric = metric, Target = target }, Look = look ?? new() };
+
+    public static WidgetValue HomeAssistant(Guid connection, HomeAssistantSourceOptions options, ValueLook? look = null, string label = "") =>
+        new() { Label = label, Source = WidgetSource.HomeAssistant, HomeAssistant = options with { ConnectionId = connection }, Look = look ?? new() };
+
+    public static WidgetValue Entity(Guid connection, string entity, ValueLook? look = null, string label = "") =>
+        HomeAssistant(connection, new() { Mode = HomeAssistantMode.State, Entities = [entity] }, look, label);
+
+    public static WidgetValue UniFi(Guid connection, UniFiMetric metric, ValueLook? look = null, string label = "") =>
+        new() { Label = label, Source = WidgetSource.UniFi, UniFi = new() { ConnectionId = connection, Metric = metric }, Look = look ?? new() };
+
+    public static WidgetValue Web(WebSourceOptions options, ValueLook? look = null, string label = "") =>
+        new() { Label = label, Source = WidgetSource.Web, Web = options, Look = look ?? new() };
+
+    public static WidgetValue Script(string code, ScriptShell shell = ScriptShell.PowerShell, ValueLook? look = null) =>
+        new() { Source = WidgetSource.Script, Script = new() { Shell = shell, Code = code }, Look = look ?? new() };
+
+    public static WidgetValue Ping(string host = "1.1.1.1", ValueLook? look = null) => new() { Source = WidgetSource.Ping, Ping = new() { Host = host }, Look = look ?? new() };
+
+    public static WidgetValue Clock(string format, string zone) => new() { Source = WidgetSource.Clock, Clock = new() { Format = format, TimeZone = zone } };
+}
+
 /// <summary>
 /// Home Assistant (http://ha.test:8123), a UniFi OS console (https://unifi.test: sign-in with cookie and CSRF token, or the API key) and a REST API
 /// (https://api.test) in memory – the answers the tests read, and every request they got.
@@ -127,6 +158,25 @@ internal sealed class FakeServer : HttpMessageHandler
         ["sensor.buero_leistung"] = ("380", "W", "Büro Leistung"),
         ["sensor.tv_leistung"] = ("120.4", "W", "TV Leistung"),
         ["switch.kaffee"] = ("unavailable", "", "Kaffeemaschine"),
+        ["light.wohnzimmer"] = ("on", "", "Wohnzimmer Licht"),
+        ["climate.wohnzimmer"] = ("heat", "", "Heizung"),
+        ["sensor.wohnzimmer_luftfeuchte"] = ("48", "%", "Luftfeuchte"),
+    };
+
+    /// <summary>More attributes of an entity (JSON members): a light's brightness, a thermostat's temperatures and modes, a sensor's class.</summary>
+    public Dictionary<string, string> Attributes { get; } = new()
+    {
+        ["light.wohnzimmer"] = "\"brightness\":153,\"supported_color_modes\":[\"brightness\"]",
+        ["climate.wohnzimmer"] = "\"current_temperature\":21.5,\"temperature\":22,\"min_temp\":7,\"max_temp\":30,\"target_temp_step\":0.5,\"hvac_modes\":[\"off\",\"heat\",\"auto\"]",
+        ["sensor.wohnzimmer_temperatur"] = "\"device_class\":\"temperature\"",
+        ["sensor.wohnzimmer_luftfeuchte"] = "\"device_class\":\"humidity\"",
+    };
+
+    /// <summary>The rooms (areas) of Home Assistant and their entities.</summary>
+    public Dictionary<string, string[]> Areas { get; } = new()
+    {
+        ["Wohnzimmer"] = ["light.wohnzimmer", "climate.wohnzimmer", "sensor.wohnzimmer_temperatur", "sensor.wohnzimmer_luftfeuchte"],
+        ["Küche"] = ["light.kueche"],
     };
 
     /// <summary>The WAN download / upload of the console (bytes per second) and its status.</summary>
@@ -167,7 +217,8 @@ internal sealed class FakeServer : HttpMessageHandler
         string State(string entity)
         {
             var (state, unit, name) = States[entity];
-            var attributes = unit.Length > 0 ? $"{{\"unit_of_measurement\":\"{unit}\",\"friendly_name\":\"{name}\"}}" : $"{{\"friendly_name\":\"{name}\"}}";
+            var extra = Attributes.TryGetValue(entity, out var more) ? "," + more : "";
+            var attributes = unit.Length > 0 ? $"{{\"unit_of_measurement\":\"{unit}\",\"friendly_name\":\"{name}\"{extra}}}" : $"{{\"friendly_name\":\"{name}\"{extra}}}";
             return $"{{\"entity_id\":\"{entity}\",\"state\":\"{state}\",\"attributes\":{attributes},\"last_changed\":\"2026-11-30T13:30:00+00:00\"}}";
         }
 
@@ -191,6 +242,19 @@ internal sealed class FakeServer : HttpMessageHandler
         if (path.StartsWith("/api/services/", StringComparison.Ordinal) && request.Method == HttpMethod.Post)
         {
             return Answer(HttpStatusCode.OK, "[]");
+        }
+
+        if (path == "/api/template" && request.Method == HttpMethod.Post)
+        {
+            // the templates ThixBar asks for: the names of the rooms, the entities of a room
+            var template = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()).RootElement.GetProperty("template").GetString() ?? "";
+            if (template.Contains("areas()", StringComparison.Ordinal))
+            {
+                return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(Areas.Keys), "text/plain");
+            }
+
+            var room = Areas.Keys.FirstOrDefault(name => template.Contains($"area_entities(\"{name}\")", StringComparison.Ordinal));
+            return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(room is null ? [] : Areas[room]), "text/plain");
         }
 
         return Answer(HttpStatusCode.NotFound, "{}");

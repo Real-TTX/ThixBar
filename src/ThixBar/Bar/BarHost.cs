@@ -16,6 +16,7 @@ internal sealed class BarHost : IDisposable
     private BarWindow? _window;
     private MenuBarHost? _menuBar;
     private BarPopup? _popup;
+    private DashboardWindow? _dashboard;
 
     public BarHost()
     {
@@ -60,6 +61,30 @@ internal sealed class BarHost : IDisposable
         window.ShowAt(anchor ?? AnchorOf(id) ?? FallbackAnchor());
     }
 
+    /// <summary>A dashboard of Home Assistant in its window (a click or a quick action of a widget); a second click on the widget closes it.</summary>
+    public void ShowDashboard(Widget widget, WidgetAction action, BarAnchor? anchor = null)
+    {
+        _popup?.CloseOnce();
+        _dashboard?.CloseOnce();
+        try
+        {
+            var window = new DashboardWindow(widget, action, anchor ?? AnchorOf(widget.Id));
+            _dashboard = window;
+            window.Closed += (_, _) =>
+            {
+                if (_dashboard == window)
+                {
+                    _dashboard = null;
+                }
+            };
+            window.Show();
+        }
+        catch (BusinessException exception)
+        {
+            App.Instance.Notify(widget.Name, exception.Message, isWarning: true);
+        }
+    }
+
     /// <summary>The menu of a widget (right click).</summary>
     public void ShowMenu(Guid id, BarAnchor anchor)
     {
@@ -96,6 +121,15 @@ internal sealed class BarHost : IDisposable
                 }
 
                 ShowWidget(id, anchor);
+                return;
+            case ActionKind.HomeAssistantDashboard:
+                if (_dashboard is { } shown && shown.Title?.StartsWith(widget.Name, StringComparison.Ordinal) == true)
+                {
+                    shown.CloseOnce();
+                    return;
+                }
+
+                ShowDashboard(widget, widget.Click, anchor);
                 return;
             default:
                 try

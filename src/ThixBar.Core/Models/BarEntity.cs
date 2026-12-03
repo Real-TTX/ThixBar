@@ -31,9 +31,10 @@ public abstract record BarEntity
 }
 
 /// <summary>
-/// A widget of the task bar / menu bar: where its value comes from (<see cref="Source"/> and the settings of that source), how it looks, how
-/// often it is read, what a click does and the quick actions of its window. Synced through the cloud – the same widgets on every computer;
-/// whether it shows on this computer is <see cref="Platforms"/> plus the device's own choice (AppSettings.HiddenWidgets).
+/// A widget of the task bar / menu bar – a control with its values bound to it: the values (<see cref="Values"/>: each with its source, three
+/// entities of one Home Assistant, download and upload, several drives), how it shows them (<see cref="Look"/>: text, curve, bars, rings, a
+/// switch; colours), how often they are read, what a click does and the quick actions of its window. Synced through the cloud – the same
+/// widgets on every computer; whether it shows on this computer is <see cref="Platforms"/> plus the device's own choice (AppSettings.HiddenWidgets).
 /// </summary>
 public sealed record Widget : BarEntity
 {
@@ -50,28 +51,15 @@ public sealed record Widget : BarEntity
     /// <summary>The systems it shows on (a PowerShell script only makes sense on Windows).</summary>
     public WidgetPlatforms Platforms { get; init; } = WidgetPlatforms.All;
 
-    public WidgetSource Source { get; init; }
-
     /// <summary>The template it was made from (empty: none) – the templates page shows which are in use.</summary>
     public string TemplateId { get; init; } = "";
 
-    public SystemSourceOptions System { get; init; } = new();
-
-    public HomeAssistantSourceOptions HomeAssistant { get; init; } = new();
-
-    public UniFiSourceOptions UniFi { get; init; } = new();
-
-    public WebSourceOptions Web { get; init; } = new();
-
-    public ScriptSourceOptions Script { get; init; } = new();
-
-    public PingSourceOptions Ping { get; init; } = new();
-
-    public ClockSourceOptions Clock { get; init; } = new();
+    /// <summary>The values it shows (at least one).</summary>
+    public IReadOnlyList<WidgetValue> Values { get; init; } = [];
 
     public WidgetLook Look { get; init; } = new();
 
-    /// <summary>How often the value is read (seconds).</summary>
+    /// <summary>How often the values are read (seconds).</summary>
     public int IntervalSeconds { get; init; } = 30;
 
     /// <summary>What a left click on the widget does.</summary>
@@ -79,6 +67,10 @@ public sealed record Widget : BarEntity
 
     /// <summary>The buttons of the widget's window.</summary>
     public IReadOnlyList<WidgetAction> QuickActions { get; init; } = [];
+
+    /// <summary>The source of its first value (lists, filters, the icon when it has none).</summary>
+    [JsonIgnore]
+    public WidgetSource PrimarySource => Values.Count > 0 ? Values[0].Source : WidgetSource.System;
 }
 
 /// <summary>What the widget form sends (the business layer checks it).</summary>
@@ -92,23 +84,9 @@ public sealed record WidgetInput
 
     public WidgetPlatforms Platforms { get; init; } = WidgetPlatforms.All;
 
-    public WidgetSource Source { get; init; }
-
     public string TemplateId { get; init; } = "";
 
-    public SystemSourceOptions System { get; init; } = new();
-
-    public HomeAssistantSourceOptions HomeAssistant { get; init; } = new();
-
-    public UniFiSourceOptions UniFi { get; init; } = new();
-
-    public WebSourceOptions Web { get; init; } = new();
-
-    public ScriptSourceOptions Script { get; init; } = new();
-
-    public PingSourceOptions Ping { get; init; } = new();
-
-    public ClockSourceOptions Clock { get; init; } = new();
+    public IReadOnlyList<WidgetValue> Values { get; init; } = [];
 
     public WidgetLook Look { get; init; } = new();
 
@@ -118,7 +96,7 @@ public sealed record WidgetInput
 
     public IReadOnlyList<WidgetAction> QuickActions { get; init; } = [];
 
-    /// <summary>The secret header value of a web source (kept on this device only, never in the record).</summary>
+    /// <summary>The secret header value of the web values without a data source (kept on this device only, never in the record).</summary>
     public string WebSecret { get; init; } = "";
 }
 

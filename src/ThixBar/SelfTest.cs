@@ -77,7 +77,7 @@ internal static class SelfTest
         await Check("store (SQLite: widgets, data sources), templates and sample data", () =>
         {
             SampleData.Create();
-            Ensure(WidgetService.List().Count == 7 && ConnectionService.List().Count == 3, "samples missing");
+            Ensure(WidgetService.List().Count == 10 && ConnectionService.List().Count == 3, "samples missing");
             foreach (var template in TemplateService.All.Where(template => template.NeedsConnection is null))
             {
                 var widget = WidgetService.Preview(TemplateService.InputFor(template), null);
@@ -92,15 +92,15 @@ internal static class SelfTest
         await Check("values of this computer (only asking)", async () =>
         {
             var parts = new List<string>();
-            foreach (var metric in new[] { SystemMetric.CpuLoad, SystemMetric.Memory, SystemMetric.Network, SystemMetric.Disk, SystemMetric.Uptime })
+            foreach (var (metric, target) in new[] { (SystemMetric.CpuLoad, ""), (SystemMetric.Memory, ""), (SystemMetric.Network, ""), (SystemMetric.NetworkUp, ""), (SystemMetric.Disk, ""), (SystemMetric.Disk, "*"), (SystemMetric.DiskFree, ""), (SystemMetric.Uptime, "") })
             {
-                var widget = WidgetService.Preview(new WidgetInput { Name = "Test", Source = WidgetSource.System, System = new() { Metric = metric } }, null);
+                var widget = WidgetService.Preview(new WidgetInput { Name = "Test", Values = [ThisComputer(metric, target)] }, null);
                 var reading = await WidgetEngine.ReadOnceAsync(widget);
                 Ensure(reading.Status != WidgetStatus.Error, $"{metric}: {reading.Error}");
-                parts.Add($"{metric} {reading.Text}");
+                parts.Add($"{metric}{(target.Length > 0 ? " " + target : "")} {reading.Text}");
             }
 
-            var temperature = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput { Name = "Test", Source = WidgetSource.System, System = new() { Metric = SystemMetric.CpuTemperature } }, null));
+            var temperature = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput { Name = "Test", Values = [ThisComputer(SystemMetric.CpuTemperature)] }, null));
             parts.Add($"temperature {(temperature.Status == WidgetStatus.Error ? "not offered" : temperature.Text)}");
             return string.Join(", ", parts);
         });
@@ -114,18 +114,23 @@ internal static class SelfTest
                 var unifi = ConnectionService.List().First(connection => connection.Kind == ConnectionKind.UniFi);
                 var lights = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput
                 {
-                    Name = "Lichter", Source = WidgetSource.HomeAssistant,
-                    HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Count, Domain = "light", CountedState = "on" },
+                    Name = "Lichter",
+                    Values = [new WidgetValue { Source = WidgetSource.HomeAssistant, HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Count, Domain = "light", CountedState = "on" } }],
                 }, null));
                 Ensure(lights.Value == 2, $"Home Assistant: {lights.Error}{lights.Text}");
                 var wan = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput
                 {
-                    Name = "WAN", Source = WidgetSource.UniFi, UniFi = new() { ConnectionId = unifi.Id, Metric = UniFiMetric.WanThroughput },
+                    Name = "WAN",
+                    Values =
+                    [
+                        new WidgetValue { Source = WidgetSource.UniFi, UniFi = new() { ConnectionId = unifi.Id, Metric = UniFiMetric.WanThroughput } },
+                        new WidgetValue { Source = WidgetSource.UniFi, UniFi = new() { ConnectionId = unifi.Id, Metric = UniFiMetric.WanUpload } },
+                    ],
                 }, null));
                 Ensure(wan.Value is > 99 and < 101, $"UniFi: {wan.Error}{wan.Text}");
                 var web = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput
                 {
-                    Name = "REST", Source = WidgetSource.Web, Web = new() { Url = "https://api.example.com/status", JsonPath = "data.items[1].value" },
+                    Name = "REST", Values = [new WidgetValue { Source = WidgetSource.Web, Web = new() { Url = "https://api.example.com/status", JsonPath = "data.items[1].value" } }],
                 }, null));
                 Ensure(web.Value == 21.5, $"REST: {web.Error}{web.Text}");
                 return $"{lights.Text} · {wan.Text} · {web.Text}";
@@ -140,8 +145,8 @@ internal static class SelfTest
         await Check(OperatingSystem.IsWindows() ? "script (Windows PowerShell, JSON output)" : "script (zsh)", async () =>
         {
             var input = OperatingSystem.IsWindows()
-                ? new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.PowerShell, Code = "@{ text = 'läuft'; value = 6 * 7; status = 'ok' } | ConvertTo-Json -Compress", TimeoutSeconds = 120 } }
-                : new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.Shell, Code = "echo \"$((6 * 7)) °C\"", TimeoutSeconds = 120 } };
+                ? new WidgetInput { Name = "Skript", Values = [new WidgetValue { Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.PowerShell, Code = "@{ text = 'läuft'; value = 6 * 7; status = 'ok' } | ConvertTo-Json -Compress", TimeoutSeconds = 120 } }] }
+                : new WidgetInput { Name = "Skript", Values = [new WidgetValue { Source = WidgetSource.Script, Script = new() { Shell = ScriptShell.Shell, Code = "echo \"$((6 * 7)) °C\"", TimeoutSeconds = 120 } }] };
             var (reading, _) = await WidgetEngine.TestAsync(input, null);
             Ensure(reading.Status != WidgetStatus.Error && reading.Value == 42, $"script: {reading.Error}{reading.Text}");
             return reading.Text;
@@ -204,7 +209,7 @@ internal static class SelfTest
             var window = new MainWindow();
             window.ShowFromTray();
             await Settle();
-            Ensure(window.WidgetsPage.Table.Items.Count == 7, "widgets not listed");
+            Ensure(window.WidgetsPage.Table.Items.Count == 10, "widgets not listed");
             window.ShowWidget(WidgetService.List()[0].Id);
             await Settle();
             window.ShowTemplates();
@@ -249,6 +254,32 @@ internal static class SelfTest
             return "";
         });
 
+#if WINDOWS
+        // the dashboard of Home Assistant: WebView2 (classic COM in the trimmed program) with the start script that signs the page in
+        if (OperatingSystem.IsWindows())
+        {
+            await Check("dashboard browser (WebView2, start script)", async () =>
+            {
+                var browser = new Browser.WebView2Browser();
+                var window = new Avalonia.Controls.Window { Width = 480, Height = 320, Content = browser };
+                window.Show();
+                await Settle();
+                try
+                {
+                    await browser.StartAsync(new Browser.BrowserOptions(new Uri("data:text/html,<title>ThixBar</title><p>Selbsttest</p>"),
+                        Path.Combine(Core.Infrastructure.AppPaths.DataDirectory, "webview-self-test"), "window.thixBar = 1;", false));
+                    var loaded = await browser.FirstPage.WaitAsync(TimeSpan.FromSeconds(30));
+                    Ensure(loaded, "the page did not load");
+                    return browser.EngineVersion;
+                }
+                finally
+                {
+                    window.Close();
+                }
+            });
+        }
+#endif
+
         report.AppendLine(failures == 0 ? "PASSED" : $"FAILED ({failures})");
         await File.WriteAllTextAsync(reportPath, report.ToString(), Encoding.UTF8);
 
@@ -267,6 +298,8 @@ internal static class SelfTest
 
         return failures == 0 ? 0 : 1;
     }
+
+    private static WidgetValue ThisComputer(SystemMetric metric, string target = "") => new() { Source = WidgetSource.System, System = new() { Metric = metric, Target = target } };
 
     private static void Ensure(bool condition, string message)
     {

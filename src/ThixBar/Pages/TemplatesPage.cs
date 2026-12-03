@@ -27,7 +27,7 @@ public sealed class TemplatesPage : UserControl, IBarPage
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         _toolbar.Changed += (_, _) => Show();
-        _emptyButton.Click += (_, _) => Open(new WidgetInput { Name = "", Source = WidgetSource.System, Look = new WidgetLook { Icon = "activity" } });
+        _emptyButton.Click += (_, _) => Open(new WidgetInput { Name = "", Values = [new WidgetValue { Source = WidgetSource.System }], Look = new WidgetLook { Icon = "activity" } });
         var scroll = new ScrollViewer { Content = _tiles, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Content = PageLayout.List("Vorlagen",
             "Fertige Widgets zum Anpassen: Werte dieses Computers, Home Assistant, UniFi, Web-APIs und eigene Skripte. Eine Vorlage füllt das Formular – du änderst, was du willst.",

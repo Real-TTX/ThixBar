@@ -59,6 +59,9 @@ public static class JsonPath
     };
 
     /// <summary>The number of an element: a number, or a string that holds one ("21.5", "21,5 °C"); null otherwise.</summary>
+    /// <summary>A plain number as JSON and Home Assistant write it ("21.5", "-3"); "21,5 °C" is none.</summary>
+    public static bool IsNumber(string text) => double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _);
+
     public static double? NumberOf(JsonElement element) => element.ValueKind switch
     {
         JsonValueKind.Number => element.GetDouble(),

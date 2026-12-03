@@ -11,9 +11,11 @@ using ThixBar.Core.Platform.Mac;
 namespace ThixBar.Bar;
 
 /// <summary>
-/// The widgets in the menu bar of macOS: one entry each (MacStatusItems), with its icon as a template image (the menu bar colours it like its
-/// own), its text in the menu bar's font and the colours of the widget (the plain text in the menu bar's own colour), the tooltip. Follows the
-/// engine; a click opens the widget's window under the entry, a right click its menu.
+/// The widgets in the menu bar of macOS: one entry each (MacStatusItems). A widget of text: its icon as a template image (the menu bar colours
+/// it like its own), its text in the menu bar's font and the colours of the widget (the plain text in the menu bar's own colour). A widget with
+/// a curve, bars, rings, a switch or values on top of each other: the widget itself as a picture (<see cref="WidgetChip"/>, the ONE code base of
+/// the bar, drawn at twice the size in the light or dark of the menu bar). Follows the engine; a click opens the widget's window under the entry,
+/// a right click its menu.
 /// </summary>
 [SupportedOSPlatform("macos")]
 internal sealed class MenuBarHost : IDisposable
@@ -94,6 +96,12 @@ internal sealed class MenuBarHost : IDisposable
     private void Set(Widget widget, WidgetReading? reading)
     {
         var dark = Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant == Avalonia.Platform.PlatformThemeVariant.Dark;
+        if (widget.Look.Visual != WidgetVisual.Text && reading is not null && reading.Status != WidgetStatus.Paused)
+        {
+            SetPicture(widget, reading, dark);
+            return;
+        }
+
         var segments = (reading?.Segments ?? [new ReadingSegment(widget.Look.Label.Length > 0 ? widget.Look.Label : "…", WidgetColor.Muted)])
             .Select(segment => new MenuBarSegment(segment.Text, segment.Color == WidgetColor.Default ? null : Rgb(WidgetPalette.ColorOf(segment.Color, dark))))
             .ToList();
@@ -102,6 +110,29 @@ internal sealed class MenuBarHost : IDisposable
         try
         {
             MacStatusItems.Set(widget.Id, png, segments, reading?.Tooltip ?? widget.Name, SettingsService.Get().FontSize + 1);
+        }
+        catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException or System.Runtime.InteropServices.MarshalDirectiveException)
+        {
+            Core.Infrastructure.Log.Error("The menu bar entry could not be set", exception);
+        }
+    }
+
+    /// <summary>The widget drawn as the bar draws it (plain, without a background of its own), 22 points high, at twice the size.</summary>
+    private static void SetPicture(Widget widget, WidgetReading reading, bool dark)
+    {
+        const double height = 22;
+        var chip = new WidgetChip { Dark = dark, Height = height };
+        chip.Show(widget, reading, WidgetEngine.HistoryOf(widget.Id), WidgetStyle.Plain, SettingsService.Get().FontSize);
+        chip.Measure(new Size(double.PositiveInfinity, height));
+        var width = Math.Ceiling(Math.Max(8, chip.DesiredSize.Width));
+        chip.Arrange(new Rect(0, 0, width, height));
+        using var bitmap = new RenderTargetBitmap(new PixelSize((int)(width * 2), (int)(height * 2)), new Vector(192, 192));
+        bitmap.Render(chip);
+        using var stream = new MemoryStream();
+        bitmap.Save(stream);
+        try
+        {
+            MacStatusItems.SetImage(widget.Id, stream.ToArray(), width, height, reading.Tooltip.Length > 0 ? reading.Tooltip : widget.Name);
         }
         catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException or System.Runtime.InteropServices.MarshalDirectiveException)
         {

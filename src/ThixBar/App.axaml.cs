@@ -49,6 +49,11 @@ public partial class App : Application
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
         // the icons of the widgets the sprite has no use for elsewhere (processor, thermometer, Wi-Fi …)
         Bar.WidgetIcons.Install(this);
+        // the colour picker of the form ("Eigene Farbe"): its Fluent look, in the colours of the theme
+        Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://ThixBar/"))
+        {
+            Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml"),
+        });
     }
 
     public override void OnFrameworkInitializationCompleted()

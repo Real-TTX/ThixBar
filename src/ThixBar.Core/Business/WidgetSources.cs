@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Text.Json;
@@ -7,39 +8,26 @@ using ThixBar.Core.Models;
 namespace ThixBar.Core.Business;
 
 /// <summary>
-/// Reads the value of a widget from its source: this computer, Home Assistant, UniFi, a web address, a script, a ping, the clock. Every
-/// permission is checked here (scripts: policy + trust on this computer; network sources: policy). A failure is a SourceException with
-/// the reason in words.
+/// Reads the values of a widget from their sources: this computer, Home Assistant, UniFi, a web address, a script, a ping, the clock. The
+/// values of one widget are read together and share what they fetch (the states of a Home Assistant, the health of a UniFi console, the answer
+/// of a web address, one measurement of the network). A value that fails does not take the others with it: it carries the reason. Every
+/// permission is checked here (scripts: policy + trust on this computer; network sources: policy).
 /// </summary>
 public static class WidgetSources
 {
+    /// <summary>How long the entities of a room are kept before Home Assistant is asked again.</summary>
+    private static readonly TimeSpan AreaCacheTime = TimeSpan.FromMinutes(10);
+
+    private static readonly ConcurrentDictionary<string, (IReadOnlyList<string> Entities, DateTimeOffset When)> AreaCache = new();
+
     /// <summary>
-    /// Reads the source of a widget. <paramref name="codeWrittenHere"/>: the script comes straight from the form of this computer (the person is
-    /// writing it) – then it runs without the trust of a saved widget (the policy still counts).
+    /// Reads every value of a widget. <paramref name="codeWrittenHere"/>: the scripts come straight from the form of this computer (the person is
+    /// writing them) – then they run without the trust of a saved widget (the policy still counts).
     /// </summary>
-    public static async Task<SourceValue> ReadAsync(Widget widget, CancellationToken cancellationToken, bool codeWrittenHere = false)
+    public static async Task<IReadOnlyList<ValueResult>> ReadAsync(Widget widget, CancellationToken cancellationToken, bool codeWrittenHere = false)
     {
-        try
-        {
-            return widget.Source switch
-            {
-                WidgetSource.System => await Task.Run(() => ReadSystem(widget.System), cancellationToken),
-                WidgetSource.HomeAssistant => await ReadHomeAssistantAsync(widget.HomeAssistant, cancellationToken),
-                WidgetSource.UniFi => await ReadUniFiAsync(widget.UniFi, cancellationToken),
-                WidgetSource.Web => await ReadWebAsync(widget, cancellationToken),
-                WidgetSource.Script => await ScriptRunner.ReadAsync(widget, cancellationToken, codeWrittenHere),
-                WidgetSource.Ping => await ReadPingAsync(widget.Ping, cancellationToken),
-                _ => ReadClock(widget.Clock),
-            };
-        }
-        catch (UnavailableException exception)
-        {
-            throw new SourceException(exception.Message);
-        }
-        catch (BusinessException exception)
-        {
-            throw new SourceException(exception.Message);
-        }
+        var context = new ReadContext(widget, codeWrittenHere);
+        return await Task.WhenAll(widget.Values.Select(value => ReadValueAsync(context, value, cancellationToken)));
     }
 
     /// <summary>A time zone by its IANA or Windows id (null: unknown here).</summary>
@@ -53,6 +41,44 @@ public static class WidgetSources
         {
             return TimeZoneInfo.TryConvertIanaIdToWindowsId(id, out var windows) && TryFind(windows, out var zone) ? zone
                 : TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) && TryFind(iana, out zone) ? zone : null;
+        }
+    }
+
+    /// <summary>The drives a value "every drive" shows on this computer (the form offers them).</summary>
+    public static IReadOnlyList<string> Drives() => SystemStats.Drives().Select(drive => drive.Name).ToList();
+
+    /// <summary>Tests: the answer time of a host (null: no answer) instead of a real ping.</summary>
+    internal static Func<string, long?>? PingForTests { get; set; }
+
+    /// <summary>Tests: forget the rooms asked for.</summary>
+    internal static void ResetForTests() => AreaCache.Clear();
+
+    private static async Task<ValueResult> ReadValueAsync(ReadContext context, WidgetValue value, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var answers = value.Source switch
+            {
+                WidgetSource.System => await Task.Run(() => ReadSystem(context, value.System), cancellationToken),
+                WidgetSource.HomeAssistant => await ReadHomeAssistantAsync(context, value.HomeAssistant, cancellationToken),
+                WidgetSource.UniFi => [await ReadUniFiAsync(context, value.UniFi, cancellationToken)],
+                WidgetSource.Web => [await ReadWebAsync(context, value.Web, cancellationToken)],
+                WidgetSource.Script => await context.OnceAsync($"script:{value.Script.Shell}:{value.Script.Code}",
+                    () => ScriptRunner.ReadAsync(context.Widget, value.Script, cancellationToken, context.CodeWrittenHere)),
+                WidgetSource.Ping => [await ReadPingAsync(value.Ping, cancellationToken)],
+                _ => [ReadClock(value.Clock)],
+            };
+            return new ValueResult(value, answers);
+        }
+        catch (Exception exception) when (exception is SourceException or UnavailableException or BusinessException)
+        {
+            return new ValueResult(value, [], exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception
+                                              or FormatException or JsonException or KeyNotFoundException)
+        {
+            Log.Warning($"Widget {context.Widget.Id}: a value failed: {exception.GetType().Name}: {exception.Message}");
+            return new ValueResult(value, [], exception.Message);
         }
     }
 
@@ -72,43 +98,54 @@ public static class WidgetSources
 
     // ---- This computer -------------------------------------------------------------------------------------------------
 
-    private static SourceValue ReadSystem(SystemSourceOptions options)
+    private static IReadOnlyList<SourceValue> ReadSystem(ReadContext context, SystemSourceOptions options)
     {
         switch (options.Metric)
         {
             case SystemMetric.CpuLoad:
                 var load = SystemStats.CpuLoad();
-                return new SourceValue
-                {
-                    Value = load, Unit = "%", Icon = "cpu", DefaultFormat = "{value} {unit}",
-                    Details = [new("Prozessor", $"{WidgetFormat.Number(load, 1)} %"), new("Kerne", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture))],
-                };
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = load, Unit = "%", Max = 100, Icon = "cpu", DefaultFormat = "{value} {unit}",
+                        Details = [new("Prozessor", $"{WidgetFormat.Number(load, 1)} %"), new("Kerne", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture))],
+                    },
+                ];
             case SystemMetric.CpuTemperature:
                 var temperature = SystemStats.CpuTemperature();
-                return new SourceValue { Value = temperature, Unit = "°C", Icon = "thermometer", DefaultFormat = "{value}{unit}", Details = [new("Temperatur", $"{WidgetFormat.Number(temperature, 1)} °C")] };
+                return [new SourceValue { Value = temperature, Unit = "°C", Min = 20, Max = 100, Icon = "thermometer", DefaultFormat = "{value}{unit}", Details = [new("Temperatur", $"{WidgetFormat.Number(temperature, 1)} °C")] }];
             case SystemMetric.Memory:
                 var memory = SystemStats.Memory();
-                return new SourceValue
-                {
-                    Value = memory.Percent, Unit = "%", Icon = "memory", DefaultFormat = "{value} {unit}",
-                    Details = [new("Belegt", WidgetFormat.Bytes(memory.Used)), new("Frei", WidgetFormat.Bytes(memory.Total - memory.Used)), new("Gesamt", WidgetFormat.Bytes(memory.Total))],
-                };
-            case SystemMetric.Network:
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = memory.Percent, Unit = "%", Max = 100, Icon = "memory", DefaultFormat = "{value} {unit}",
+                        Details = [new("Belegt", WidgetFormat.Bytes(memory.Used)), new("Frei", WidgetFormat.Bytes(memory.Total - memory.Used)), new("Gesamt", WidgetFormat.Bytes(memory.Total))],
+                    },
+                ];
+            case SystemMetric.Network or SystemMetric.NetworkUp:
                 var network = SystemStats.Network(options.Target);
                 var down = network.ReceivedPerSecond * 8 / 1_000_000;
                 var up = network.SentPerSecond * 8 / 1_000_000;
-                return new SourceValue
+                var isUp = options.Metric == SystemMetric.NetworkUp;
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = isUp ? up : down, Unit = "Mbit/s", Icon = isUp ? "arrow-up" : "arrow-down", DefaultDecimals = 1, DefaultFormat = "{value} {unit}",
+                        Details = [new("Download", $"{WidgetFormat.Number(down, 1)} Mbit/s"), new("Upload", $"{WidgetFormat.Number(up, 1)} Mbit/s"), new("Adapter", network.Adapter)],
+                    },
+                ];
+            case SystemMetric.Disk or SystemMetric.DiskFree:
+                var disks = options.Target == "*" ? SystemStats.Drives() : [SystemStats.Disk(options.Target)];
+                if (disks.Count == 0)
                 {
-                    Value = down, Value2 = up, Unit = "Mbit/s", Icon = "arrow-up-down", DefaultDecimals = 1, DefaultFormat = "↓ {value} {unit}|↑ {value2} {unit}",
-                    Details = [new("Download", $"{WidgetFormat.Number(down, 1)} Mbit/s"), new("Upload", $"{WidgetFormat.Number(up, 1)} Mbit/s"), new("Adapter", network.Adapter)],
-                };
-            case SystemMetric.Disk:
-                var disk = SystemStats.Disk(options.Target);
-                return new SourceValue
-                {
-                    Value = disk.UsedPercent, Unit = "%", Icon = "hard-drive", DefaultFormat = "{value} {unit}",
-                    Details = [new("Laufwerk", disk.Name), new("Belegt", WidgetFormat.Bytes(disk.Used)), new("Frei", WidgetFormat.Bytes(disk.Free)), new("Gesamt", WidgetFormat.Bytes(disk.Total))],
-                };
+                    throw new UnavailableException("Auf diesem Computer ist kein Laufwerk bereit.");
+                }
+
+                return disks.Select(disk => Disk(disk, options.Metric == SystemMetric.DiskFree, options.Target == "*")).ToList();
             case SystemMetric.Battery:
                 var battery = SystemStats.Battery() ?? throw new UnavailableException("Dieser Computer hat keinen Akku.");
                 var state = battery.Charging ? "lädt" : battery.OnPower ? "am Netz" : "Akku";
@@ -118,97 +155,277 @@ public static class WidgetSources
                     details.Add(new ReadingDetail(battery.Charging ? "Voll in" : "Restzeit", WidgetFormat.Duration(remaining)));
                 }
 
-                return new SourceValue { Value = battery.Percent, Unit = "%", Text = state, Icon = battery.Charging ? "battery-charging" : "battery", DefaultFormat = "{value} {unit}", Details = details };
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = battery.Percent, Unit = "%", Max = 100, Text = state, Icon = "battery", StateIcon = battery.Charging ? "battery-charging" : "",
+                        DefaultFormat = "{value} {unit}", Details = details,
+                    },
+                ];
             default:
                 var uptime = SystemStats.Uptime();
-                return new SourceValue
-                {
-                    Value = uptime.TotalHours, Text = WidgetFormat.Duration(uptime), Unit = "h", Icon = "clock", DefaultFormat = "{text}",
-                    Details = [new("Läuft seit", WidgetFormat.Duration(uptime)), new("Gestartet", (AppClock.Now - uptime).ToString("dd.MM.yyyy HH:mm", WidgetFormat.German))],
-                };
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = uptime.TotalHours, Text = WidgetFormat.Duration(uptime), Unit = "h", Icon = "clock", DefaultFormat = "{text}",
+                        Details = [new("Läuft seit", WidgetFormat.Duration(uptime)), new("Gestartet", (AppClock.Now - uptime).ToString("dd.MM.yyyy HH:mm", WidgetFormat.German))],
+                    },
+                ];
         }
     }
 
+    /// <summary>A drive as a value: how full (%) or how much is free (GB); named when it is one of several.</summary>
+    private static SourceValue Disk(DiskState disk, bool free, bool named)
+    {
+        var gigabytes = 1024.0 * 1024 * 1024;
+        return new SourceValue
+        {
+            Label = named ? DriveLabel(disk.Name) : "",
+            Value = free ? disk.Free / gigabytes : disk.UsedPercent,
+            Unit = free ? "GB" : "%",
+            Max = free ? disk.Total / gigabytes : 100,
+            Icon = "hard-drive",
+            DefaultFormat = "{value} {unit}",
+            DefaultDecimals = free && disk.Free / gigabytes < 100 ? 1 : 0,
+            Details = [new("Laufwerk", disk.Name), new("Belegt", WidgetFormat.Bytes(disk.Used)), new("Frei", WidgetFormat.Bytes(disk.Free)), new("Gesamt", WidgetFormat.Bytes(disk.Total))],
+        };
+    }
+
+    /// <summary>"C:\" → "C:", "/" → "System", "/Volumes/Daten" → "Daten".</summary>
+    private static string DriveLabel(string name) => name switch
+    {
+        "/" => "System",
+        _ when name.StartsWith("/Volumes/", StringComparison.Ordinal) => name["/Volumes/".Length..].TrimEnd('/'),
+        _ => name.TrimEnd('\\', '/'),
+    };
+
     // ---- Home Assistant ------------------------------------------------------------------------------------------------
 
-    private static async Task<SourceValue> ReadHomeAssistantAsync(HomeAssistantSourceOptions options, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<SourceValue>> ReadHomeAssistantAsync(ReadContext context, HomeAssistantSourceOptions options, CancellationToken cancellationToken)
     {
         var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
         var token = ConnectionService.SecretOf(connection.Id);
         switch (options.Mode)
         {
             case HomeAssistantMode.Count:
-                var states = await HomeAssistantClient.StatesAsync(connection, token, cancellationToken);
+                var states = await AllStatesAsync(context, connection, token, cancellationToken);
                 var prefix = options.Domain + ".";
-                var inDomain = states.EnumerateArray().Where(state => (state.GetProperty("entity_id").GetString() ?? "").StartsWith(prefix, StringComparison.Ordinal)).ToList();
-                var counted = inDomain.Where(state => string.Equals(state.GetProperty("state").GetString(), options.CountedState, StringComparison.OrdinalIgnoreCase)).ToList();
-                return new SourceValue
-                {
-                    Value = counted.Count, Icon = "home", DefaultFormat = "{value} von " + inDomain.Count,
-                    Details = counted.Take(12).Select(state => new ReadingDetail(FriendlyName(state), options.CountedState)).ToList(),
-                    Tooltip = counted.Count == 0 ? $"Keine {options.Domain} im Zustand „{options.CountedState}“" : string.Join(", ", counted.Take(8).Select(FriendlyName)),
-                };
+                var inDomain = states.EnumerateArray().Where(state => EntityIdOf(state).StartsWith(prefix, StringComparison.Ordinal)).ToList();
+                var counted = inDomain.Where(state => string.Equals(StateOf(state), options.CountedState, StringComparison.OrdinalIgnoreCase)).ToList();
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = counted.Count, Max = inDomain.Count, Icon = "home", DefaultFormat = "{value} von " + inDomain.Count,
+                        Details = counted.Take(12).Select(state => new ReadingDetail(FriendlyName(state), StateWord(options.CountedState))).ToList(),
+                        Entities = inDomain.Take(40).Select(state => HomeAssistantEntities.StateOf(connection.Id, state)).ToList(),
+                        Tooltip = counted.Count == 0 ? $"Keine {options.Domain} im Zustand „{options.CountedState}“" : string.Join(", ", counted.Take(8).Select(FriendlyName)),
+                    },
+                ];
             case HomeAssistantMode.Sum:
                 double sum = 0;
                 var unit = "";
                 var sumDetails = new List<ReadingDetail>();
+                var entities = new List<EntityState>();
                 foreach (var entity in options.Entities)
                 {
-                    var state = await HomeAssistantClient.StateAsync(connection, token, entity, cancellationToken);
-                    var number = WidgetFormat.ParseNumber(state.GetProperty("state").GetString() ?? "");
-                    if (number is { } value)
+                    var state = await EntityAsync(context, connection, token, entity, cancellationToken);
+                    if (WidgetFormat.ParseNumber(StateOf(state)) is { } value)
                     {
                         sum += value;
                     }
 
                     unit = unit.Length > 0 ? unit : UnitOf(state);
-                    sumDetails.Add(new ReadingDetail(FriendlyName(state), $"{state.GetProperty("state").GetString()} {UnitOf(state)}".Trim()));
+                    sumDetails.Add(new ReadingDetail(FriendlyName(state), $"{StateOf(state)} {UnitOf(state)}".Trim()));
+                    entities.Add(HomeAssistantEntities.StateOf(connection.Id, state));
                 }
 
-                return new SourceValue { Value = sum, Unit = unit, Icon = "zap", DefaultFormat = "{value} {unit}", DefaultDecimals = Math.Abs(sum) < 10 ? 2 : 0, Details = sumDetails };
+                return [new SourceValue { Value = sum, Unit = unit, Icon = "zap", DefaultFormat = "{value} {unit}", DefaultDecimals = Math.Abs(sum) < 10 ? 2 : 0, Details = sumDetails, Entities = entities }];
+            case HomeAssistantMode.Area:
+                return [await ReadAreaAsync(context, connection, token, options.Area, cancellationToken)];
             default:
-                var entityState = await HomeAssistantClient.StateAsync(connection, token, options.Entities[0], cancellationToken);
-                var text = options.Attribute.Length > 0
-                    ? entityState.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty(options.Attribute, out var attribute) ? JsonPath.TextOf(attribute) : "–"
-                    : entityState.GetProperty("state").GetString() ?? "";
-                var stateUnit = options.Attribute.Length > 0 ? "" : UnitOf(entityState);
-                var numeric = WidgetFormat.ParseNumber(text);
-                var isNumber = numeric is not null && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
-                var unavailable = text is "unavailable" or "unknown";
-                return new SourceValue
-                {
-                    Value = isNumber ? numeric : null,
-                    Text = unavailable ? "nicht verfügbar" : StateWord(text),
-                    Unit = stateUnit,
-                    Icon = IconOf(options.Entities[0]),
-                    Status = unavailable ? WidgetStatus.Warning : null,
-                    DefaultFormat = isNumber ? "{value} {unit}" : "{text}",
-                    DefaultDecimals = isNumber && text.Contains('.') ? 1 : 0,
-                    Details = [new("Entität", FriendlyName(entityState)), new("Zustand", $"{text} {stateUnit}".Trim()), new("Geändert", ChangedAt(entityState))],
-                };
+                var entityState = await EntityAsync(context, connection, token, options.Entities[0], cancellationToken);
+                return [EntityValue(connection.Id, entityState, options.Attribute)];
         }
     }
 
-    private static string FriendlyName(JsonElement state) =>
-        state.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty("friendly_name", out var name) && name.GetString() is { Length: > 0 } friendly
-            ? friendly
-            : state.GetProperty("entity_id").GetString() ?? "";
+    /// <summary>The value of one entity: a number with its unit, a state in German, a thermostat's temperature, a light's brightness.</summary>
+    private static SourceValue EntityValue(Guid connectionId, JsonElement state, string attribute)
+    {
+        var entity = HomeAssistantEntities.StateOf(connectionId, state);
+        var details = new List<ReadingDetail> { new("Entität", entity.Name), new("Zustand", $"{StateWord(entity.State)} {entity.Unit}".Trim()), new("Geändert", entity.Changed) };
+        if (attribute.Length > 0)
+        {
+            var raw = state.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty(attribute, out var found) ? JsonPath.TextOf(found) : "–";
+            var number = JsonPath.IsNumber(raw) ? WidgetFormat.ParseNumber(raw) : null;
+            return new SourceValue
+            {
+                Value = number, Text = raw, Unit = attribute.Contains("temperature", StringComparison.Ordinal) ? "°C" : "", Icon = HomeAssistantEntities.IconOf(entity.EntityId),
+                DefaultFormat = number is null ? "{text}" : "{value} {unit}", DefaultDecimals = raw.Contains('.') ? 1 : 0, Details = details, Entities = [entity],
+            };
+        }
+
+        if (!entity.IsAvailable)
+        {
+            return new SourceValue { Text = "nicht verfügbar", Status = WidgetStatus.Warning, Icon = HomeAssistantEntities.IconOf(entity.EntityId), DefaultFormat = "{text}", Details = details, Entities = [entity] };
+        }
+
+        switch (entity.Domain)
+        {
+            case "climate":
+                var current = entity.CurrentTemperature ?? entity.TargetTemperature;
+                details.Add(new ReadingDetail("Soll", entity.TargetTemperature is { } target ? $"{WidgetFormat.Number(target, 1)} °C" : "–"));
+                return new SourceValue
+                {
+                    Value = current, Text = StateWord(entity.State), Unit = "°C", Min = entity.MinTemperature, Max = entity.MaxTemperature, Icon = "thermometer",
+                    DefaultFormat = current is null ? "{text}" : "{value} {unit}", DefaultDecimals = 1, Details = details, Entities = [entity],
+                };
+            case "light":
+                var brightness = entity.IsOn ? entity.Brightness ?? 100 : 0;
+                return new SourceValue
+                {
+                    Value = brightness, Text = entity.IsOn && entity.CanDim && entity.Brightness is { } level ? $"an · {WidgetFormat.Number(level, 0)} %" : StateWord(entity.State),
+                    Unit = "%", Max = 100, Icon = "lightbulb", DefaultFormat = "{text}", Details = details, Entities = [entity],
+                };
+            case "switch" or "input_boolean" or "fan" or "automation" or "binary_sensor" or "lock" or "siren":
+                return new SourceValue { Value = entity.IsOn ? 1 : 0, Max = 1, Text = StateWord(entity.State), Icon = HomeAssistantEntities.IconOf(entity.EntityId), DefaultFormat = "{text}", Details = details, Entities = [entity] };
+            case "cover":
+                return new SourceValue { Value = entity.Position, Unit = "%", Max = 100, Text = StateWord(entity.State), Icon = "home", DefaultFormat = "{text}", Details = details, Entities = [entity] };
+        }
+
+        var isNumber = JsonPath.IsNumber(entity.State);
+        return new SourceValue
+        {
+            Value = isNumber ? WidgetFormat.ParseNumber(entity.State) : null,
+            Text = StateWord(entity.State),
+            Unit = entity.Unit,
+            Max = entity.Unit == "%" ? 100 : null,
+            Icon = HomeAssistantEntities.IconOf(entity.EntityId),
+            DefaultFormat = isNumber ? "{value} {unit}" : "{text}",
+            DefaultDecimals = isNumber && entity.State.Contains('.') ? 1 : 0,
+            Details = details,
+            Entities = [entity],
+        };
+    }
+
+    /// <summary>A room: its temperature (and humidity), how many lights are on – every entity of it for the window.</summary>
+    private static async Task<SourceValue> ReadAreaAsync(ReadContext context, Connection connection, string token, string area, CancellationToken cancellationToken)
+    {
+        var key = $"{connection.Id:N}:{area}";
+        IReadOnlyList<string> ids;
+        if (AreaCache.TryGetValue(key, out var cached) && AppClock.UtcNow - cached.When < AreaCacheTime)
+        {
+            ids = cached.Entities;
+        }
+        else
+        {
+            var answer = await HomeAssistantClient.RenderTemplateAsync(connection, token, $"{{{{ area_entities({JsonSerializer.Serialize(area)}) | tojson }}}}", cancellationToken);
+            ids = ParseList(answer);
+            AreaCache[key] = (ids, AppClock.UtcNow);
+        }
+
+        if (ids.Count == 0)
+        {
+            throw new SourceException($"Den Raum „{area}“ gibt es in Home Assistant nicht – oder ihm ist nichts zugeordnet.");
+        }
+
+        var wanted = ids.ToHashSet(StringComparer.Ordinal);
+        var states = await AllStatesAsync(context, connection, token, cancellationToken);
+        var members = states.EnumerateArray().Where(state => wanted.Contains(EntityIdOf(state))).ToList();
+        var entities = members.Select(state => HomeAssistantEntities.StateOf(connection.Id, state))
+            .OrderBy(entity => HomeAssistantEntities.Order(entity.Domain)).ThenBy(entity => entity.Name, StringComparer.CurrentCultureIgnoreCase).Take(40).ToList();
+        double? Measured(string deviceClass) => members
+            .Where(state => DeviceClassOf(state) == deviceClass && JsonPath.IsNumber(StateOf(state)))
+            .Select(state => WidgetFormat.ParseNumber(StateOf(state))).FirstOrDefault(number => number is not null);
+        var temperature = Measured("temperature") ?? entities.FirstOrDefault(entity => entity.Domain == "climate" && entity.CurrentTemperature is not null)?.CurrentTemperature;
+        var humidity = Measured("humidity");
+        var lights = entities.Where(entity => entity.Domain == "light").ToList();
+        var lightsOn = lights.Count(entity => entity.IsOn);
+        var parts = new List<string>();
+        if (temperature is { } celsius)
+        {
+            parts.Add($"{WidgetFormat.Number(celsius, 1)} °C");
+        }
+
+        if (lights.Count > 0)
+        {
+            parts.Add(lightsOn == 0 ? "Licht aus" : lightsOn == 1 ? "1 Licht an" : $"{lightsOn} Lichter an");
+        }
+
+        var details = new List<ReadingDetail> { new("Raum", area) };
+        if (temperature is { } shown)
+        {
+            details.Add(new ReadingDetail("Temperatur", $"{WidgetFormat.Number(shown, 1)} °C"));
+        }
+
+        if (humidity is { } moisture)
+        {
+            details.Add(new ReadingDetail("Luftfeuchte", $"{WidgetFormat.Number(moisture, 0)} %"));
+        }
+
+        if (lights.Count > 0)
+        {
+            details.Add(new ReadingDetail("Lichter an", $"{lightsOn} von {lights.Count}"));
+        }
+
+        return new SourceValue
+        {
+            Value = temperature ?? lightsOn,
+            Unit = temperature is null ? "" : "°C",
+            Text = parts.Count > 0 ? string.Join(" · ", parts) : $"{entities.Count} Geräte",
+            Icon = "home",
+            DefaultFormat = "{text}",
+            DefaultDecimals = 1,
+            Details = details,
+            Entities = entities,
+        };
+    }
+
+    private static Task<JsonElement> AllStatesAsync(ReadContext context, Connection connection, string token, CancellationToken cancellationToken) =>
+        context.OnceAsync($"ha-states:{connection.Id:N}", () => HomeAssistantClient.StatesAsync(connection, token, cancellationToken));
+
+    private static Task<JsonElement> EntityAsync(ReadContext context, Connection connection, string token, string entity, CancellationToken cancellationToken) =>
+        context.OnceAsync($"ha:{connection.Id:N}:{entity}", () => HomeAssistantClient.StateAsync(connection, token, entity, cancellationToken));
+
+    /// <summary>A JSON list of texts (the answer of a template); empty when it is none.</summary>
+    internal static IReadOnlyList<string> ParseList(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json.Trim().Length > 0 ? json : "[]");
+            return document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.EnumerateArray().Select(JsonPath.TextOf).Where(text => text.Length > 0).ToList()
+                : [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private static string EntityIdOf(JsonElement state) => state.TryGetProperty("entity_id", out var id) ? id.GetString() ?? "" : "";
+
+    private static string StateOf(JsonElement state) => state.TryGetProperty("state", out var value) ? value.GetString() ?? "" : "";
+
+    private static string DeviceClassOf(JsonElement state) =>
+        state.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty("device_class", out var value) ? value.GetString() ?? "" : "";
+
+    private static string FriendlyName(JsonElement state) => HomeAssistantEntities.NameOf(state);
 
     private static string UnitOf(JsonElement state) =>
         state.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty("unit_of_measurement", out var unit) ? unit.GetString() ?? "" : "";
 
-    private static string ChangedAt(JsonElement state) =>
-        state.TryGetProperty("last_changed", out var changed) && DateTimeOffset.TryParse(changed.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var when)
-            ? when.ToLocalTime().ToString("dd.MM. HH:mm", WidgetFormat.German)
-            : "–";
-
     /// <summary>The German word of a state of Home Assistant (on → an).</summary>
-    private static string StateWord(string state) => state switch
+    internal static string StateWord(string state) => state switch
     {
         "on" => "an",
         "off" => "aus",
         "open" => "offen",
+        "opening" => "öffnet",
         "closed" => "zu",
+        "closing" => "schließt",
         "locked" => "abgeschlossen",
         "unlocked" => "offen",
         "home" => "zu Hause",
@@ -216,28 +433,22 @@ public static class WidgetSources
         "playing" => "spielt",
         "paused" => "pausiert",
         "idle" => "bereit",
+        "heat" => "heizt",
+        "cool" => "kühlt",
+        "heat_cool" => "heizt / kühlt",
+        "auto" => "automatisch",
+        "dry" => "entfeuchtet",
+        "fan_only" => "lüftet",
+        "unavailable" or "unknown" => "nicht verfügbar",
         _ => state,
-    };
-
-    private static string IconOf(string entity) => entity.Split('.')[0] switch
-    {
-        "light" => "lightbulb",
-        "switch" => "power",
-        "sensor" => "activity",
-        "binary_sensor" => "activity",
-        "climate" => "thermometer",
-        "lock" => "lock",
-        "media_player" => "play",
-        "person" or "device_tracker" => "user",
-        _ => "home",
     };
 
     // ---- UniFi ---------------------------------------------------------------------------------------------------------
 
-    private static async Task<SourceValue> ReadUniFiAsync(UniFiSourceOptions options, CancellationToken cancellationToken)
+    private static async Task<SourceValue> ReadUniFiAsync(ReadContext context, UniFiSourceOptions options, CancellationToken cancellationToken)
     {
         var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
-        var health = await UniFiClient.HealthAsync(connection, ConnectionService.SecretOf(connection.Id), cancellationToken);
+        var health = await context.OnceAsync($"unifi:{connection.Id:N}", () => UniFiClient.HealthAsync(connection, ConnectionService.SecretOf(connection.Id), cancellationToken));
         health.TryGetValue("wan", out var wan);
         health.TryGetValue("www", out var www);
         var details = new List<ReadingDetail>();
@@ -287,10 +498,10 @@ public static class WidgetSources
             default:
                 var down = (Number(wan, "rx_bytes-r") ?? 0) * 8 / 1_000_000;
                 var up = (Number(wan, "tx_bytes-r") ?? 0) * 8 / 1_000_000;
+                var isUp = options.Metric == UniFiMetric.WanUpload;
                 return new SourceValue
                 {
-                    Value = down, Value2 = up, Unit = "Mbit/s", Icon = "arrow-up-down", Status = status, DefaultDecimals = 1,
-                    DefaultFormat = "↓ {value} {unit}|↑ {value2} {unit}",
+                    Value = isUp ? up : down, Unit = "Mbit/s", Icon = isUp ? "arrow-up" : "arrow-down", Status = status, DefaultDecimals = 1, DefaultFormat = "{value} {unit}",
                     Details = [new("Download", $"{WidgetFormat.Number(down, 1)} Mbit/s"), new("Upload", $"{WidgetFormat.Number(up, 1)} Mbit/s"), .. details],
                 };
         }
@@ -304,12 +515,11 @@ public static class WidgetSources
 
     // ---- Web -----------------------------------------------------------------------------------------------------------
 
-    private static async Task<SourceValue> ReadWebAsync(Widget widget, CancellationToken cancellationToken)
+    private static async Task<SourceValue> ReadWebAsync(ReadContext context, WebSourceOptions options, CancellationToken cancellationToken)
     {
-        var options = widget.Web;
         string url, headerName, secret;
         var allowInvalid = false;
-        var name = widget.Name;
+        var name = context.Widget.Name;
         if (options.ConnectionId != Guid.Empty)
         {
             var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
@@ -323,10 +533,10 @@ public static class WidgetSources
         {
             url = options.Url;
             headerName = options.HeaderName;
-            secret = headerName.Length > 0 ? WidgetService.WebSecretOf(widget.Id) : "";
+            secret = headerName.Length > 0 ? WidgetService.WebSecretOf(context.Widget.Id) : "";
         }
 
-        var (body, _) = await WebClient.GetAsync(url, headerName, secret, allowInvalid, name, cancellationToken);
+        var (body, _) = await context.OnceAsync($"web:{url}\n{headerName}", () => WebClient.GetAsync(url, headerName, secret, allowInvalid, name, cancellationToken));
         if (options.JsonPath.Length == 0)
         {
             var text = body.Trim().Split('\n').FirstOrDefault(line => line.Trim().Length > 0)?.Trim() ?? "";
@@ -343,28 +553,21 @@ public static class WidgetSources
         }
         catch (JsonException)
         {
-            throw new SourceException("Die Antwort ist kein JSON – ohne Pfad zeigt das Widget den Text.");
+            throw new SourceException("Die Antwort ist kein JSON – ohne Pfad zeigt der Wert den Text.");
         }
 
-        var first = JsonPath.Select(root, options.JsonPath) ?? throw new SourceException($"„{options.JsonPath}“ steht nicht in der Antwort.");
-        var second = options.SecondJsonPath.Length > 0 ? JsonPath.Select(root, options.SecondJsonPath) : null;
-        var firstNumber = JsonPath.NumberOf(first);
-        var firstText = JsonPath.TextOf(first);
-        var details = new List<ReadingDetail> { new(options.JsonPath, firstText) };
-        if (second is { } secondElement)
-        {
-            details.Add(new ReadingDetail(options.SecondJsonPath, JsonPath.TextOf(secondElement)));
-        }
-
+        var found = JsonPath.Select(root, options.JsonPath) ?? throw new SourceException($"„{options.JsonPath}“ steht nicht in der Antwort.");
+        var foundNumber = JsonPath.NumberOf(found);
+        var foundText = JsonPath.TextOf(found);
+        var isNumber = found.ValueKind is JsonValueKind.Number || foundNumber is not null && found.ValueKind == JsonValueKind.String && JsonPath.IsNumber(foundText);
         return new SourceValue
         {
-            Value = first.ValueKind is JsonValueKind.Number || firstNumber is not null && first.ValueKind == JsonValueKind.String && double.TryParse(firstText, NumberStyles.Float, CultureInfo.InvariantCulture, out _) ? firstNumber : null,
-            Value2 = second is { } secondValue ? JsonPath.NumberOf(secondValue) : null,
-            Text = firstText.Length > 80 ? firstText[..80] + "…" : firstText,
+            Value = isNumber ? foundNumber : null,
+            Text = foundText.Length > 80 ? foundText[..80] + "…" : foundText,
             Icon = "globe",
-            DefaultFormat = second is null ? "{value}" : "{value}|{value2}",
-            DefaultDecimals = firstNumber is { } value && Math.Abs(value % 1) > 0.0001 ? 1 : 0,
-            Details = details,
+            DefaultFormat = isNumber ? "{value}" : "{text}",
+            DefaultDecimals = foundNumber is { } value && Math.Abs(value % 1) > 0.0001 ? 1 : 0,
+            Details = [new(options.JsonPath, foundText)],
         };
     }
 
@@ -390,9 +593,6 @@ public static class WidgetSources
         }
     }
 
-    /// <summary>Tests: the answer time of a host (null: no answer) instead of a real ping.</summary>
-    internal static Func<string, long?>? PingForTests { get; set; }
-
     private static SourceValue Ping(long? milliseconds, string host) => milliseconds is { } ms
         ? new SourceValue { Value = ms, Unit = "ms", Icon = "activity", DefaultFormat = "{value} {unit}", Details = [new("Ziel", host), new("Antwortzeit", $"{ms} ms")] }
         : new SourceValue { Text = "keine Antwort", Status = WidgetStatus.Critical, Icon = "activity", DefaultFormat = "{text}", Details = [new("Ziel", host)] };
@@ -408,5 +608,18 @@ public static class WidgetSources
             DefaultFormat = "{text}",
             Details = [new("Zeitzone", zone.DisplayName), new("Datum", now.ToString("dddd, d. MMMM yyyy", WidgetFormat.German)), new("Kalenderwoche", ISOWeek.GetWeekOfYear(now.DateTime).ToString(CultureInfo.InvariantCulture))],
         };
+    }
+
+    /// <summary>What the values of one reading share: each thing is fetched once.</summary>
+    private sealed class ReadContext(Widget widget, bool codeWrittenHere)
+    {
+        private readonly ConcurrentDictionary<string, Lazy<Task<object>>> _once = new();
+
+        public Widget Widget => widget;
+
+        public bool CodeWrittenHere => codeWrittenHere;
+
+        public async Task<T> OnceAsync<T>(string key, Func<Task<T>> fetch) where T : notnull =>
+            (T)await _once.GetOrAdd(key, _ => new Lazy<Task<object>>(async () => await fetch())).Value;
     }
 }

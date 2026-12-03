@@ -232,5 +232,5 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         }
         : "Schlüssel fehlt hier – bearbeiten";
 
-    private static int UsedBy(Connection connection) => WidgetService.List().Count(widget => WidgetService.ConnectionOf(widget) == connection.Id);
+    private static int UsedBy(Connection connection) => WidgetService.List().Count(widget => WidgetService.UsesConnection(widget, connection.Id));
 }

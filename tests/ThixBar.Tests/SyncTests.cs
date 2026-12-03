@@ -37,17 +37,16 @@ public sealed class SyncTests : IDisposable
     {
         _anna.Use();
         var home = ConnectionService.Create(new ConnectionInput { Name = "Zuhause", Kind = ConnectionKind.HomeAssistant, Url = "http://ha.test:8123", Secret = "ha-token-geheim" });
-        var lights = WidgetService.Create(new WidgetInput
-        {
-            Name = "Lichter", Source = WidgetSource.HomeAssistant, HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Count },
-            Look = new() { Icon = "lightbulb", Label = "HA:", Format = "{value} Lichter an" },
-            QuickActions = [new() { Kind = ActionKind.HomeAssistantService, Label = "Alle aus", Target = "light.turn_off", Argument = "all" }],
-        });
-        var script = WidgetService.Create(new WidgetInput { Name = "Skript", Source = WidgetSource.Script, Script = new() { Code = "Get-Date" } });
-        var api = WidgetService.Create(new WidgetInput
-        {
-            Name = "API", Source = WidgetSource.Web, Web = new() { Url = "https://api.test/secret", JsonPath = "value", HeaderName = "X-Api-Key" }, WebSecret = "rest-geheim",
-        });
+        var lights = WidgetService.Create(Inputs.Widget("Lichter",
+                Inputs.HomeAssistant(home.Id, new() { Mode = HomeAssistantMode.Count }, new() { Format = "{value} Lichter an", Color = WidgetColor.FromRgb(255, 200, 0) }),
+                Inputs.Entity(home.Id, "light.kueche", label: "Küche"))
+            with
+            {
+                Look = new() { Icon = "lightbulb", Label = "HA:", Visual = WidgetVisual.Bars, Background = WidgetColor.FromRgb(20, 20, 30, 200) },
+                QuickActions = [new() { Kind = ActionKind.HomeAssistantService, Label = "Alle aus", Target = "light.turn_off", Argument = "all" }],
+            });
+        var script = WidgetService.Create(Inputs.Widget("Skript", Inputs.Script("Get-Date")));
+        var api = WidgetService.Create(Inputs.Widget("API", Inputs.Web(new() { Url = "https://api.test/secret", JsonPath = "value", HeaderName = "X-Api-Key" })) with { WebSecret = "rest-geheim" });
         WidgetService.SetHiddenHere(api.Id, true);
         await _anna.ConnectAsync();
         await _anna.SyncAsync();
@@ -58,7 +57,8 @@ public sealed class SyncTests : IDisposable
         var seenSource = Assert.Single(ConnectionService.List());
         Assert.Equal(("Zuhause", "http://ha.test:8123", false), (seenSource.Name, seenSource.Url, seenSource.HasSecret));
         var seenLights = WidgetService.Get(lights.Id)!;
-        Assert.Equal(("HA:", "{value} Lichter an", home.Id), (seenLights.Look.Label, seenLights.Look.Format, seenLights.HomeAssistant.ConnectionId));
+        Assert.Equal(("HA:", "{value} Lichter an", home.Id, home.Id), (seenLights.Look.Label, seenLights.Values[0].Look.Format, seenLights.Values[0].HomeAssistant.ConnectionId, seenLights.Values[1].HomeAssistant.ConnectionId));
+        Assert.Equal((WidgetVisual.Bars, "#C814141E", "#FFC800"), (seenLights.Look.Visual, seenLights.Look.Background.Key, seenLights.Values[0].Look.Color.Key));
         Assert.Equal("light.turn_off", seenLights.QuickActions.Single().Target);
 
         // what belongs to the first computer stayed there: the token, the secret header, the trust of the script, what it hides
@@ -79,10 +79,10 @@ public sealed class SyncTests : IDisposable
 
         // the script changed on the laptop: the first computer does not run the new code before it is allowed there
         _laptop.Use();
-        WidgetService.Update(script.Id, WidgetService.ToInput(WidgetService.Get(script.Id)!) with { Script = new() { Code = "Remove-Item *" } });
+        WidgetService.Update(script.Id, WidgetService.ToInput(WidgetService.Get(script.Id)!) with { Values = [Inputs.Script("Remove-Item *")] });
         await _laptop.SyncAsync();
         await _anna.SyncAsync();
-        Assert.Equal("Remove-Item *", WidgetService.Get(script.Id)!.Script.Code);
+        Assert.Equal("Remove-Item *", WidgetService.Get(script.Id)!.Values[0].Script.Code);
         Assert.False(ScriptTrust.IsTrusted(WidgetService.Get(script.Id)!));
 
         // deleted on the first computer, gone on the laptop
@@ -101,20 +101,21 @@ public sealed class SyncTests : IDisposable
         {
             Name = "UDM", Kind = ConnectionKind.UniFi, Url = "https://unifi.test", UserName = "thixbar", Secret = "pw-geheim", AllowInvalidCertificate = true,
         });
-        var widget = WidgetService.Create(new WidgetInput
-        {
-            Name = "WAN", Source = WidgetSource.UniFi, UniFi = new() { ConnectionId = unifi.Id, Metric = UniFiMetric.WanThroughput }, IntervalSeconds = 15,
-            Look = new() { ValueColor = WidgetColor.Green, SecondColor = WidgetColor.Blue, WarningAbove = 800 },
-        });
+        var widget = WidgetService.Create(Inputs.Widget("WAN",
+                Inputs.UniFi(unifi.Id, UniFiMetric.WanThroughput, new() { Color = WidgetColor.Green, WarningAbove = 800 }, "Download"),
+                Inputs.UniFi(unifi.Id, UniFiMetric.WanUpload, new() { Color = WidgetColor.Blue }, "Upload"))
+            with { IntervalSeconds = 15, Look = new() { Visual = WidgetVisual.Stacked } });
         await _anna.ConnectAsync();
         await _anna.SyncAsync();
 
         var item = Assert.Single(_cloud.Items.Values, candidate => candidate.Collection == "widgets");
         Assert.Equal(widget.Id.ToString("D"), item.Key);
         using var json = JsonDocument.Parse(item.Data!);
-        Assert.Equal("UniFi", json.RootElement.GetProperty("source").GetString());
-        Assert.Equal("WanThroughput", json.RootElement.GetProperty("uniFi").GetProperty("metric").GetString());
-        Assert.Equal("Green", json.RootElement.GetProperty("look").GetProperty("valueColor").GetString());
+        var values = json.RootElement.GetProperty("values");
+        Assert.Equal(["UniFi", "UniFi"], values.EnumerateArray().Select(value => value.GetProperty("source").GetString()));
+        Assert.Equal("WanUpload", values[1].GetProperty("uniFi").GetProperty("metric").GetString());
+        Assert.Equal("Green", values[0].GetProperty("look").GetProperty("color").GetString());
+        Assert.Equal("Stacked", json.RootElement.GetProperty("look").GetProperty("visual").GetString());
         Assert.Equal(15, json.RootElement.GetProperty("intervalSeconds").GetInt32());
         Assert.False(json.RootElement.TryGetProperty("syncState", out _));
 

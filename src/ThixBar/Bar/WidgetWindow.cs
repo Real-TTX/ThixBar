@@ -11,10 +11,11 @@ using ThixBar.Core.Models;
 namespace ThixBar.Bar;
 
 /// <summary>
-/// The window of a widget, opened by a click in the bar: its icon, name and source with the switch "Aktiv", the value in big tiles (download and
-/// upload side by side), the curve of the last values, the details of its source, a warning when its source does not answer (with "Skript
-/// erlauben" for a script from another device), its quick actions and Aktualisieren · Bearbeiten · Pausieren. It follows the widget live while
-/// it is open.
+/// The window of a widget, opened by a click in the bar: its icon, name and source with the switch "Aktiv", a tile per value (its name, the value
+/// in its colour, a bar of its scale), the entities of Home Assistant behind the values with their controls (switch, dim, thermostat, cover,
+/// scene, player), the curves of the last values with their legend, the details of the sources, a warning when a source does not answer (with
+/// "Skript erlauben" for a script from another device), its quick actions and Aktualisieren · Bearbeiten · Ausblenden. It follows the widget
+/// live while it is open.
 /// </summary>
 internal sealed class WidgetWindow : BarPopup
 {
@@ -23,8 +24,11 @@ internal sealed class WidgetWindow : BarPopup
     private readonly TextBlock _name = new() { FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _source = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly ToggleSwitch _enabled = new() { OnContent = "Aktiv", OffContent = "Pausiert", VerticalAlignment = VerticalAlignment.Center };
-    private readonly Grid _tiles = new() { ColumnSpacing = 10 };
+    private readonly WrapPanel _tiles = new() { Orientation = Orientation.Horizontal };
+    private readonly StackPanel _entities = new() { Spacing = 0 };
+    private readonly Border _entitiesCard = Card();
     private readonly HistoryChart _chart = new() { Height = 150 };
+    private readonly WrapPanel _legend = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(58, 6, 0, 0) };
     private readonly Border _chartCard = Card();
     private readonly Grid _details = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16, RowSpacing = 6 };
     private readonly Border _detailsCard = Card();
@@ -53,7 +57,9 @@ internal sealed class WidgetWindow : BarPopup
         AutomationProperties.SetName(_enabled, "Widget aktiv");
         _enabled.IsCheckedChanged += (_, _) => SetEnabled(_enabled.IsChecked == true);
 
-        _chartCard.Child = _chart;
+        _chartCard.Child = new StackPanel { Children = { _chart, _legend } };
+        _entitiesCard.Child = _entities;
+        _entitiesCard.Padding = new Thickness(12, 4);
         _detailsCard.Child = _details;
         _trustButton.IsVisible = false;
         _trustButton.Click += (_, _) => Trust();
@@ -79,7 +85,7 @@ internal sealed class WidgetWindow : BarPopup
             Width = 440,
             Margin = new Thickness(18, 16),
             Spacing = 12,
-            Children = { header, _message, _trustButton, _tiles, _chartCard, _detailsCard, _quickActions, actions, _footer },
+            Children = { header, _message, _trustButton, _tiles, _entitiesCard, _chartCard, _detailsCard, _quickActions, actions, _footer },
         };
         Opened += (_, _) => WidgetEngine.ReadingChanged += OnReading;
         Closed += (_, _) => WidgetEngine.ReadingChanged -= OnReading;
@@ -89,6 +95,9 @@ internal sealed class WidgetWindow : BarPopup
     public Guid WidgetId => _widgetId;
 
     public string ValueText => string.Join(" ", _tiles.Children.OfType<Border>().Select(tile => (tile.Tag as string) ?? ""));
+
+    /// <summary>The entities with their controls (tests).</summary>
+    public IReadOnlyList<EntityRow> EntityRows => _entities.Children.OfType<EntityRow>().ToList();
 
     public IReadOnlyList<Button> QuickActionButtons => _quickActions.Children.OfType<Button>().ToList();
 
@@ -120,17 +129,36 @@ internal sealed class WidgetWindow : BarPopup
         var history = WidgetEngine.HistoryOf(_widgetId);
         var dark = WidgetPalette.IsDark(this);
         Title = widget.Name;
-        _icon.Icon = widget.Look.Icon.Length > 0 ? widget.Look.Icon : Texts.SourceIcon(widget.Source);
+        _icon.Icon = widget.Look.Icon.Length > 0 ? widget.Look.Icon : Texts.SourceIcon(widget.PrimarySource);
         _name.Text = widget.Name;
         _source.Text = widget.Description.Length > 0 ? widget.Description : Texts.SourceLine(widget);
         _enabled.IsChecked = widget.IsEnabled;
         _enabled.IsEnabled = !Core.Business.AccessPolicy.IsConfigurationLocked;
         _loading = false;
 
-        ShowTiles(widget, reading, dark);
-        var hasCurve = history.Count(point => point.Value is not null) >= 2;
-        _chartCard.IsVisible = hasCurve;
-        _chart.Show(history, widget.Look.ValueColor == WidgetColor.Default ? WidgetColor.Accent : widget.Look.ValueColor, widget.Look.SecondColor, reading?.Unit ?? "");
+        ShowTiles(widget, reading, history, dark);
+        ShowEntities(reading);
+        var values = reading?.Values ?? [];
+        var series = values.Select((value, index) => new ChartSeries(WidgetFormat.SeriesColor(value, index), value.Max is null ? null : value.Min, value.Max)).ToList();
+        var shared = widget.Look.SharedScale && values.Select(value => value.Unit).Distinct().Count() <= 1;
+        _chart.Show(history, series, reading?.Unit ?? "", widget.Look.GraphStyle == GraphStyle.Columns ? GraphStyle.Columns : GraphStyle.Area, 2, shared);
+        _chartCard.IsVisible = _chart.HasCurve;
+        _legend.Children.Clear();
+        _legend.Margin = new Thickness(shared ? 58 : 8, 6, 0, 0);
+        for (var index = 0; index < values.Count && values.Count > 1; index++)
+        {
+            if (history.All(point => point[index] is null))
+            {
+                continue;
+            }
+
+            var swatch = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(3), Background = WidgetPalette.Brush(WidgetFormat.SeriesColor(values[index], index), dark), VerticalAlignment = VerticalAlignment.Center };
+            var name = new TextBlock { Text = values[index].Label.Length > 0 ? values[index].Label : $"Wert {index + 1}", FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center };
+            name.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+            _legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 14, 0), Children = { swatch, name } });
+        }
+
+        _legend.IsVisible = _legend.Children.Count > 1;
 
         _details.Children.Clear();
         _details.RowDefinitions.Clear();
@@ -179,39 +207,90 @@ internal sealed class WidgetWindow : BarPopup
             : $"Aktualisiert {Texts.Ago(reading.Time)} · {Texts.Interval(widget.IntervalSeconds)}{(WidgetEngine.IsPaused ? " · alle Widgets pausiert" : "")}";
     }
 
-    /// <summary>The value in big tiles: one per group of the text (download and upload side by side), with the status as a word.</summary>
-    private void ShowTiles(Widget widget, WidgetReading? reading, bool dark)
+    /// <summary>A tile per value (at most eight): its name, the value in its colour, a bar of its scale when it has one.</summary>
+    private void ShowTiles(Widget widget, WidgetReading? reading, IReadOnlyList<HistoryPoint> history, bool dark)
     {
         _tiles.Children.Clear();
-        _tiles.ColumnDefinitions.Clear();
-        var segments = reading?.Segments.Where(segment => segment.Text != widget.Look.Label || reading.Segments.Count == 1).ToList() ?? [new ReadingSegment("…", WidgetColor.Muted)];
-        if (segments.Count == 0)
+        var values = reading?.Values ?? [];
+        if (values.Count == 0)
         {
-            segments = [new ReadingSegment("–", WidgetColor.Muted)];
+            values = [new ValueReading { Text = reading is null ? "…" : "–", Color = WidgetColor.Muted, Status = reading?.Status ?? WidgetStatus.Unknown }];
         }
 
-        for (var index = 0; index < Math.Min(segments.Count, 3); index++)
+        var columns = values.Count switch { 1 => 1, 2 or 4 => 2, _ => 3 };
+        var width = Math.Floor((440 - 10.0 * (columns - 1)) / columns);
+        for (var index = 0; index < Math.Min(values.Count, 8); index++)
         {
-            _tiles.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            var segment = segments[index];
-            var caption = segments.Count > 1 && index < 2 && widget.Source is WidgetSource.UniFi or WidgetSource.System && reading?.Value2 is not null
-                ? index == 0 ? "Download" : "Upload"
-                : reading is null ? "Wert" : Texts.StatusName(reading.Status);
-            var value = new TextBlock
+            var value = values[index];
+            var caption = value.Label.Length > 0 ? value.Label : reading is null ? "Wert" : Texts.StatusName(value.Status);
+            if (value.Status is WidgetStatus.Warning or WidgetStatus.Critical && value.Label.Length > 0)
             {
-                Text = segment.Text,
-                FontSize = 22,
+                caption += $" · {Texts.StatusName(value.Status)}";
+            }
+
+            var text = new TextBlock
+            {
+                Text = value.Text,
+                FontSize = columns == 1 ? 22 : 18,
                 FontWeight = FontWeight.SemiBold,
-                Foreground = WidgetPalette.Brush(segment.Color == WidgetColor.Default ? WidgetColor.Default : segment.Color, dark),
+                Foreground = WidgetPalette.Brush(WidgetFormat.DisplayColor(value, widget.Look, index, chart: false), dark),
                 TextTrimming = TextTrimming.CharacterEllipsis,
+                FontFeatures = new FontFeatureCollection { FontFeature.Parse("tnum") },
             };
-            var label = new TextBlock { Text = caption, FontSize = MatTokens.Type.FsSm }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+            var label = new TextBlock { Text = caption, FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+            var content = new StackPanel { Spacing = 2, Children = { label, text } };
+            if (value.Error.Length > 0)
+            {
+                ToolTip.SetTip(text, value.Error);
+            }
+
+            if (value.Number is not null && (value.Max is not null || history.Count(point => point[index] is not null) > 1))
+            {
+                var bar = new ValueBars { Margin = new Thickness(0, 6, 0, 0) };
+                var color = WidgetPalette.ColorOf(WidgetFormat.DisplayColor(value, widget.Look, index, chart: true), dark);
+                var ground = WidgetPalette.ColorOf(WidgetColor.Default, dark);
+                bar.Show([(ValueScale.Fraction(value, history, index), color)], new Color(30, ground.R, ground.G, ground.B), 4);
+                content.Children.Add(bar);
+            }
+
             var tile = Card();
-            tile.Tag = segment.Text;
-            tile.Child = new StackPanel { Spacing = 2, Children = { label, value } };
-            Grid.SetColumn(tile, index);
+            tile.Tag = value.Text;
+            tile.Width = width;
+            tile.Margin = new Thickness(0, 0, (index + 1) % columns == 0 ? 0 : 10, 10);
+            tile.Child = content;
             _tiles.Children.Add(tile);
         }
+    }
+
+    /// <summary>The entities of Home Assistant behind the values (one each, a room, the ones counted) with their controls.</summary>
+    private void ShowEntities(WidgetReading? reading)
+    {
+        _entities.Children.Clear();
+        var entities = (reading?.Values ?? []).SelectMany(value => value.Entities).DistinctBy(entity => entity.EntityId).Take(40).ToList();
+        foreach (var entity in entities)
+        {
+            if (_entities.Children.Count > 0)
+            {
+                _entities.Children.Add(new Border { Height = 1, Margin = new Thickness(28, 0, 0, 0) }.Use(Border.BackgroundProperty, "Mat.Border"));
+            }
+
+            var row = new EntityRow(entity);
+            row.Acted += async (_, error) =>
+            {
+                if (error is not null)
+                {
+                    _message.Show(error, InfoSeverity.Error);
+                    return;
+                }
+
+                _message.Hide();
+                await Task.Delay(500);
+                await WidgetEngine.RefreshAsync(_widgetId);
+            };
+            _entities.Children.Add(row);
+        }
+
+        _entitiesCard.IsVisible = entities.Count > 0;
     }
 
     private void SetEnabled(bool enabled)
@@ -238,6 +317,13 @@ internal sealed class WidgetWindow : BarPopup
 
     private async Task RunAsync(Widget widget, WidgetAction action)
     {
+        if (action.Kind == ActionKind.HomeAssistantDashboard)
+        {
+            CloseOnce();
+            App.Instance.BarHost?.ShowDashboard(widget, action);
+            return;
+        }
+
         try
         {
             var result = await ActionService.RunAsync(widget, action);

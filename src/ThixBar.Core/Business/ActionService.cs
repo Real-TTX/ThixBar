@@ -41,7 +41,7 @@ public static class ActionService
                 ProcessResult result;
                 try
                 {
-                    result = await ScriptRunner.RunAsync(widget, action.Shell, action.Code, TimeSpan.FromSeconds(Math.Max(5, widget.Script.TimeoutSeconds)),
+                    result = await ScriptRunner.RunAsync(widget, action.Shell, action.Code, TimeSpan.FromSeconds(Math.Max(20, widget.Values.Where(value => value.Source == WidgetSource.Script).Select(value => value.Script.TimeoutSeconds).DefaultIfEmpty(20).Max())),
                         WidgetEngine.ReadingOf(widget.Id)?.Text ?? "", cancellationToken);
                 }
                 catch (SourceException exception)
@@ -58,10 +58,11 @@ public static class ActionService
 
                 return line.Length > 0 ? line : "Skript ausgeführt";
             case ActionKind.HomeAssistantService:
-                var connection = HomeAssistantConnectionOf(widget);
+                var connection = HomeAssistantConnectionOf(widget, action);
+                var entity = action.Argument.Length > 0 ? action.Argument : FirstEntityOf(widget);
                 try
                 {
-                    await HomeAssistantClient.CallServiceAsync(connection, ConnectionService.SecretOf(connection.Id), action.Target, action.Argument, cancellationToken);
+                    await HomeAssistantClient.CallServiceAsync(connection, ConnectionService.SecretOf(connection.Id), action.Target, entity, cancellationToken);
                 }
                 catch (SourceException exception)
                 {
@@ -71,6 +72,12 @@ public static class ActionService
                 await Task.Delay(400, cancellationToken);
                 _ = WidgetEngine.RefreshAsync(widget.Id);
                 return $"{action.Target} ausgeführt";
+            case ActionKind.ToggleEntity:
+                var switched = EntityToSwitch(widget, action);
+                await HomeAssistantEntities.ToggleAsync(switched, cancellationToken);
+                await Task.Delay(300, cancellationToken);
+                _ = WidgetEngine.RefreshAsync(widget.Id);
+                return $"{switched.Name} geschaltet";
             case ActionKind.Refresh:
                 await WidgetEngine.RefreshAsync(widget.Id);
                 return "Aktualisiert";
@@ -79,10 +86,10 @@ public static class ActionService
         }
     }
 
-    /// <summary>The Home Assistant of an action: the widget's own data source, else the only one there is.</summary>
-    private static Connection HomeAssistantConnectionOf(Widget widget)
+    /// <summary>The Home Assistant of an action: its own data source, else the one of the widget's first Home Assistant value, else the only one there is.</summary>
+    private static Connection HomeAssistantConnectionOf(Widget widget, WidgetAction action)
     {
-        if (widget.Source == WidgetSource.HomeAssistant && ConnectionService.Get(widget.HomeAssistant.ConnectionId) is { } own)
+        if (ConnectionService.Get(WidgetService.HomeAssistantOf(widget, action)) is { Kind: ConnectionKind.HomeAssistant } own)
         {
             return own;
         }
@@ -92,7 +99,28 @@ public static class ActionService
         {
             1 => all[0],
             0 => throw new BusinessException("Für diese Aktion fehlt eine Home-Assistant-Datenquelle (Datenquellen › Neue Datenquelle)."),
-            _ => throw new BusinessException("Es gibt mehrere Home-Assistant-Datenquellen: die Aktion nutzt die des Widgets – stelle seine Quelle auf Home Assistant."),
+            _ => throw new BusinessException("Es gibt mehrere Home-Assistant-Datenquellen: wähle die der Aktion."),
         };
+    }
+
+    /// <summary>The entity of the widget's first value of one entity ("" when none).</summary>
+    private static string FirstEntityOf(Widget widget) =>
+        widget.Values.FirstOrDefault(value => value is { Source: WidgetSource.HomeAssistant, HomeAssistant.Mode: HomeAssistantMode.State } && value.HomeAssistant.Entities.Count > 0)
+            ?.HomeAssistant.Entities[0] ?? "";
+
+    /// <summary>
+    /// The entity a click switches: the one the action names, else the widget's first switchable one – with its state from the last reading
+    /// (a lock or a cover switches by its state).
+    /// </summary>
+    private static EntityState EntityToSwitch(Widget widget, WidgetAction action)
+    {
+        var entityId = action.Argument.Length > 0 ? action.Argument : widget.Values.FirstOrDefault(WidgetService.IsSwitchable)?.HomeAssistant.Entities[0] ?? "";
+        if (entityId.Length == 0)
+        {
+            throw new BusinessException("Dieses Widget hat keine Entität zum Schalten.");
+        }
+
+        var known = WidgetEngine.ReadingOf(widget.Id)?.Values.SelectMany(value => value.Entities).FirstOrDefault(entity => entity.EntityId == entityId);
+        return known ?? new EntityState { ConnectionId = HomeAssistantConnectionOf(widget, action).Id, EntityId = entityId, Name = entityId };
     }
 }

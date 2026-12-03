@@ -47,8 +47,10 @@ internal static class Texts
         SystemMetric.CpuLoad => "Prozessorlast",
         SystemMetric.CpuTemperature => "Prozessortemperatur",
         SystemMetric.Memory => "Arbeitsspeicher",
-        SystemMetric.Network => "Netzwerk (Download / Upload)",
-        SystemMetric.Disk => "Speicherplatz",
+        SystemMetric.Network => "Netzwerk – Download",
+        SystemMetric.NetworkUp => "Netzwerk – Upload",
+        SystemMetric.Disk => "Laufwerk – belegt (%)",
+        SystemMetric.DiskFree => "Laufwerk – frei (GB)",
         SystemMetric.Battery => "Akku",
         _ => "Laufzeit seit dem Start",
     };
@@ -57,12 +59,14 @@ internal static class Texts
     {
         HomeAssistantMode.State => "Zustand einer Entität",
         HomeAssistantMode.Count => "Anzahl in einem Bereich (z. B. Lichter an)",
+        HomeAssistantMode.Area => "Raum (Temperatur, Lichter, alles darin)",
         _ => "Summe mehrerer Entitäten (z. B. Leistung)",
     };
 
     public static string UniFiMetricName(UniFiMetric metric) => metric switch
     {
-        UniFiMetric.WanThroughput => "WAN-Durchsatz (Download / Upload)",
+        UniFiMetric.WanThroughput => "WAN – Download",
+        UniFiMetric.WanUpload => "WAN – Upload",
         UniFiMetric.Clients => "Geräte im Netz",
         _ => "Internet-Status und Latenz",
     };
@@ -89,21 +93,59 @@ internal static class Texts
         ActionKind.RunScript => "Skript ausführen",
         ActionKind.HomeAssistantService => "Home-Assistant-Dienst aufrufen",
         ActionKind.Refresh => "Jetzt aktualisieren",
+        ActionKind.ToggleEntity => "Home Assistant schalten (an / aus)",
+        ActionKind.HomeAssistantDashboard => "Home-Assistant-Dashboard öffnen",
         _ => "Programm oder Datei öffnen",
     };
 
-    public static string ColorName(WidgetColor color) => color switch
+    public static string ColorName(WidgetColor color) => color.Key switch
     {
-        WidgetColor.Default => "Text",
-        WidgetColor.Accent => "Akzent",
-        WidgetColor.Green => "Grün",
-        WidgetColor.Blue => "Blau",
-        WidgetColor.Amber => "Gelb",
-        WidgetColor.Red => "Rot",
-        WidgetColor.Violet => "Violett",
-        WidgetColor.Teal => "Türkis",
-        WidgetColor.Pink => "Pink",
-        _ => "Grau",
+        "Default" => "Automatisch",
+        "Accent" => "Akzent",
+        "Green" => "Grün",
+        "Blue" => "Blau",
+        "Amber" => "Gelb",
+        "Red" => "Rot",
+        "Violet" => "Violett",
+        "Teal" => "Türkis",
+        "Pink" => "Pink",
+        "Muted" => "Grau",
+        "None" => "Keine",
+        _ => color.Key,
+    };
+
+    public static string VisualName(WidgetVisual visual) => visual switch
+    {
+        WidgetVisual.Text => "Text",
+        WidgetVisual.Stacked => "Übereinander",
+        WidgetVisual.Graph => "Kurve",
+        WidgetVisual.Bars => "Balken",
+        WidgetVisual.Gauge => "Ring",
+        _ => "Schalter",
+    };
+
+    public static string VisualIcon(WidgetVisual visual) => visual switch
+    {
+        WidgetVisual.Text => "type",
+        WidgetVisual.Stacked => "list",
+        WidgetVisual.Graph => "activity",
+        WidgetVisual.Bars => "bar-chart",
+        WidgetVisual.Gauge => "circle",
+        _ => "toggle",
+    };
+
+    public static string GraphStyleName(GraphStyle style) => style switch
+    {
+        GraphStyle.Area => "Linie mit Fläche",
+        GraphStyle.Line => "Nur Linie",
+        _ => "Säulen",
+    };
+
+    public static string TextPlacementName(TextPlacement placement) => placement switch
+    {
+        TextPlacement.Beside => "Daneben",
+        TextPlacement.Inside => "Darauf / darin",
+        _ => "Ohne Text",
     };
 
     public static string ConnectionKindName(ConnectionKind kind) => kind switch
@@ -150,23 +192,43 @@ internal static class Texts
         _ => "Mat.TextFaint",
     };
 
-    /// <summary>"Home Assistant · Zuhause · Lichter an", the second line of a widget.</summary>
+    /// <summary>"Home Assistant · Zuhause · Lichter an", the second line of a widget ("+ 2 Werte" when it has more).</summary>
     public static string SourceLine(Widget widget)
     {
-        var connection = WidgetService.ConnectionOf(widget) is { } id && id != Guid.Empty ? ConnectionService.Get(id)?.Name : null;
-        var what = widget.Source switch
+        if (widget.Values.Count == 0)
         {
-            WidgetSource.System => MetricName(widget.System.Metric),
-            WidgetSource.HomeAssistant => widget.HomeAssistant.Mode == HomeAssistantMode.Count
-                ? $"{widget.HomeAssistant.Domain} = {widget.HomeAssistant.CountedState}"
-                : string.Join(", ", widget.HomeAssistant.Entities.Take(2)),
-            WidgetSource.UniFi => UniFiMetricName(widget.UniFi.Metric),
-            WidgetSource.Web => widget.Web.JsonPath.Length > 0 ? widget.Web.JsonPath : widget.Web.Url,
-            WidgetSource.Script => ShellName(widget.Script.Shell),
-            WidgetSource.Ping => widget.Ping.Host,
-            _ => widget.Clock.TimeZone.Length > 0 ? widget.Clock.TimeZone : "Ortszeit",
+            return "Keine Werte";
+        }
+
+        var line = ValueLine(widget.Values[0]);
+        var sources = widget.Values.Select(value => (value.Source, value.ConnectionId)).Distinct().Count();
+        return widget.Values.Count == 1 ? line
+            : sources == 1 ? $"{line} · {widget.Values.Count} Werte"
+            : $"{line} · + {widget.Values.Count - 1} {(widget.Values.Count == 2 ? "Wert" : "Werte")}";
+    }
+
+    /// <summary>"Home Assistant · Zuhause · light.kueche", the source of one value.</summary>
+    public static string ValueLine(WidgetValue value)
+    {
+        var connection = value.ConnectionId != Guid.Empty ? ConnectionService.Get(value.ConnectionId)?.Name : null;
+        var what = value.Source switch
+        {
+            WidgetSource.System => value.System.Metric is SystemMetric.Disk or SystemMetric.DiskFree && value.System.Target == "*"
+                ? $"{MetricName(value.System.Metric)} · alle Laufwerke"
+                : MetricName(value.System.Metric),
+            WidgetSource.HomeAssistant => value.HomeAssistant.Mode switch
+            {
+                HomeAssistantMode.Count => $"{value.HomeAssistant.Domain} = {value.HomeAssistant.CountedState}",
+                HomeAssistantMode.Area => $"Raum {value.HomeAssistant.Area}",
+                _ => string.Join(", ", value.HomeAssistant.Entities.Take(2)),
+            },
+            WidgetSource.UniFi => UniFiMetricName(value.UniFi.Metric),
+            WidgetSource.Web => value.Web.JsonPath.Length > 0 ? value.Web.JsonPath : value.Web.Url,
+            WidgetSource.Script => ShellName(value.Script.Shell),
+            WidgetSource.Ping => value.Ping.Host,
+            _ => value.Clock.TimeZone.Length > 0 ? value.Clock.TimeZone : "Ortszeit",
         };
-        return string.Join(" · ", new[] { SourceName(widget.Source), connection, what }.Where(part => !string.IsNullOrEmpty(part)));
+        return string.Join(" · ", new[] { SourceName(value.Source), connection, what }.Where(part => !string.IsNullOrEmpty(part)));
     }
 
     /// <summary>"alle 30 s", "jede Minute", "alle 5 Min.".</summary>

@@ -47,7 +47,7 @@ public static class ConnectionService
     {
         AccessPolicy.EnsureConfigurationEditable();
         var connection = BarStore.Find<Connection>(id) ?? throw new BusinessException("Diese Datenquelle gibt es nicht mehr.");
-        var users = WidgetService.List().Where(widget => WidgetService.ConnectionOf(widget) == id).ToList();
+        var users = WidgetService.List().Where(widget => WidgetService.UsesConnection(widget, id)).ToList();
         if (users.Count > 0)
         {
             throw new BusinessException(

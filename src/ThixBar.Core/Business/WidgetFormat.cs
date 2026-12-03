@@ -4,12 +4,13 @@ using ThixBar.Core.Models;
 
 namespace ThixBar.Core.Business;
 
-/// <summary>What a source answered, before the widget's look makes a reading of it.</summary>
+/// <summary>What a source answered for a value, before the look makes a reading of it.</summary>
 public sealed record SourceValue
 {
-    public double? Value { get; init; }
+    /// <summary>An own name (a drive "C:\", an entry of a script's list); empty: the label of the value.</summary>
+    public string Label { get; init; } = "";
 
-    public double? Value2 { get; init; }
+    public double? Value { get; init; }
 
     public string Unit { get; init; } = "";
 
@@ -19,67 +20,103 @@ public sealed record SourceValue
     /// <summary>A status the source decided itself (a script, an unavailable entity); null: by the thresholds.</summary>
     public WidgetStatus? Status { get; init; }
 
+    /// <summary>The icon that fits the source (used when the widget has none).</summary>
     public string Icon { get; init; } = "";
 
-    /// <summary>A colour the source asked for (a script); null: the widget's.</summary>
+    /// <summary>An icon that wins over the widget's (a script asked for it, a battery that charges).</summary>
+    public string StateIcon { get; init; } = "";
+
+    /// <summary>A colour the source asked for (a script); null: the value's.</summary>
     public WidgetColor? Color { get; init; }
 
     public string Tooltip { get; init; } = "";
 
     public IReadOnlyList<ReadingDetail> Details { get; init; } = [];
 
-    /// <summary>The format when the widget has none: groups separated by "|" (the second group in the second colour).</summary>
+    /// <summary>The entities of Home Assistant behind the value (to switch them in the window).</summary>
+    public IReadOnlyList<EntityState> Entities { get; init; } = [];
+
+    /// <summary>The scale the source knows (percent: 0–100); null: none.</summary>
+    public double? Min { get; init; }
+
+    public double? Max { get; init; }
+
+    /// <summary>The format when the value has none ({value} {unit}, {text}).</summary>
     public string DefaultFormat { get; init; } = "{value} {unit}";
 
-    /// <summary>The decimals when the widget says -1.</summary>
+    /// <summary>The decimals when the value says -1.</summary>
     public int DefaultDecimals { get; init; }
 }
 
+/// <summary>What the sources answered for one value of a widget: one answer, several (every drive), or why it failed.</summary>
+public sealed record ValueResult(WidgetValue Value, IReadOnlyList<SourceValue> Answers, string Error = "");
+
 /// <summary>
-/// Turns what a source answered into what the bar shows (<see cref="WidgetReading"/>): the format with its placeholders ({value}, {value2}, {unit},
-/// {text}, {label}), the groups ("↓ {value} {unit}|↑ {value2} {unit}": the second group in the second colour), numbers in German, the
-/// thresholds (amber / red, also the other way round) and errors (a dash, the reason in the tooltip).
+/// Turns what the sources answered into what the bar shows (<see cref="WidgetReading"/>): per value its format with the placeholders ({value},
+/// {unit}, {text}, {label}), numbers in German, the scale of bars and rings, the width it keeps, its thresholds (amber / red, also the other
+/// way round); for the widget the text in segments, the worst status, the details, the reason when nothing answered.
 /// </summary>
 public static partial class WidgetFormat
 {
     public static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
 
     /// <summary>The placeholders of a format, for the form's hint.</summary>
-    public const string Placeholders = "{value} Wert · {value2} zweiter Wert · {unit} Einheit · {text} Text · {label} Beschriftung · | trennt die Farben";
+    public const string Placeholders = "{value} Wert · {unit} Einheit · {text} Text · {label} Name des Werts";
 
-    public static WidgetReading Compose(Widget widget, SourceValue source, DateTimeOffset time)
+    /// <summary>The colours of the values in charts when they have none of their own (the first is the accent).</summary>
+    public static IReadOnlyList<WidgetColor> SeriesColors { get; } =
+        [WidgetColor.Accent, WidgetColor.Blue, WidgetColor.Green, WidgetColor.Amber, WidgetColor.Violet, WidgetColor.Teal, WidgetColor.Pink, WidgetColor.Red];
+
+    public static WidgetReading Compose(Widget widget, IReadOnlyList<ValueResult> results, DateTimeOffset time)
     {
-        var look = widget.Look;
-        var decimals = look.Decimals >= 0 ? look.Decimals : source.DefaultDecimals;
-        var status = source.Status ?? StatusOf(source.Value, look);
-        if (source.Status is { } own && StatusOf(source.Value, look) is var byThreshold && byThreshold > own && byThreshold != WidgetStatus.Unknown)
+        var values = new List<ValueReading>();
+        var answers = new List<SourceValue>();
+        foreach (var result in results)
         {
-            status = byThreshold;
-        }
-
-        var format = look.Format.Length > 0 ? look.Format : source.DefaultFormat;
-        var groups = format.Split('|');
-        var segments = new List<ReadingSegment>();
-        if (look.Label.Length > 0 && !format.Contains("{label}", StringComparison.Ordinal))
-        {
-            segments.Add(new ReadingSegment(look.Label, WidgetColor.Default));
-        }
-
-        for (var index = 0; index < groups.Length; index++)
-        {
-            var text = Fill(groups[index], source, look, decimals);
-            if (text.Length == 0)
+            if (result.Error.Length > 0 || result.Answers.Count == 0)
             {
+                values.Add(new ValueReading
+                {
+                    Label = result.Value.Label,
+                    Text = "–",
+                    Color = WidgetColor.Muted,
+                    Status = WidgetStatus.Error,
+                    Error = result.Error.Length > 0 ? result.Error : "Keine Antwort.",
+                    Icon = result.Value.Look.Icon,
+                    ShowLabel = result.Value.Look.ShowLabel,
+                    ShowInBar = result.Value.Look.ShowInBar,
+                    MinWidth = result.Value.Look.MinWidth,
+                });
                 continue;
             }
 
-            var color = index == 0 ? FirstColor(look, source, status) : look.SecondColor;
-            segments.Add(new ReadingSegment(text, color));
+            foreach (var answer in result.Answers)
+            {
+                values.Add(ComposeValue(result.Value, answer));
+                answers.Add(answer);
+            }
         }
 
-        if (segments.Count == 0)
+        var errors = values.Where(value => value.Status == WidgetStatus.Error).ToList();
+        var status = values.Count == 0 || errors.Count == values.Count
+            ? WidgetStatus.Error
+            : values.Where(value => value.Status != WidgetStatus.Error).Select(value => value.Status).DefaultIfEmpty(WidgetStatus.Ok).Max();
+        if (status != WidgetStatus.Error && errors.Count > 0 && status < WidgetStatus.Warning)
         {
-            segments.Add(new ReadingSegment("–", WidgetColor.Muted));
+            status = WidgetStatus.Warning;
+        }
+
+        var segments = Segments(widget, values);
+        var error = status == WidgetStatus.Error ? string.Join(" · ", errors.Select(value => value.Error).Distinct()) : "";
+        var tooltip = answers.FirstOrDefault(answer => answer.Tooltip.Length > 0)?.Tooltip
+                      ?? $"{widget.Name}: {string.Join(" · ", values.Select(value => value.Label.Length > 0 && values.Count > 1 ? $"{value.Label} {value.Text}" : value.Text))}";
+        if (error.Length > 0)
+        {
+            tooltip = $"{widget.Name}: {error}";
+        }
+        else if (errors.Count > 0)
+        {
+            tooltip += Environment.NewLine + string.Join(Environment.NewLine, errors.Select(value => $"{(value.Label.Length > 0 ? value.Label : "Wert")}: {value.Error}"));
         }
 
         return new WidgetReading
@@ -87,36 +124,20 @@ public static partial class WidgetFormat
             WidgetId = widget.Id,
             Time = time,
             Status = status == WidgetStatus.Unknown ? WidgetStatus.Ok : status,
+            Values = values,
             Segments = segments,
-            Value = source.Value,
-            Value2 = source.Value2,
-            Unit = source.Unit,
-            Icon = source.Icon,
-            Tooltip = source.Tooltip.Length > 0 ? source.Tooltip : $"{widget.Name}: {string.Join(" ", segments.Select(segment => segment.Text))}",
-            Details = source.Details,
-        };
-    }
-
-    /// <summary>The reading of a widget whose source failed: a dash, the reason in the tooltip and the window.</summary>
-    public static WidgetReading Failed(Widget widget, string error, DateTimeOffset time)
-    {
-        var segments = new List<ReadingSegment>();
-        if (widget.Look.Label.Length > 0)
-        {
-            segments.Add(new ReadingSegment(widget.Look.Label, WidgetColor.Default));
-        }
-
-        segments.Add(new ReadingSegment("–", WidgetColor.Muted));
-        return new WidgetReading
-        {
-            WidgetId = widget.Id,
-            Time = time,
-            Status = WidgetStatus.Error,
-            Segments = segments,
+            Icon = answers.Select(answer => answer.StateIcon).FirstOrDefault(icon => icon.Length > 0) ?? "",
+            Tooltip = tooltip,
             Error = error,
-            Tooltip = $"{widget.Name}: {error}",
+            Details = DetailsOf(values, answers),
         };
     }
+
+    /// <summary>The reading of a widget whose values all failed for one reason: a dash, the reason in the tooltip and the window.</summary>
+    public static WidgetReading Failed(Widget widget, string error, DateTimeOffset time) =>
+        Compose(widget, widget.Values.Select(value => new ValueResult(value, [], error)).ToList(), time) is var reading && reading.Values.Count > 0
+            ? reading
+            : new WidgetReading { WidgetId = widget.Id, Time = time, Status = WidgetStatus.Error, Segments = [new ReadingSegment("–", WidgetColor.Muted)], Error = error, Tooltip = $"{widget.Name}: {error}" };
 
     /// <summary>The reading of a paused widget (the preview shows it so).</summary>
     public static WidgetReading Paused(Widget widget, DateTimeOffset time) => new()
@@ -128,8 +149,25 @@ public static partial class WidgetFormat
         Tooltip = $"{widget.Name}: pausiert",
     };
 
-    /// <summary>Amber / red by the thresholds of the look (null value or no thresholds: unknown).</summary>
-    public static WidgetStatus StatusOf(double? value, WidgetLook look)
+    /// <summary>
+    /// The colour a value shows in: red / amber when a threshold is crossed, grey when it failed, its own colour – or, automatic, the text
+    /// colour of the widget (text) or the series colour of its place (curves, bars, rings).
+    /// </summary>
+    public static WidgetColor DisplayColor(ValueReading value, WidgetLook look, int index, bool chart) => value.Status switch
+    {
+        WidgetStatus.Critical => WidgetColor.Red,
+        WidgetStatus.Warning => WidgetColor.Amber,
+        WidgetStatus.Error or WidgetStatus.Paused => WidgetColor.Muted,
+        _ when !value.Color.IsDefault => value.Color,
+        _ => chart ? SeriesColors[index % SeriesColors.Count] : look.TextColor,
+    };
+
+    /// <summary>The colour of a value's curve (its own or the series colour – the status does not change a curve).</summary>
+    public static WidgetColor SeriesColor(ValueReading? value, int index) =>
+        value is { Color.IsDefault: false } ? value.Color : SeriesColors[index % SeriesColors.Count];
+
+    /// <summary>Amber / red by the thresholds of a value (null value or no thresholds: unknown).</summary>
+    public static WidgetStatus StatusOf(double? value, ValueLook look)
     {
         if (value is not { } number)
         {
@@ -148,6 +186,105 @@ public static partial class WidgetFormat
         }
 
         return look.CriticalAbove is null && look.WarningAbove is null ? WidgetStatus.Unknown : WidgetStatus.Ok;
+    }
+
+    private static ValueReading ComposeValue(WidgetValue value, SourceValue answer)
+    {
+        var look = value.Look;
+        var decimals = look.Decimals >= 0 ? look.Decimals : answer.DefaultDecimals;
+        var unit = look.Unit.Length > 0 ? look.Unit : answer.Unit;
+        var label = answer.Label.Length > 0 ? answer.Label : value.Label;
+        var format = look.Format.Length > 0 ? look.Format : answer.DefaultFormat;
+        var status = answer.Status ?? StatusOf(answer.Value, look);
+        if (answer.Status is { } own && StatusOf(answer.Value, look) is var byThreshold && byThreshold > own && byThreshold != WidgetStatus.Unknown)
+        {
+            status = byThreshold;
+        }
+
+        var min = look.Min ?? answer.Min ?? 0;
+        var max = look.Max ?? answer.Max;
+        var widest = "";
+        if (max is { } top && answer.Value is not null && format.Contains("{value}", StringComparison.Ordinal))
+        {
+            var high = Fill(format, top, answer.Text, unit, label, decimals, look.ShowUnit);
+            var low = Fill(format, min, answer.Text, unit, label, decimals, look.ShowUnit);
+            widest = low.Length > high.Length ? low : high;
+        }
+
+        return new ValueReading
+        {
+            Label = label,
+            Number = answer.Value,
+            Text = Fill(format, answer.Value, answer.Text, unit, label, decimals, look.ShowUnit),
+            Unit = unit,
+            Min = min,
+            Max = max,
+            Color = answer.Color ?? look.Color,
+            Status = status == WidgetStatus.Unknown ? WidgetStatus.Ok : status,
+            Icon = look.Icon,
+            WidestText = widest,
+            MinWidth = look.MinWidth,
+            ShowLabel = look.ShowLabel,
+            ShowInBar = look.ShowInBar,
+            Entities = answer.Entities,
+        };
+    }
+
+    /// <summary>The text in the bar: the widget's label, then each value shown in the bar (with its label when wanted) in its colour.</summary>
+    private static List<ReadingSegment> Segments(Widget widget, IReadOnlyList<ValueReading> values)
+    {
+        var segments = new List<ReadingSegment>();
+        if (widget.Look.Label.Length > 0)
+        {
+            segments.Add(new ReadingSegment(widget.Look.Label, widget.Look.LabelColor));
+        }
+
+        for (var index = 0; index < values.Count; index++)
+        {
+            var value = values[index];
+            if (!value.ShowInBar)
+            {
+                continue;
+            }
+
+            // the arrow of download / upload also where only text shows (tray, tooltip, the menu bar of macOS)
+            var arrow = value.Icon switch { "arrow-up" => "↑ ", "arrow-down" => "↓ ", _ => "" };
+            var text = arrow + (value.ShowLabel && value.Label.Length > 0 ? $"{value.Label} {value.Text}" : value.Text);
+            segments.Add(new ReadingSegment(text, DisplayColor(value, widget.Look, index, chart: false), value.Icon));
+        }
+
+        if (segments.Count == 0 || segments.Count == 1 && widget.Look.Label.Length > 0 && values.All(value => !value.ShowInBar))
+        {
+            segments.Add(new ReadingSegment("–", WidgetColor.Muted));
+        }
+
+        return segments;
+    }
+
+    /// <summary>
+    /// The details of the window: those of every value, each once (download and upload of one source share theirs); a detail that differs
+    /// between the values (the free space of each drive) is named by its value ("D: · Frei"). At most 24.
+    /// </summary>
+    private static List<ReadingDetail> DetailsOf(IReadOnlyList<ValueReading> values, IReadOnlyList<SourceValue> answers)
+    {
+        var shown = values.Where(value => value.Status != WidgetStatus.Error).ToList();
+        var differs = answers.SelectMany(answer => answer.Details).GroupBy(detail => detail.Label).Where(group => group.Select(detail => detail.Value).Distinct().Count() > 1)
+            .Select(group => group.Key).ToHashSet();
+        var details = new List<ReadingDetail>();
+        for (var index = 0; index < answers.Count; index++)
+        {
+            var label = answers[index].Label.Length > 0 ? answers[index].Label : shown.ElementAtOrDefault(index)?.Label ?? "";
+            foreach (var detail in answers[index].Details)
+            {
+                var name = differs.Contains(detail.Label) && label.Length > 0 ? $"{label} · {detail.Label}" : detail.Label;
+                if (!details.Any(other => other.Label == name && other.Value == detail.Value))
+                {
+                    details.Add(new ReadingDetail(name, detail.Value));
+                }
+            }
+        }
+
+        return details.Take(24).ToList();
     }
 
     /// <summary>A number in German ("124,6"; whole numbers with a thousands dot).</summary>
@@ -202,26 +339,17 @@ public static partial class WidgetFormat
         return $"{bytes.ToString(unit == 0 ? "N0" : "N1", German)} {units[unit]}";
     }
 
-    private static string Fill(string group, SourceValue source, WidgetLook look, int decimals)
+    private static string Fill(string format, double? number, string text, string unit, string label, int decimals, bool showUnit)
     {
-        var value = source.Value is { } number ? Number(number, decimals) : source.Text.Length > 0 ? source.Text : "–";
-        var value2 = source.Value2 is { } second ? Number(second, decimals) : "";
-        var unit = look.ShowUnit ? source.Unit : "";
-        var text = group
-            .Replace("{value2}", value2, StringComparison.Ordinal)
+        var value = number is { } known ? Number(known, decimals) : text.Length > 0 ? text : "–";
+        var filled = format
             .Replace("{value}", value, StringComparison.Ordinal)
-            .Replace("{unit}", unit, StringComparison.Ordinal)
-            .Replace("{text}", source.Text, StringComparison.Ordinal)
-            .Replace("{label}", look.Label, StringComparison.Ordinal);
-        return Spaces().Replace(text, " ").Trim();
+            .Replace("{unit}", showUnit ? unit : "", StringComparison.Ordinal)
+            .Replace("{text}", text, StringComparison.Ordinal)
+            .Replace("{label}", label, StringComparison.Ordinal);
+        filled = Spaces().Replace(filled, " ").Trim();
+        return filled.Length > 0 ? filled : "–";
     }
-
-    private static WidgetColor FirstColor(WidgetLook look, SourceValue source, WidgetStatus status) => status switch
-    {
-        WidgetStatus.Critical or WidgetStatus.Error => WidgetColor.Red,
-        WidgetStatus.Warning => WidgetColor.Amber,
-        _ => source.Color ?? look.ValueColor,
-    };
 
     [GeneratedRegex(@"-?\d[\d.,]*")]
     private static partial Regex NumberInText();

@@ -164,17 +164,17 @@ public sealed class WidgetsPage : UserControl, IBarPage
             1 => shown.Where(widget => widget.IsEnabled),
             2 => shown.Where(widget => !widget.IsEnabled),
             3 => shown.Where(widget => hidden.Contains(widget.Id)),
-            4 => shown.Where(widget => widget.Source is WidgetSource.System or WidgetSource.Clock or WidgetSource.Ping),
-            5 => shown.Where(widget => widget.Source == WidgetSource.HomeAssistant),
-            6 => shown.Where(widget => widget.Source == WidgetSource.UniFi),
-            7 => shown.Where(widget => widget.Source == WidgetSource.Web),
-            8 => shown.Where(widget => widget.Source == WidgetSource.Script),
+            4 => shown.Where(widget => widget.Values.Any(value => value.Source is WidgetSource.System or WidgetSource.Clock or WidgetSource.Ping)),
+            5 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.HomeAssistant)),
+            6 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.UniFi)),
+            7 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.Web)),
+            8 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.Script)),
             _ => shown,
         };
         shown = _toolbar.SortIndex switch
         {
             1 => shown.OrderBy(widget => widget.Name, StringComparer.CurrentCultureIgnoreCase),
-            2 => shown.OrderBy(widget => widget.Source).ThenBy(widget => widget.Name, StringComparer.CurrentCultureIgnoreCase),
+            2 => shown.OrderBy(widget => widget.PrimarySource).ThenBy(widget => widget.Name, StringComparer.CurrentCultureIgnoreCase),
             3 => shown.OrderByDescending(widget => widget.UpdateDate),
             _ => shown,
         };
@@ -304,7 +304,7 @@ public sealed class WidgetsPage : UserControl, IBarPage
         Load();
     }
 
-    private static string IconOf(Widget widget) => widget.Look.Icon.Length > 0 ? widget.Look.Icon : Texts.SourceIcon(widget.Source);
+    private static string IconOf(Widget widget) => widget.Look.Icon.Length > 0 ? widget.Look.Icon : Texts.SourceIcon(widget.PrimarySource);
 
     private static string Second(Widget widget)
     {

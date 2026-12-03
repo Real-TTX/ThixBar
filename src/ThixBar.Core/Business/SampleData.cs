@@ -5,7 +5,7 @@ namespace ThixBar.Core.Business;
 
 /// <summary>
 /// Sample data for the snapshots, the self test and the tests: two data sources (Home Assistant "Zuhause", UniFi "UDM Pro"), the widgets of the
-/// pictures (CPU temperature, RAM, UniFi WAN, a PowerShell status, Home Assistant lights and energy, a clock) and their readings with a curve –
+/// pictures (CPU curve, RAM bar, UniFi WAN up/down, every drive, a PowerShell status, a light, a room, energy, a thermostat, a clock) and their readings with a curve –
 /// without asking any source. Everything lives in the data folder of the run (never the person's).
 /// </summary>
 public static class SampleData
@@ -32,8 +32,8 @@ public static class SampleData
         var histories = new Dictionary<Guid, IReadOnlyList<HistoryPoint>>();
         foreach (var widget in widgets)
         {
-            var (value, history) = SampleValue(widget);
-            readings.Add(value.Status == WidgetStatus.Paused ? WidgetFormat.Paused(widget, AppClock.UtcNow) : WidgetFormat.Compose(widget, value, AppClock.UtcNow));
+            var (results, history) = SampleValue(widget);
+            readings.Add(WidgetFormat.Compose(widget, results, AppClock.UtcNow));
             if (history.Count > 0)
             {
                 histories[widget.Id] = history;
@@ -43,26 +43,64 @@ public static class SampleData
         WidgetEngine.UseReadings(widgets, readings, histories);
     }
 
-    /// <summary>What the source of a sample widget "answers", with a curve.</summary>
-    public static (SourceValue Value, IReadOnlyList<HistoryPoint> History) SampleValue(Widget widget)
+    /// <summary>What the sources of a sample widget "answer", with a curve.</summary>
+    public static (IReadOnlyList<ValueResult> Results, IReadOnlyList<HistoryPoint> History) SampleValue(Widget widget)
     {
-        var name = widget.TemplateId;
-        return name switch
+        IReadOnlyList<ValueResult> Each(params SourceValue[][] answers) =>
+            widget.Values.Select((value, index) => new ValueResult(value, index < answers.Length ? answers[index] : [new SourceValue { Value = 23, Unit = "%", Max = 100 }])).ToList();
+        var home = widget.Values.FirstOrDefault(value => value.Source == WidgetSource.HomeAssistant)?.HomeAssistant.ConnectionId ?? Guid.Empty;
+        return widget.TemplateId switch
         {
-            "cpu-temperature" => (new SourceValue { Value = 52, Unit = "°C", DefaultFormat = "{value}{unit}", Details = [new("Temperatur", "52,0 °C"), new("Höchstwert heute", "71,0 °C")] }, Curve(48, 8, 0)),
-            "memory" => (new SourceValue { Value = 68, Unit = "%", DefaultFormat = "{value} {unit}", Details = [new("Belegt", "21,8 GB"), new("Frei", "10,2 GB"), new("Gesamt", "32,0 GB")] }, Curve(66, 4, 1)),
-            "unifi-wan" => (new SourceValue
+            "cpu-load" => (Each([new SourceValue { Value = 23, Unit = "%", Max = 100, Details = [new("Prozessor", "23,0 %"), new("Kerne", "16")] }]), Curve(22, 14, 0)),
+            "cpu-temperature" => (Each([new SourceValue { Value = 52, Unit = "°C", Min = 20, Max = 100, DefaultFormat = "{value}{unit}", Details = [new("Temperatur", "52,0 °C"), new("Höchstwert heute", "71,0 °C")] }]), Curve(48, 8, 0)),
+            "memory" => (Each([new SourceValue { Value = 68, Unit = "%", Max = 100, Details = [new("Belegt", "21,8 GB"), new("Frei", "10,2 GB"), new("Gesamt", "32,0 GB")] }]), Curve(66, 4, 1)),
+            "unifi-wan" => (Each(
+                [new SourceValue { Value = 23.8, Unit = "Mbit/s", DefaultDecimals = 1, Details = [new("Upload", "23,8 Mbit/s"), new("WAN", "verbunden"), new("IP", "203.0.113.42"), new("Latenz", "8 ms"), new("Uptime", "12 T 4 h")] }],
+                [new SourceValue { Value = 124.6, Unit = "Mbit/s", DefaultDecimals = 1, Details = [new("Download", "124,6 Mbit/s")] }]), Curve(18, 12, 2, second: 95)),
+            "disks" => (Each(
+            [
+                new SourceValue { Label = "C:", Value = 69, Unit = "%", Max = 100, Details = [new("Laufwerk", @"C:\"), new("Frei", "290,9 GB"), new("Gesamt", "931,5 GB")] },
+                new SourceValue { Label = "D:", Value = 26, Unit = "%", Max = 100, Details = [new("Laufwerk", @"D:\"), new("Frei", "2,7 TB"), new("Gesamt", "3,6 TB")] },
+            ]), []),
+            "ps-service" => (Each([new SourceValue { Text = "Build OK", Status = WidgetStatus.Ok, DefaultFormat = "{text}", Details = [new("Pipeline", "ThixBar · main"), new("Dauer", "4 min 12 s")] }]), []),
+            "ha-light" => (Each([new SourceValue
             {
-                Value = 124.6, Value2 = 23.8, Unit = "Mbit/s", DefaultDecimals = 1, DefaultFormat = "↓ {value} {unit}|↑ {value2} {unit}",
-                Details = [new("Download", "124,6 Mbit/s"), new("Upload", "23,8 Mbit/s"), new("WAN", "verbunden"), new("IP", "203.0.113.42"), new("Latenz", "8 ms"), new("Uptime", "12 T 4 h")],
-            }, Curve(95, 45, 2, second: true)),
-            "ps-service" => (new SourceValue { Text = "Build OK", Status = WidgetStatus.Ok, DefaultFormat = "{text}", Details = [new("Pipeline", "ThixBar · main"), new("Dauer", "4 min 12 s")] }, []),
-            "ha-lights" => (new SourceValue { Value = 8, DefaultFormat = "{value} von 23", Details = [new("Küche", "on"), new("Wohnzimmer", "on"), new("Flur", "on")] }, Curve(6, 3, 3)),
-            "ha-energy" => (new SourceValue { Value = 1.42, Unit = "kW", DefaultDecimals = 2, DefaultFormat = "{value} {unit}", Details = [new("Büro", "0,38 kW"), new("Wohnzimmer", "1,04 kW")] }, Curve(1.2, 0.6, 4)),
-            "world-clock" => (new SourceValue { Text = "04:24", DefaultFormat = "{text}", Details = [new("Zeitzone", "(UTC-05:00) Eastern Time"), new("Datum", "Montag, 30. November 2026")] }, []),
-            _ => (new SourceValue { Value = 23, Unit = "%", DefaultFormat = "{value} {unit}" }, Curve(20, 10, 5)),
+                Value = 60, Unit = "%", Max = 100, Text = "an · 60 %", DefaultFormat = "{text}",
+                Entities = [new EntityState { ConnectionId = home, EntityId = "light.wohnzimmer", Name = "Wohnzimmer", State = "on", Brightness = 60, CanDim = true, Changed = "30.11. 14:05" }],
+                Details = [new("Entität", "Wohnzimmer"), new("Zustand", "an"), new("Geändert", "30.11. 14:05")],
+            }]), []),
+            "ha-room" => (Each([new SourceValue
+            {
+                Value = 21.5, Unit = "°C", Text = "21,5 °C · 2 Lichter an", DefaultFormat = "{text}", DefaultDecimals = 1, Entities = Room(home),
+                Details = [new("Raum", "Wohnzimmer"), new("Temperatur", "21,5 °C"), new("Luftfeuchte", "48 %"), new("Lichter an", "2 von 3")],
+            }]), Curve(21.3, 0.6, 6)),
+            "ha-thermostat" => (Each([new SourceValue
+            {
+                Value = 21.5, Unit = "°C", Min = 7, Max = 30, Text = "heizt", DefaultDecimals = 1, Entities = [Room(home)[4]],
+                Details = [new("Entität", "Heizung"), new("Zustand", "heizt"), new("Soll", "22,0 °C")],
+            }]), Curve(21.2, 0.8, 7)),
+            "ha-energy" => (Each([new SourceValue { Value = 1.42, Unit = "kW", DefaultDecimals = 2, Details = [new("Büro", "0,38 kW"), new("Wohnzimmer", "1,04 kW")] }]), Curve(1.2, 0.6, 4)),
+            "world-clock" => (Each([new SourceValue { Text = "04:24", DefaultFormat = "{text}", Details = [new("Zeitzone", "(UTC-05:00) Eastern Time"), new("Datum", "Montag, 30. November 2026")] }]), []),
+            _ => (Each(), Curve(20, 10, 5)),
         };
     }
+
+    /// <summary>The living room of the pictures: three lights, the TV, the heating, a blind, a scene, a sensor.</summary>
+    private static IReadOnlyList<EntityState> Room(Guid connection) =>
+    [
+        new() { ConnectionId = connection, EntityId = "light.wohnzimmer_decke", Name = "Deckenlicht", State = "on", Brightness = 60, CanDim = true },
+        new() { ConnectionId = connection, EntityId = "light.wohnzimmer_stehlampe", Name = "Stehlampe", State = "on", Brightness = 35, CanDim = true },
+        new() { ConnectionId = connection, EntityId = "light.wohnzimmer_regal", Name = "Regal", State = "off", CanDim = false },
+        new() { ConnectionId = connection, EntityId = "switch.wohnzimmer_tv", Name = "Fernseher", State = "on" },
+        new()
+        {
+            ConnectionId = connection, EntityId = "climate.wohnzimmer", Name = "Heizung", State = "heat", CurrentTemperature = 21.5, TargetTemperature = 22,
+            MinTemperature = 7, MaxTemperature = 30, TemperatureStep = 0.5, HvacModes = ["off", "heat", "auto"],
+        },
+        new() { ConnectionId = connection, EntityId = "cover.wohnzimmer_rollo", Name = "Rollo", State = "open", Position = 80 },
+        new() { ConnectionId = connection, EntityId = "scene.wohnzimmer_kino", Name = "Kinoabend", State = "scening" },
+        new() { ConnectionId = connection, EntityId = "sensor.wohnzimmer_luftfeuchte", Name = "Luftfeuchte", State = "48", Unit = "%" },
+    ];
 
     private static void CreateWidgets()
     {
@@ -77,47 +115,52 @@ public static class SampleData
         ConnectionService.Create(new ConnectionInput { Name = "Status-API", Kind = ConnectionKind.Web, Url = "https://status.example.com" });
 
         WidgetInput FromTemplate(string id) => TemplateService.InputFor(TemplateService.Find(id)!);
-        WidgetService.Create(FromTemplate("cpu-temperature") with { Name = "CPU-Temperatur", Description = "System · CPU-Temperatur", Platforms = WidgetPlatforms.All });
+        WidgetService.Create(FromTemplate("cpu-load") with { Description = "System · Prozessorlast als Kurve" });
         WidgetService.Create(FromTemplate("memory") with { Name = "Arbeitsspeicher", Description = "System · Speicherauslastung" });
         WidgetService.Create(FromTemplate("unifi-wan") with
         {
-            Name = "UniFi WAN-Bandbreite", Description = "UniFi API · WAN-Durchsatz (↓ / ↑)",
-            UniFi = new() { ConnectionId = unifi.Id, Metric = UniFiMetric.WanThroughput },
+            Name = "UniFi WAN-Bandbreite", Description = "UniFi · Upload und Download übereinander",
             QuickActions = [new() { Kind = ActionKind.OpenUrl, Label = "UniFi öffnen", Icon = "external", Target = unifi.Url }, new() { Kind = ActionKind.Refresh, Label = "Aktualisieren", Icon = "refresh" }],
         });
+        WidgetService.Create(FromTemplate("disks") with { Description = "System · jedes Laufwerk als Balken" });
         WidgetService.Create(FromTemplate("ps-service") with
         {
             Name = "Build-Status", Description = "PowerShell · eigenes Skript (Status)", Platforms = WidgetPlatforms.All,
-            Look = new() { Icon = "terminal", IconColor = WidgetColor.Violet, ValueColor = WidgetColor.Green },
+            Look = new() { Icon = "terminal", IconColor = WidgetColor.Violet, TextColor = WidgetColor.Green },
         });
-        WidgetService.Create(FromTemplate("ha-lights") with
-        {
-            Name = "Home Assistant Lichter", Description = "Home Assistant · Lichter und Steuerung",
-            HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Count, Domain = "light", CountedState = "on" },
-            Look = new() { Icon = "home", Format = "{value} Lichter an", IconColor = WidgetColor.Accent, ValueColor = WidgetColor.Default },
-        });
+        WidgetService.Create(FromTemplate("ha-light") with { Description = "Home Assistant · Licht schalten und dimmen" });
+        WidgetService.Create(FromTemplate("ha-room") with { Description = "Home Assistant · Raum mit allem darin" });
         WidgetService.Create(FromTemplate("ha-energy") with
         {
             Name = "Home Assistant Energie", Description = "Home Assistant · Leistung (kW)",
-            HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Sum, Entities = ["sensor.buero_leistung", "sensor.wohnzimmer_leistung"] },
-            Look = new() { Icon = "zap", IconColor = WidgetColor.Amber, WarningAbove = 2.5, CriticalAbove = 3.5 },
+            Values = [new WidgetValue
+            {
+                Label = "Leistung", Source = WidgetSource.HomeAssistant,
+                HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Sum, Entities = ["sensor.buero_leistung", "sensor.wohnzimmer_leistung"] },
+                Look = new() { Color = WidgetColor.Amber, WarningAbove = 2.5, CriticalAbove = 3.5 },
+            }],
         });
+        WidgetService.Create(FromTemplate("ha-thermostat") with { Description = "Home Assistant · Heizung im Wohnzimmer" });
         var clock = WidgetService.Create(FromTemplate("world-clock") with { Description = "Uhr · Zeitzone New York" });
         WidgetService.SetEnabled(clock.Id, false);
     }
 
-    /// <summary>A smooth curve of 40 points around a value (the same every time: snapshots stay alike).</summary>
-    private static IReadOnlyList<HistoryPoint> Curve(double middle, double swing, int seed, bool second = false)
+    /// <summary>A smooth curve of 40 points around a value, and a second one when asked (the same every time: snapshots stay alike).</summary>
+    private static IReadOnlyList<HistoryPoint> Curve(double middle, double swing, int seed, double? second = null)
     {
         var random = new Random(seed + 7);
         var now = AppClock.UtcNow;
         var points = new List<HistoryPoint>();
-        double value = middle, other = middle / 5;
+        double value = middle, other = second ?? 0;
         for (var index = 0; index < 40; index++)
         {
             value = Math.Max(0, value + (random.NextDouble() - 0.5) * swing * 0.6 + (middle - value) * 0.25);
-            other = Math.Max(0, other + (random.NextDouble() - 0.5) * swing * 0.15 + (middle / 5 - other) * 0.3);
-            points.Add(new HistoryPoint(now.AddSeconds((index - 39) * 6), Math.Round(value, 2), second ? Math.Round(other, 2) : null));
+            if (second is { } otherMiddle)
+            {
+                other = Math.Max(0, other + (random.NextDouble() - 0.5) * otherMiddle * 0.4 + (otherMiddle - other) * 0.3);
+            }
+
+            points.Add(second is null ? new HistoryPoint(now.AddSeconds((index - 39) * 6), Math.Round(value, 2)) : new HistoryPoint(now.AddSeconds((index - 39) * 6), Math.Round(value, 2), Math.Round(other, 2)));
         }
 
         return points;

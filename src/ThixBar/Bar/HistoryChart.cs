@@ -7,15 +7,23 @@ using ThixBar.Core.Models;
 
 namespace ThixBar.Bar;
 
+/// <summary>A curve of the chart: its colour and the scale its value knows (null: by the values seen).</summary>
+internal sealed record ChartSeries(WidgetColor Color, double? Min = null, double? Max = null);
+
 /// <summary>
-/// The curve of a widget's last values: as a small line in the bar (<see cref="IsCompact"/>), or as a chart in the widget's window with a soft
-/// area under each line, the scale at the left and the times below. One or two series (download / upload) in the widget's colours.
+/// The curves of a widget's last values – one per value (download and upload, three sensors), each in its colour: small in the bar
+/// (<see cref="IsCompact"/>: the last n values, no scale) or as the chart of its window (scale at the left, times below). As a line with a soft
+/// area, a line, or columns; one scale for all or each its own; a value that knows its scale (percent) keeps it.
 /// </summary>
 internal sealed class HistoryChart : Control
 {
     private IReadOnlyList<HistoryPoint> _points = [];
-    private WidgetColor _firstColor = WidgetColor.Accent;
-    private WidgetColor _secondColor = WidgetColor.Blue;
+    private IReadOnlyList<ChartSeries> _series = [new(WidgetColor.Accent)];
+    private GraphStyle _style = GraphStyle.Area;
+    private double _thickness = 1.5;
+    private bool _sharedScale = true;
+    private int _maxPoints = WidgetEngine.HistoryLength;
+    private WidgetColor _track;
     private string _unit = "";
     private bool? _dark;
 
@@ -24,10 +32,14 @@ internal sealed class HistoryChart : Control
         AffectsRender<HistoryChart>(BoundsProperty);
     }
 
-    /// <summary>The small line of the bar: no scale, no area.</summary>
+    /// <summary>The small curve of the bar: no scale, no times.</summary>
     public bool IsCompact { get; init; }
 
     public IReadOnlyList<HistoryPoint> Points => _points;
+
+    public GraphStyle Style => _style;
+
+    public int SeriesCount => _series.Count;
 
     /// <summary>The bar decides dark or light by the task bar, not by the window it is drawn in (null: by the control's theme).</summary>
     public bool? Dark
@@ -40,20 +52,33 @@ internal sealed class HistoryChart : Control
         }
     }
 
-    public void Show(IReadOnlyList<HistoryPoint> points, WidgetColor first, WidgetColor second, string unit)
+    public void Show(IReadOnlyList<HistoryPoint> points, IReadOnlyList<ChartSeries> series, string unit = "", GraphStyle style = GraphStyle.Area, double thickness = 1.5,
+        bool sharedScale = true, int maxPoints = WidgetEngine.HistoryLength, WidgetColor track = default)
     {
-        _points = points;
-        _firstColor = first == WidgetColor.Default ? WidgetColor.Accent : first;
-        _secondColor = second == WidgetColor.Default ? WidgetColor.Blue : second;
+        _points = points.Count > maxPoints ? points.Skip(points.Count - maxPoints).ToList() : points;
+        _series = series.Count > 0 ? series : [new ChartSeries(WidgetColor.Accent)];
         _unit = unit;
+        _style = style;
+        _thickness = Math.Clamp(thickness, 0.5, 12);
+        _sharedScale = sharedScale;
+        _maxPoints = Math.Max(2, maxPoints);
+        _track = track;
         InvalidateVisual();
     }
+
+    /// <summary>Whether there is enough to draw (two values of one curve).</summary>
+    public bool HasCurve => Enumerable.Range(0, _series.Count).Any(index => _points.Count(point => point[index] is not null) >= 2);
 
     public override void Render(DrawingContext context)
     {
         var dark = _dark ?? WidgetPalette.IsDark(this);
-        var values = _points.Where(point => point.Value is not null).ToList();
-        if (values.Count < 2 || Bounds.Width < 10 || Bounds.Height < 6)
+        if (IsCompact && !_track.IsNone && Bounds.Width > 4)
+        {
+            var ground = WidgetPalette.ColorOf(_track, WidgetColor.Default, dark);
+            context.DrawRectangle(_track.IsDefault ? WidgetPalette.Faint(ground, 20) : WidgetPalette.Faint(ground, ground.A), null, new Rect(Bounds.Size), 3, 3);
+        }
+
+        if (!HasCurve || Bounds.Width < 10 || Bounds.Height < 6)
         {
             if (!IsCompact)
             {
@@ -64,44 +89,76 @@ internal sealed class HistoryChart : Control
             return;
         }
 
-        var hasSecond = _points.Any(point => point.Value2 is not null);
-        var max = _points.Max(point => Math.Max(point.Value ?? 0, point.Value2 ?? 0));
-        var min = IsCompact ? _points.Min(point => Math.Min(point.Value ?? max, point.Value2 ?? max)) : 0;
+        var left = IsCompact ? 2.0 : _sharedScale ? 58.0 : 8.0;
+        var bottom = IsCompact ? 2.0 : 20.0;
+        var top = IsCompact ? 2.0 : 6.0;
+        var right = IsCompact ? 2.0 : 6.0;
+        var area = new Rect(left, top, Math.Max(1, Bounds.Width - left - right), Math.Max(1, Bounds.Height - bottom - top));
+        var scales = Enumerable.Range(0, _series.Count).Select(ScaleOf).ToList();
+        if (_sharedScale)
+        {
+            var shared = (scales.Min(scale => scale.Min), scales.Max(scale => scale.Max));
+            if (!IsCompact)
+            {
+                shared = (Math.Min(0, shared.Item1), NiceMaximum(shared.Item2));
+            }
+
+            scales = scales.Select(_ => shared).ToList();
+        }
+
         if (!IsCompact)
         {
-            max = NiceMaximum(max);
-            min = Math.Min(0, _points.Min(point => Math.Min(point.Value ?? 0, point.Value2 ?? 0)));
+            DrawScale(context, area, scales[0].Min, scales[0].Max, dark);
         }
 
-        if (max - min < 0.0001)
+        // the first value on top: draw from the last to the first
+        for (var index = _series.Count - 1; index >= 0; index--)
         {
-            max = min + 1;
+            var color = WidgetPalette.ColorOf(_series[index].Color, WidgetFormat.SeriesColors[index % WidgetFormat.SeriesColors.Count], dark);
+            var values = _points.Select(point => point[index]).ToList();
+            if (_style == GraphStyle.Columns)
+            {
+                DrawColumns(context, area, values, scales[index].Min, scales[index].Max, color, index, _series.Count);
+            }
+            else
+            {
+                DrawSeries(context, area, values, scales[index].Min, scales[index].Max, color, fill: _style == GraphStyle.Area);
+            }
         }
-
-        var left = IsCompact ? 1.0 : 58.0;
-        var bottom = IsCompact ? 1.0 : 20.0;
-        var area = new Rect(left, IsCompact ? 1 : 6, Math.Max(1, Bounds.Width - left - (IsCompact ? 1 : 6)), Math.Max(1, Bounds.Height - bottom - (IsCompact ? 1 : 6)));
-        if (!IsCompact)
-        {
-            DrawScale(context, area, min, max, dark);
-        }
-
-        if (hasSecond)
-        {
-            DrawSeries(context, area, _points.Select(point => point.Value2).ToList(), min, max, WidgetPalette.ColorOf(_secondColor, dark));
-        }
-
-        DrawSeries(context, area, _points.Select(point => point.Value).ToList(), min, max, WidgetPalette.ColorOf(_firstColor, dark));
     }
 
-    private void DrawSeries(DrawingContext context, Rect area, IReadOnlyList<double?> values, double min, double max, Color color)
+    /// <summary>The scale of a curve: what its value knows (0–100 %), else what was seen (from 0 when the values are not far from it).</summary>
+    private (double Min, double Max) ScaleOf(int index)
+    {
+        var series = _series[index];
+        var seen = _points.Select(point => point[index]).OfType<double>().ToList();
+        if (seen.Count == 0)
+        {
+            return (0, 1);
+        }
+
+        var low = seen.Min();
+        var high = seen.Max();
+        var max = series.Max ?? high;
+        var min = series.Min ?? (series.Max is not null || _style == GraphStyle.Columns || low >= 0 && low < high * 0.5 ? Math.Min(0, low) : low - (high - low) * 0.2);
+        if (series.Max is null && max - min < 0.0001)
+        {
+            max = min + Math.Max(1, Math.Abs(min) * 0.1);
+        }
+
+        return (min, Math.Max(max, min + 0.0001));
+    }
+
+    private void DrawSeries(DrawingContext context, Rect area, IReadOnlyList<double?> values, double min, double max, Color color, bool fill)
     {
         var points = new List<Point>();
+        var slots = IsCompact ? Math.Max(values.Count, _maxPoints) : values.Count;
+        var offset = slots - values.Count;
         for (var index = 0; index < values.Count; index++)
         {
             if (values[index] is { } value)
             {
-                var x = area.Left + area.Width * index / Math.Max(1, values.Count - 1);
+                var x = area.Left + area.Width * (index + offset) / Math.Max(1, slots - 1);
                 var y = area.Bottom - area.Height * (value - min) / (max - min);
                 points.Add(new Point(x, Math.Clamp(y, area.Top, area.Bottom)));
             }
@@ -120,10 +177,10 @@ internal sealed class HistoryChart : Control
             stream.EndFigure(false);
         }
 
-        if (!IsCompact)
+        if (fill)
         {
-            var fill = new StreamGeometry();
-            using (var stream = fill.Open())
+            var shape = new StreamGeometry();
+            using (var stream = shape.Open())
             {
                 stream.BeginFigure(new Point(points[0].X, area.Bottom), true);
                 stream.LineTo(points[0]);
@@ -132,17 +189,46 @@ internal sealed class HistoryChart : Control
                 stream.EndFigure(true);
             }
 
+            var strength = (byte)(IsCompact ? 90 : 110);
             var gradient = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-                GradientStops = { new GradientStop(new Color(110, color.R, color.G, color.B), 0), new GradientStop(new Color(0, color.R, color.G, color.B), 1) },
+                GradientStops = { new GradientStop(new Color(strength, color.R, color.G, color.B), 0), new GradientStop(new Color(IsCompact ? (byte)20 : (byte)0, color.R, color.G, color.B), 1) },
             };
-            context.DrawGeometry(gradient, null, fill);
+            context.DrawGeometry(gradient, null, shape);
+        }
+
+        if (!IsCompact)
+        {
             context.DrawEllipse(new SolidColorBrush(color), null, points[^1], 3.5, 3.5);
         }
 
-        context.DrawGeometry(null, new Pen(new SolidColorBrush(color), IsCompact ? 1.5 : 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), line);
+        context.DrawGeometry(null, new Pen(new SolidColorBrush(color), IsCompact ? _thickness : Math.Max(2, _thickness), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), line);
+    }
+
+    /// <summary>A column per value; several values side by side in each slot.</summary>
+    private void DrawColumns(DrawingContext context, Rect area, IReadOnlyList<double?> values, double min, double max, Color color, int series, int seriesCount)
+    {
+        var slots = IsCompact ? Math.Max(values.Count, _maxPoints) : values.Count;
+        var offset = slots - values.Count;
+        var slot = area.Width / Math.Max(1, slots);
+        var gap = slot > 3 ? 1 : 0;
+        var width = Math.Max(0.6, (slot - gap) / seriesCount);
+        var brush = new SolidColorBrush(color);
+        var zero = area.Bottom - area.Height * (Math.Clamp(0, min, max) - min) / (max - min);
+        for (var index = 0; index < values.Count; index++)
+        {
+            if (values[index] is not { } value)
+            {
+                continue;
+            }
+
+            var y = Math.Clamp(area.Bottom - area.Height * (value - min) / (max - min), area.Top, area.Bottom);
+            var x = area.Left + slot * (index + offset) + width * series;
+            var height = Math.Max(1, Math.Abs(zero - y));
+            context.DrawRectangle(brush, null, new Rect(x, Math.Min(y, zero), width, height), IsCompact ? 0.5 : 1.5, IsCompact ? 0.5 : 1.5);
+        }
     }
 
     /// <summary>A soft curve through the points (Catmull-Rom as Bézier, never overshooting much).</summary>
@@ -169,8 +255,11 @@ internal sealed class HistoryChart : Control
             var value = min + (max - min) * step / 4;
             var y = Math.Round(area.Bottom - area.Height * step / 4) + 0.5;
             context.DrawLine(grid, new Point(area.Left, y), new Point(area.Right, y));
-            var text = ChartPaint.Text(this, $"{WidgetFormat.Number(value, max - min < 10 ? 1 : 0)} {_unit}".Trim(), 11, label);
-            context.DrawText(text, new Point(area.Left - text.Width - 8, y - text.Height / 2));
+            if (_sharedScale)
+            {
+                var text = ChartPaint.Text(this, $"{WidgetFormat.Number(value, max - min < 10 ? 1 : 0)} {_unit}".Trim(), 11, label);
+                context.DrawText(text, new Point(area.Left - text.Width - 8, y - text.Height / 2));
+            }
         }
 
         if (_points.Count > 1)
@@ -194,7 +283,7 @@ internal sealed class HistoryChart : Control
         var magnitude = Math.Pow(10, Math.Floor(Math.Log10(value)));
         foreach (var step in new[] { 1, 2, 2.5, 5, 10 })
         {
-            if (value <= step * magnitude)
+            if (value <= step * magnitude + 1e-9)
             {
                 return step * magnitude;
             }

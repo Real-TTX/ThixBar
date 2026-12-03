@@ -43,6 +43,7 @@ internal static partial class SystemStats
     private static readonly object Gate = new();
     private static (ulong Idle, ulong Total, DateTime When)? _lastCpu;
     private static readonly Dictionary<string, (long Received, long Sent, DateTime When)> LastNetwork = [];
+    private static readonly Dictionary<string, (NetworkState State, DateTime When)> LastRates = [];
 
     /// <summary>Tests: the values instead of the computer's (null: the real ones).</summary>
     internal static SystemStatsFake? ForTests { get; set; }
@@ -166,6 +167,44 @@ internal static partial class SystemStats
         }
     }
 
+    /// <summary>
+    /// The drives of this computer worth a value: Windows the fixed drives that are ready (C:, D: …), macOS the start disk and the volumes
+    /// in /Volumes (no system or disk image volumes).
+    /// </summary>
+    public static IReadOnlyList<DiskState> Drives()
+    {
+        if (ForTests is { } fake)
+        {
+            return fake.Drives;
+        }
+
+        var drives = new List<DiskState>();
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (!drive.IsReady || drive.TotalSize < 512L * 1024 * 1024)
+                {
+                    continue;
+                }
+
+                var keep = OperatingSystem.IsWindows()
+                    ? drive.DriveType == DriveType.Fixed
+                    : drive.Name == "/" || drive.Name.StartsWith("/Volumes/", StringComparison.Ordinal) && drive.DriveFormat is not ("autofs" or "devfs");
+                if (keep)
+                {
+                    drives.Add(new DiskState(drive.Name, drive.TotalSize, drive.AvailableFreeSpace));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // a drive that went away while asking
+            }
+        }
+
+        return drives;
+    }
+
     /// <summary>The throughput of an adapter (by name) or of every active one together (empty).</summary>
     public static NetworkState Network(string adapter)
     {
@@ -204,6 +243,12 @@ internal static partial class SystemStats
         var now = DateTime.UtcNow;
         lock (Gate)
         {
+            // several values (download, upload) and several widgets read the same adapter at once: one measurement for all of them
+            if (LastRates.TryGetValue(key, out var recent) && (now - recent.When).TotalSeconds < 0.9)
+            {
+                return recent.State;
+            }
+
             if (!LastNetwork.TryGetValue(key, out var last) || (now - last.When).TotalSeconds > 300)
             {
                 LastNetwork[key] = (received, sent, now);
@@ -212,8 +257,10 @@ internal static partial class SystemStats
 
             LastNetwork[key] = (received, sent, now);
             var seconds = Math.Max(0.2, (now - last.When).TotalSeconds);
-            return new NetworkState(Math.Max(0, received - last.Received) / seconds, Math.Max(0, sent - last.Sent) / seconds,
+            var state = new NetworkState(Math.Max(0, received - last.Received) / seconds, Math.Max(0, sent - last.Sent) / seconds,
                 interfaces.Count == 1 ? interfaces[0].Name : "Alle Adapter");
+            LastRates[key] = (state, now);
+            return state;
         }
     }
 
@@ -509,6 +556,8 @@ internal sealed record SystemStatsFake
     public BatteryState? Battery { get; init; } = new(84, false, false, TimeSpan.FromMinutes(205));
 
     public DiskState Disk { get; init; } = new(@"C:\", 1_000_204_886_016, 312_400_000_000);
+
+    public IReadOnlyList<DiskState> Drives { get; init; } = [new(@"C:\", 1_000_204_886_016, 312_400_000_000), new(@"D:\", 4_000_787_030_016, 2_950_000_000_000)];
 
     public NetworkState Network { get; init; } = new(15_575_000, 2_975_000, "Ethernet");
 

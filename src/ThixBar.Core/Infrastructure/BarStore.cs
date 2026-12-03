@@ -252,7 +252,7 @@ internal static class BarStore
     {
         try
         {
-            return JsonSerializer.Deserialize(json, EntityKinds.TypeOf(kind), Json) as BarEntity;
+            return JsonSerializer.Deserialize(kind == EntityKind.Widget ? WidgetUpgrade.Upgrade(json) : json, EntityKinds.TypeOf(kind), Json) as BarEntity;
         }
         catch (JsonException exception)
         {

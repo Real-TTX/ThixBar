@@ -19,14 +19,24 @@ internal static class HomeAssistantClient
     public static async Task<JsonElement> StateAsync(Connection connection, string token, string entity, CancellationToken cancellationToken) =>
         await GetJsonAsync(connection, token, $"/api/states/{Uri.EscapeDataString(entity)}", cancellationToken, notFound: $"Die Entität {entity} gibt es in Home Assistant nicht.");
 
+    /// <summary>Every state (a large home has thousands of entities: up to 16 MB).</summary>
     public static async Task<JsonElement> StatesAsync(Connection connection, string token, CancellationToken cancellationToken) =>
-        await GetJsonAsync(connection, token, "/api/states", cancellationToken);
+        await GetJsonAsync(connection, token, "/api/states", cancellationToken, maxBody: 16 * 1024 * 1024);
 
     /// <summary>Calls a service ("light.toggle") for an entity (or without one).</summary>
-    public static async Task CallServiceAsync(Connection connection, string token, string service, string entity, CancellationToken cancellationToken)
+    public static Task CallServiceAsync(Connection connection, string token, string service, string entity, CancellationToken cancellationToken) =>
+        CallServiceAsync(connection, token, service, entity.Length > 0 ? new Dictionary<string, object?> { ["entity_id"] = entity } : [], cancellationToken);
+
+    /// <summary>Calls a service ("light.turn_on") with its data ({"entity_id": "light.kueche", "brightness_pct": 40}).</summary>
+    public static async Task CallServiceAsync(Connection connection, string token, string service, IReadOnlyDictionary<string, object?> data, CancellationToken cancellationToken)
     {
+        if (token.Length == 0)
+        {
+            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).");
+        }
+
         var dot = service.IndexOf('.');
-        var body = entity.Length > 0 ? JsonSerializer.Serialize(new Dictionary<string, string> { ["entity_id"] = entity }) : "{}";
+        var body = JsonSerializer.Serialize(data);
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{connection.Url}/api/services/{service[..dot]}/{service[(dot + 1)..]}")
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
@@ -34,6 +44,24 @@ internal static class HomeAssistantClient
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await Send(connection, request, cancellationToken);
         await EnsureSuccessAsync(response, null);
+    }
+
+    /// <summary>Renders a template of Home Assistant (POST /api/template): the rooms, the entities of a room.</summary>
+    public static async Task<string> RenderTemplateAsync(Connection connection, string token, string template, CancellationToken cancellationToken)
+    {
+        if (token.Length == 0)
+        {
+            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).");
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{connection.Url}/api/template")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["template"] = template }), Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await Send(connection, request, cancellationToken);
+        await EnsureSuccessAsync(response, null);
+        return await SourceHttp.ReadTextAsync(response, cancellationToken);
     }
 
     /// <summary>The test of the data source form: the version and the number of entities.</summary>
@@ -46,7 +74,7 @@ internal static class HomeAssistantClient
         return $"Verbunden mit {(string.IsNullOrEmpty(location) ? "Home Assistant" : location)} · Home Assistant {version} · {states.GetArrayLength()} Entitäten";
     }
 
-    private static async Task<JsonElement> GetJsonAsync(Connection connection, string token, string path, CancellationToken cancellationToken, string? notFound = null)
+    private static async Task<JsonElement> GetJsonAsync(Connection connection, string token, string path, CancellationToken cancellationToken, string? notFound = null, int maxBody = SourceHttp.MaxBody)
     {
         if (token.Length == 0)
         {
@@ -57,7 +85,7 @@ internal static class HomeAssistantClient
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await Send(connection, request, cancellationToken);
         await EnsureSuccessAsync(response, notFound);
-        return await SourceHttp.ReadJsonAsync(response, cancellationToken);
+        return await SourceHttp.ReadJsonAsync(response, cancellationToken, maxBody);
     }
 
     private static Task<HttpResponseMessage> Send(Connection connection, HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -337,28 +365,27 @@ internal static class SourceHttp
         }
     }
 
-    public static async Task<string> ReadTextAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    public static async Task<string> ReadTextAsync(HttpResponseMessage response, CancellationToken cancellationToken, int maxBody = MaxBody)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var buffer = new byte[MaxBody + 1];
-        var total = 0;
+        using var memory = new MemoryStream();
+        var buffer = new byte[81920];
         int read;
-        while (total < buffer.Length && (read = await stream.ReadAsync(buffer.AsMemory(total), cancellationToken)) > 0)
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
         {
-            total += read;
+            memory.Write(buffer, 0, read);
+            if (memory.Length > maxBody)
+            {
+                throw new SourceException($"Die Antwort ist zu groß (mehr als {maxBody / 1024 / 1024} MB).");
+            }
         }
 
-        if (total > MaxBody)
-        {
-            throw new SourceException("Die Antwort ist zu groß (mehr als 2 MB).");
-        }
-
-        return Encoding.UTF8.GetString(buffer, 0, total);
+        return Encoding.UTF8.GetString(memory.GetBuffer(), 0, (int)memory.Length);
     }
 
-    public static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    public static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken, int maxBody = MaxBody)
     {
-        var text = await ReadTextAsync(response, cancellationToken);
+        var text = await ReadTextAsync(response, cancellationToken, maxBody);
         try
         {
             using var document = JsonDocument.Parse(text);

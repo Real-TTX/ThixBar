@@ -70,9 +70,28 @@
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
+    <!-- The own colour of a widget part (Controls/WidgetEditors ColorChoice: spectrum, sliders, hex). -->
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(AvaloniaVersion)" />
     <!-- The snapshot command (Snapshot.cs) draws the windows without a screen. -->
     <PackageReference Include="Avalonia.Headless" Version="$(AvaloniaVersion)" />
   </ItemGroup>
+
+  <!--
+    The dashboard of Home Assistant in a window (Bar/DashboardWindow) on Windows: WebView2 (Edge, on every Windows 10/11). Its .NET part
+    speaks classic COM, which trimming switches off unless asked (BuiltInComInteropSupport); the library itself is not trimmed (TrimMode
+    partial). macOS uses WKWebView through the Objective-C runtime and needs no package. (The same as ThixGate's website tab.)
+  -->
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <!-- only the core and the native loader: the package's build files would add its WPF and WinForms wrappers -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" ExcludeAssets="compile;build;buildTransitive" GeneratePathProperty="true" />
+    <Reference Include="Microsoft.Web.WebView2.Core">
+      <HintPath>$(PkgMicrosoft_Web_WebView2)/lib_manual/netcoreapp3.0/Microsoft.Web.WebView2.Core.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+  </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ThixBar.Core\ThixBar.Core.csproj" />

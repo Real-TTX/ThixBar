@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -24,47 +25,139 @@ internal sealed class IconChoice : ComboBox
 
     protected override Type StyleKeyOverride => typeof(ComboBox);
 
+    /// <summary>The icon chosen; one the choices do not offer (a script's, a newer version's) is kept as it is when it exists.</summary>
     public string Icon
     {
         get => SelectedItem as string ?? "";
-        set => SelectedItem = WidgetIcons.Offered.Contains(value) ? value : "";
-    }
-}
-
-/// <summary>A choice of a widget colour: a swatch in the colour (light or dark like the app) and its name.</summary>
-internal sealed class ColorChoice : ComboBox
-{
-    public ColorChoice(string name)
-    {
-        ItemsSource = WidgetPalette.All;
-        MinWidth = 150;
-        ItemTemplate = new FuncDataTemplate<WidgetColor>((color, _) =>
+        set
         {
-            var swatch = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center };
-            swatch.AttachedToVisualTree += (_, _) => swatch.Background = WidgetPalette.Brush(color, WidgetPalette.IsDark(swatch));
-            return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { swatch, new TextBlock { Text = Texts.ColorName(color), VerticalAlignment = VerticalAlignment.Center } } };
-        });
-        AutomationProperties.SetName(this, name);
-    }
+            if (value.Length > 0 && !WidgetIcons.Offered.Contains(value) && WidgetIcons.Find(value) is not null)
+            {
+                ItemsSource = new[] { "", value }.Concat(WidgetIcons.Offered).ToList();
+            }
 
-    protected override Type StyleKeyOverride => typeof(ComboBox);
-
-    public WidgetColor Color
-    {
-        get => SelectedItem is WidgetColor color ? color : WidgetColor.Default;
-        set => SelectedItem = value;
+            SelectedItem = ItemsSource?.Cast<string>().Contains(value) == true ? value : "";
+        }
     }
 }
 
 /// <summary>
+/// A choice of a widget colour – ONE code base for every colour of the form: a button with the swatch and the name; it opens the colours of the
+/// theme (they follow light and dark: Automatisch, Akzent, Grün …; Keine where a ground may go) and "Eigene Farbe" – a spectrum with sliders,
+/// hex input and opacity, the same colour in light and dark.
+/// </summary>
+internal sealed class ColorChoice : Button
+{
+    private readonly Border _swatch = new() { Width = 16, Height = 16, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _name = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly ColorView _custom = new()
+    {
+        IsAlphaEnabled = true,
+        IsColorPaletteVisible = false,
+        IsAccentColorsVisible = false,
+        Width = 300,
+    };
+    private readonly Flyout _flyout = new() { Placement = PlacementMode.BottomEdgeAlignedLeft };
+    private readonly bool _allowNone;
+    private WidgetColor _color;
+    private bool _loading;
+
+    public ColorChoice(string name, bool allowNone = false)
+    {
+        _allowNone = allowNone;
+        _swatch.Use(Border.BorderBrushProperty, "Mat.Border");
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _swatch, _name, new MatIcon { Icon = "chevron-down", Size = 14, VerticalAlignment = VerticalAlignment.Center } } };
+        MinWidth = 150;
+        HorizontalContentAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetName(this, name);
+        var swatches = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 300 };
+        foreach (var color in WidgetPalette.All.Concat(allowNone ? [WidgetColor.None] : []))
+        {
+            var swatch = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1) };
+            swatch.Use(Border.BorderBrushProperty, "Mat.Border");
+            swatch.AttachedToVisualTree += (_, _) => swatch.Background = color.IsNone ? null : WidgetPalette.Brush(color, WidgetPalette.IsDark(swatch));
+            var pick = new Button { Content = swatch, Padding = new Thickness(3), Margin = new Thickness(0, 0, 4, 4), MinWidth = 0 };
+            ToolTip.SetTip(pick, Texts.ColorName(color));
+            AutomationProperties.SetName(pick, Texts.ColorName(color));
+            pick.Click += (_, _) =>
+            {
+                Color = color;
+                _flyout.Hide();
+                Changed?.Invoke(this, EventArgs.Empty);
+            };
+            swatches.Children.Add(pick);
+        }
+
+        _custom.ColorChanged += (_, e) =>
+        {
+            if (_loading)
+            {
+                return;
+            }
+
+            var picked = e.NewColor;
+            Color = WidgetColor.FromRgb(picked.R, picked.G, picked.B, picked.A);
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
+        _flyout.Content = new StackPanel
+        {
+            Spacing = 8,
+            Margin = new Thickness(4),
+            Children =
+            {
+                Caption("Farben des Themas (hell und dunkel)"),
+                swatches,
+                Caption("Eigene Farbe"),
+                _custom,
+            },
+        };
+        Flyout = _flyout;
+        Color = WidgetColor.Default;
+    }
+
+    protected override Type StyleKeyOverride => typeof(Button);
+
+    /// <summary>The person picked a colour.</summary>
+    public event EventHandler? Changed;
+
+    public WidgetColor Color
+    {
+        get => _color;
+        set
+        {
+            _color = value.IsNone && !_allowNone ? WidgetColor.Default : value;
+            _name.Text = Texts.ColorName(_color);
+            ApplySwatch();
+            if (_color.TryGetRgb(out var red, out var green, out var blue, out var alpha))
+            {
+                _loading = true;
+                _custom.Color = new Avalonia.Media.Color(alpha, red, green, blue);
+                _loading = false;
+            }
+        }
+    }
+
+    private void ApplySwatch() => _swatch.Background = _color.IsNone ? null : WidgetPalette.Brush(_color, WidgetPalette.IsDark(this));
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ApplySwatch();
+    }
+
+    private static TextBlock Caption(string text) => new TextBlock { Text = text, FontSize = MatTokens.Type.FsSm, FontWeight = FontWeight.SemiBold }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+}
+
+/// <summary>
 /// One action of a widget (the click, or a quick action of its window) – ONE code base for both: what it does, and only the fields that kind
-/// needs (the address, the program and its arguments, the service and its entity, the script with its shell). A quick action also has a label and
-/// an icon and can be removed.
+/// needs (the address, the program and its arguments, the service and its entity, the entity to switch, the dashboard with its size, the data
+/// source of Home Assistant, the script with its shell). A quick action also has a label and an icon and can be removed.
 /// </summary>
 internal sealed class ActionEditor : Border
 {
     private static readonly ActionKind[] ClickKinds = Enum.GetValues<ActionKind>();
-    private static readonly ActionKind[] QuickKinds = [ActionKind.OpenUrl, ActionKind.RunScript, ActionKind.HomeAssistantService, ActionKind.OpenProgram, ActionKind.Refresh];
+    private static readonly ActionKind[] QuickKinds =
+        [ActionKind.OpenUrl, ActionKind.RunScript, ActionKind.HomeAssistantService, ActionKind.ToggleEntity, ActionKind.HomeAssistantDashboard, ActionKind.OpenProgram, ActionKind.Refresh];
 
     private readonly bool _isQuick;
     private readonly ComboBox _kind = new() { MinWidth = 260 };
@@ -72,12 +165,17 @@ internal sealed class ActionEditor : Border
     private readonly IconChoice _icon = new();
     private readonly TextBox _target = FormFields.TextBox();
     private readonly TextBox _argument = FormFields.TextBox();
+    private readonly ComboBox _connection = new() { MinWidth = 260 };
+    private readonly NumericUpDown _width = new() { Minimum = 240, Maximum = 2000, Increment = 20, FormatString = "0", MinWidth = 130 };
+    private readonly NumericUpDown _height = new() { Minimum = 240, Maximum = 1600, Increment = 20, FormatString = "0", MinWidth = 130 };
     private readonly ComboBox _shell = new() { ItemsSource = Enum.GetValues<ScriptShell>().Select(Texts.ShellName).ToList(), MinWidth = 260 };
     private readonly TextBox _code = new() { AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, MinHeight = 80, MaxHeight = 200, FontFamily = MatTheme.MonoFont() };
     private readonly MatFormField _labelField;
     private readonly MatFormField _iconField;
     private readonly MatFormField _targetField;
     private readonly MatFormField _argumentField;
+    private readonly MatFormField _connectionField;
+    private readonly MatFormField _sizeField;
     private readonly MatFormField _shellField;
     private readonly MatFormField _codeField;
     private readonly Button _remove = PageLayout.Button("trash", "Entfernen");
@@ -87,10 +185,13 @@ internal sealed class ActionEditor : Border
         _isQuick = isQuick;
         _kind.ItemsSource = (isQuick ? QuickKinds : ClickKinds).Select(Texts.ActionName).ToList();
         AutomationProperties.SetName(_kind, isQuick ? "Art der Schnellaktion" : "Bei Klick");
+        AutomationProperties.SetName(_connection, "Datenquelle der Aktion");
         _labelField = FormFields.Field("Beschriftung", _label, field);
         _iconField = FormFields.Field("Symbol", _icon, field);
         _targetField = FormFields.Field("Adresse", _target, field);
         _argumentField = FormFields.Field("Entität", _argument, field);
+        _connectionField = FormFields.Field("Home Assistant", _connection, field, "Leer: die Datenquelle des ersten Werts von Home Assistant.");
+        _sizeField = FormFields.Field("Größe des Fensters (Breite × Höhe)", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _width, new TextBlock { Text = "×", VerticalAlignment = VerticalAlignment.Center }, _height } }, field);
         _shellField = FormFields.Field("Shell", _shell, field);
         _codeField = FormFields.Field("Skript", _code, field);
         _kind.SelectionChanged += (_, _) =>
@@ -103,6 +204,7 @@ internal sealed class ActionEditor : Border
             box.TextChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         }
 
+        _connection.SelectionChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         _remove.Click += (_, _) => RemoveRequested?.Invoke(this, EventArgs.Empty);
         _remove.IsVisible = isQuick;
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
@@ -114,7 +216,7 @@ internal sealed class ActionEditor : Border
         labelRow.Children.Add(_labelField);
         Grid.SetColumn(_iconField, 1);
         labelRow.Children.Add(_iconField);
-        Child = new StackPanel { Children = { head, labelRow, _targetField, _argumentField, _shellField, _codeField } };
+        Child = new StackPanel { Children = { head, labelRow, _connectionField, _targetField, _argumentField, _sizeField, _shellField, _codeField } };
         if (isQuick)
         {
             Padding = new Thickness(14, 10);
@@ -150,6 +252,12 @@ internal sealed class ActionEditor : Border
         _argument.Text = action.Argument;
         _shell.SelectedIndex = (int)action.Shell;
         _code.Text = action.Code;
+        _width.Value = action.Width;
+        _height.Value = action.Height;
+        var choices = new[] { new ConnectionChoice(Guid.Empty, "Die des Widgets") }
+            .Concat(Core.Business.ConnectionService.OfKind(ConnectionKind.HomeAssistant).Select(connection => new ConnectionChoice(connection.Id, connection.Name))).ToList();
+        _connection.ItemsSource = choices;
+        _connection.SelectedItem = choices.FirstOrDefault(choice => choice.Id == action.ConnectionId) ?? choices[0];
         ApplyKind();
     }
 
@@ -158,27 +266,47 @@ internal sealed class ActionEditor : Border
         Kind = Kind,
         Label = _isQuick ? _label.Text ?? "" : "",
         Icon = _isQuick ? _icon.Icon : "",
-        Target = Kind is ActionKind.OpenUrl or ActionKind.HomeAssistantService or ActionKind.OpenProgram ? _target.Text ?? "" : "",
-        Argument = Kind is ActionKind.HomeAssistantService or ActionKind.OpenProgram ? _argument.Text ?? "" : "",
+        Target = Kind is ActionKind.OpenUrl or ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.HomeAssistantDashboard ? _target.Text ?? "" : "",
+        Argument = Kind is ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.ToggleEntity ? _argument.Text ?? "" : "",
         Shell = Kind == ActionKind.RunScript ? (ScriptShell)Math.Max(0, _shell.SelectedIndex) : ScriptShell.PowerShell,
         Code = Kind == ActionKind.RunScript ? _code.Text ?? "" : "",
+        ConnectionId = UsesConnection && _connection.SelectedItem is ConnectionChoice choice ? choice.Id : Guid.Empty,
+        Width = Kind == ActionKind.HomeAssistantDashboard ? (int)(_width.Value ?? 480) : new WidgetAction().Width,
+        Height = Kind == ActionKind.HomeAssistantDashboard ? (int)(_height.Value ?? 640) : new WidgetAction().Height,
     };
 
     private ActionKind Kind => (_isQuick ? QuickKinds : ClickKinds)[Math.Max(0, _kind.SelectedIndex)];
+
+    private bool UsesConnection => Kind is ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard;
 
     /// <summary>Only the fields the kind needs, with words that fit it.</summary>
     private void ApplyKind()
     {
         var kind = Kind;
-        _targetField.IsVisible = kind is ActionKind.OpenUrl or ActionKind.HomeAssistantService or ActionKind.OpenProgram;
-        _argumentField.IsVisible = kind is ActionKind.HomeAssistantService or ActionKind.OpenProgram;
+        _targetField.IsVisible = kind is ActionKind.OpenUrl or ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.HomeAssistantDashboard;
+        _argumentField.IsVisible = kind is ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.ToggleEntity;
+        _connectionField.IsVisible = UsesConnection && (_connection.ItemsSource?.Cast<object>().Count() ?? 0) > 2;
+        _sizeField.IsVisible = kind == ActionKind.HomeAssistantDashboard;
         _shellField.IsVisible = _codeField.IsVisible = kind == ActionKind.RunScript;
         (_targetField.Label, _target.Watermark, _targetField.Hint) = kind switch
         {
             ActionKind.HomeAssistantService => ("Dienst", "light.toggle", "Bereich.Dienst, z. B. light.turn_off, switch.toggle, scene.turn_on"),
+            ActionKind.HomeAssistantDashboard => ("Dashboard", "lovelace/0 – leer: die Übersicht",
+                "Der Pfad hinter der Adresse von Home Assistant (z. B. dashboard-wohnzimmer/0). Angemeldet wird mit dem Token der Datenquelle auf diesem Computer."),
             ActionKind.OpenProgram => ("Programm oder Datei", OperatingSystem.IsWindows() ? @"C:\Programme\…\programm.exe" : "Safari oder /Applications/….app", "Läuft erst, wenn es auf diesem Computer erlaubt ist."),
             _ => ("Adresse", "https://…", null),
         };
-        (_argumentField.Label, _argument.Watermark) = kind == ActionKind.OpenProgram ? ("Argumente", "optional") : ("Entität", "light.kueche – oder all für alle");
+        (_argumentField.Label, _argument.Watermark, _argumentField.Hint) = kind switch
+        {
+            ActionKind.OpenProgram => ("Argumente", "optional", null),
+            ActionKind.ToggleEntity => ("Entität", "leer: die des Widgets (z. B. light.kueche)", "Schaltet an ↔ aus; eine Szene oder ein Skript wird ausgeführt."),
+            _ => ("Entität", "leer: die des Widgets – oder all für alle", null),
+        };
+    }
+
+    /// <summary>A data source in a choice.</summary>
+    private sealed record ConnectionChoice(Guid Id, string Name)
+    {
+        public override string ToString() => Name;
     }
 }

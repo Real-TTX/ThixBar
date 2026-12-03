@@ -19,6 +19,7 @@ public static unsafe class MacStatusItems
     private const string LibObjC = "/usr/lib/libobjc.A.dylib";
     private const double VariableLength = -1;
     private const nint ImageLeft = 2;
+    private const nint ImageOnly = 1;
     private const nint LeftAndRightMouseUp = (1 << 2) | (1 << 4);
     private const nuint RightMouseUp = 4;
 
@@ -36,6 +37,32 @@ public static unsafe class MacStatusItems
     {
         using var pool = ObjC.Pool();
         ObjC.LoadFramework("AppKit");
+        var item = ItemOf(id);
+        SetContent(item, templateIconPng, segments, tooltip, fontSize);
+    }
+
+    /// <summary>
+    /// The entry of a widget as a picture (a curve, bars, rings, a switch): the widget drawn by the app in the colours of the menu bar (PNG at twice
+    /// the size), shown as it is – no template, no title.
+    /// </summary>
+    public static void SetImage(Guid id, byte[] png, double width, double height, string tooltip)
+    {
+        using var pool = ObjC.Pool();
+        ObjC.LoadFramework("AppKit");
+        var item = ItemOf(id);
+        var button = ObjC.Send(item, ObjC.Selector("button"));
+        var image = ObjC.Send(ObjC.Send(ObjC.Class("NSImage"), ObjC.Selector("alloc")), ObjC.Selector("initWithData:"), ObjC.Data(png));
+        SendSize(image, ObjC.Selector("setSize:"), new Size(width, height));
+        ObjC.SendVoidWithBool(image, ObjC.Selector("setTemplate:"), false);
+        ObjC.SendVoid(button, ObjC.Selector("setImage:"), image);
+        ObjC.SendVoidWithInteger(button, ObjC.Selector("setImagePosition:"), ImageOnly);
+        ObjC.SendVoid(button, ObjC.Selector("setTitle:"), ObjC.String(""));
+        ObjC.SendVoid(button, ObjC.Selector("setToolTip:"), ObjC.String(tooltip));
+        ObjC.Send(image, ObjC.Selector("release"));
+    }
+
+    private static IntPtr ItemOf(Guid id)
+    {
         if (!Items.TryGetValue(id, out var item))
         {
             var statusBar = ObjC.Send(ObjC.Class("NSStatusBar"), ObjC.Selector("systemStatusBar"));
@@ -49,6 +76,11 @@ public static unsafe class MacStatusItems
             ObjC.SendWithInteger(newButton, ObjC.Selector("sendActionOn:"), LeftAndRightMouseUp);
         }
 
+        return item;
+    }
+
+    private static void SetContent(IntPtr item, byte[]? templateIconPng, IReadOnlyList<MenuBarSegment> segments, string tooltip, double fontSize)
+    {
         var button = ObjC.Send(item, ObjC.Selector("button"));
         if (templateIconPng is { Length: > 0 })
         {

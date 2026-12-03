@@ -4,15 +4,21 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 
 ## What ThixBar is
 
-**Widgets for the task bar of Windows and the menu bar of macOS** (desktop app with a window and a tray / menu bar icon): values in the bar –
-**this computer** (processor load and temperature, memory, network down/up, disks, battery, uptime), **Home Assistant** (the state of an entity,
-how many of a domain are "on", the sum of several), **UniFi** (WAN throughput, clients, internet status with latency – UniFi OS or the classic
-Network application, local account or API key), **web services / REST APIs** (a value by JSON path, or the first line of text; a secret header),
-**scripts** (PowerShell, PowerShell 7, zsh / cmd: text, a number with its unit, or JSON with text, value, status, icon, colour, tooltip, details),
-**ping** and **clocks** of other time zones. Each widget has a look (icon, label, format with placeholders and colour groups, colours from the theme,
-thresholds amber/red, a sparkline, compact), an interval, a **click** (its window, a web address, a script, a program, a service of Home Assistant,
-refresh) and up to six **quick actions** in its **window** (values in big tiles, the curve of the last 120 values, the details of the source).
-Right click: its menu (details, refresh, edit, interval, move, pause, hide here). **Templates** for everything; **data sources** (Home Assistant,
+**Widgets for the task bar of Windows and the menu bar of macOS** (desktop app with a window and a tray / menu bar icon). A widget is a
+**control with its values bound to it**: up to eight **values** (`WidgetValue`), each with its own source – **this computer** (processor load and
+temperature, memory, network download and upload, a drive used % / free GB – the system drive, one, or **every drive** (target "*": one value per
+drive), battery, uptime), **Home Assistant** (an entity – a light knows its brightness, a thermostat its temperatures and modes –, how many of a
+domain are "on", the sum of several, a **room** = area via the template API), **UniFi** (WAN download / upload, clients, internet status – UniFi OS
+or classic, local account or API key), **web / REST** (JSON path or first line; a secret header), **scripts** (PowerShell, pwsh, zsh / cmd: text, a
+number with unit, JSON, or several values `{"values": […]}`), **ping**, **clocks** – and its own look (name, icon, format, unit, decimals, colour,
+scale, thresholds, the width it keeps, in the bar or only in the window). The widget's **look** (`WidgetLook`) is the control: Text, Stacked
+(on top of each other), Graph (area / line / columns, width, points, thickness, shared scale), Bars (one per value), Gauge (rings), Switch (an
+entity of Home Assistant) – the text beside, inside or hidden – with icon, label and **colours of the theme or the person's own** (`WidgetColor`:
+theme key or hex, icon, label, text, background, ground). An interval, a **click** (its window, a web address, a script, a program, a service of
+Home Assistant, **switch** an entity, open a **dashboard** of Home Assistant in a WebView window signed in with the data source's token, refresh)
+and up to six **quick actions** in its **window** (a tile per value, the **controls of Home Assistant**: switch, dim, thermostat − / + and modes,
+cover, scene, player – the curves of the last 120 values with legend, the details). Right click: its menu (details, refresh, edit, interval, move,
+pause, hide here). Numbers keep their width (the widest of their scale, never narrower while the app runs): neighbours do not jump. **Templates** for everything; **data sources** (Home Assistant,
 UniFi, web) hold address and settings; their token / password / API key stays on each computer. **ThixCloud** (MatCloud, the cloud of all Thix
 apps, sibling repository `../MatCloud`, app id `bar`, contract 1.19.0, the **general sync**, no module of its own) keeps widgets and data sources the
 same on every device. UI language German; code, comments and identifiers English.
@@ -36,21 +42,26 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - `dotnet test tests/ThixBar.Tests` – **never a real service, script or program**: `TestData` answers every web address with `FakeServer` (Home
   Assistant http://ha.test:8123, a UniFi OS console https://unifi.test with sign-in, cookie and CSRF token or API key, a REST API https://api.test),
   every program with `ProcessRunner.ForTests`, the values of the computer with `SystemStatsFake`, pings with `WidgetSources.PingForTests`, every
-  address or program the system would open with `FileSystemActions.ForTests`. `CoreTests` (rules of widgets and data sources, order, hide, trust,
-  templates, format and colour groups, thresholds, numbers, JSON paths, script output, every source, actions, policies, settings, pmset, the engine),
-  `SyncTests` (two computers against `FakeCloud`: widgets and data sources shared; tokens, secret headers, trust and hidden widgets never),
-  `UiTests` (a widget from a template with its live preview, the fields of each source, a script tested and allowed, a data source made and tested,
-  the window and menu of a widget, the bar and its clicks, the page Darstellung, every page light/dark with the keys, snapshot, word mark,
+  address or program the system would open with `FileSystemActions.ForTests`. `CoreTests` (rules of widgets, values and data sources, order, hide, trust,
+  templates, readings of several values with colours, thresholds and widths, colours of the theme and own, the upgrade of 0.1 widgets, numbers,
+  JSON paths, script output with several values, every source – several values sharing one request, every drive, a room –, the controls and the
+  dashboard of Home Assistant, actions, policies, settings, pmset, the engine with a curve per value),
+  `SyncTests` (two computers against `FakeCloud`: widgets with their values, looks and own colours and data sources shared; tokens, secret headers,
+  trust and hidden widgets never),
+  `UiTests` (a widget from a template with its live preview, the cards of the values with their fields, errors and order, the controls and
+  colours of the look (bars, rings, curve, the colour picker), a script tested and allowed, a data source made and tested, the window and menu of a
+  widget, the window of a room switching, dimming and setting the thermostat, the bar with every control and the width numbers keep and its clicks, the page Darstellung, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.
 - **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) with
-  `SampleData` (data sources Zuhause, UDM Pro, Status-API; widgets CPU-Temperatur, Arbeitsspeicher, UniFi WAN-Bandbreite, Build-Status, Home
-  Assistant Lichter / Energie, New York (paused), with readings and curves – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0,
-  computer ANNA-PC: `setup-*`, `main-{widgets,widget,widget-look,widget-script,templates,connections,connection,bar,settings,cloud,cloud-code,about,
-  folded}`, `bar-preview`, `widget-window`, `widget-menu`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the
+  `SampleData` (data sources Zuhause, UDM Pro, Status-API; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
+  other), Laufwerke (every drive), Build-Status, Licht Wohnzimmer (switch), Wohnzimmer (room), Home Assistant Energie (curve), Thermostat, New York
+  (paused), with readings, entities and curves – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
+  `main-{widgets,widget,widget-values,widget-look,widget-script,templates,connections,connection,bar,settings,cloud,cloud-code,about,folded}`,
+  `bar-preview`, `widget-window`, `widget-room`, `widget-menu`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the
   pictures. (The exe is a WinExe: its output shows only when redirected to a file.)
 - `ThixBar.exe --self-test <report>` checks the published (trimmed) program: JSON, SQLite, templates, the values of this computer (asking only), the
   sources against answers in memory (HttpClient, cookies, JSON), a real PowerShell script (zsh on macOS), the regular expressions, the token store,
-  COM shortcut, the task bar, every window (main window, bar, widget window and menu). CI runs it.
+  COM shortcut, the task bar, every window (main window, bar, widget window and menu), on Windows WebView2 with a start script (the dashboard). CI runs it.
 - **The MatCloud contract** (`src/ThixBar.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixBar.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. ThixBar was
   registered with contract 1.19.0 (app id `bar`).
@@ -67,36 +78,54 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 ```
 src/ThixBar.Core       (no UI) models, business layer (static classes), infrastructure, native code
   MatCloud/            COPY of MatCloud's contract 1.19.0 (CloudApps.Bar, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
-  Models/              BarEntity (+ Widget, WidgetInput, Connection, ConnectionInput), Widgets (WidgetSource and the options of each source, WidgetLook,
-                       WidgetAction, WidgetColor, WidgetStatus, WidgetReading + ReadingSegment/ReadingDetail, WidgetTemplate, BarPlacement, WidgetStyle),
-                       AppSettings (+ CloudSettings: the bar, HiddenWidgets, TrustedScripts, secrets), BusinessException
-  Business/            WidgetService (CRUD, order, duplicate, pause, hide here, Preview = checked but unsaved, all rules per source), ConnectionService
+  Models/              BarEntity (+ Widget with Values, WidgetInput, Connection, ConnectionInput), Widgets (WidgetSource and the options of each source,
+                       WidgetValue + ValueLook, WidgetLook (WidgetVisual, GraphStyle, TextPlacement), WidgetAction, WidgetStatus, EntityState,
+                       ValueReading, WidgetReading + ReadingSegment/ReadingDetail, EntityChoice, WidgetTemplate, BarPlacement, WidgetStyle), WidgetColor
+                       (theme key or hex, JSON also the numbers of 0.1), AppSettings (+ CloudSettings: the bar, HiddenWidgets, TrustedScripts, secrets),
+                       BusinessException
+  Business/            WidgetService (CRUD, order, duplicate, pause, hide here, Preview = checked but unsaved, all rules per value – errors name
+                       "Value{n}.{Field}" –, UsesConnection, HomeAssistantOf), HomeAssistantEntities (entities from states, switch / dim / thermostat /
+                       cover / scene / player, the form's entities and rooms, the dashboard address and its sign-in script), ConnectionService
                        (CRUD, secret in SecretService, TestAsync, refuses delete while used), TemplateService (the templates, InputFor), ScriptTrust
                        (widget id + SHA-256 of the code, trusted when written here, else "Skript erlauben"), WidgetEngine (one loop per shown widget,
                        readings, curves of 120 points, Start/Stop/SetPaused/RefreshAsync, ReadOnceAsync, TestAsync for the form, events
-                       ReadingChanged/WidgetsChanged/PausedChanged), WidgetSources (system, Home Assistant, UniFi, web, ping, clock), ScriptRunner
-                       (interpreters, temp file, UTF-8, output parsing), SourceClients (HomeAssistantClient, UniFiSession + UniFiClient, WebClient,
-                       SourceHttp: readable errors, 2 MB), WidgetFormat (Compose/Failed/Paused, groups "|", thresholds, numbers in German), JsonPath,
+                       ReadingChanged/WidgetsChanged/PausedChanged; HistoryPoint holds a number per value), WidgetSources (every value of a widget at
+                       once, a ReadContext shares what they fetch: states, health, a web answer, a script run; system, Home Assistant with rooms via
+                       /api/template, UniFi, web, ping, clock; a value that fails carries its reason), ScriptRunner
+                       (interpreters, temp file, UTF-8, output parsing incl. "values"), SourceClients (HomeAssistantClient with services and templates,
+                       UniFiSession + UniFiClient, WebClient, SourceHttp: readable errors, 2 MB – states 16 MB), WidgetFormat (SourceValue, ValueResult,
+                       Compose/Failed/Paused, a ValueReading per value with scale and widest text, DisplayColor/SeriesColors, thresholds, numbers in
+                       German), JsonPath,
                        ActionService (click and quick actions, every check), SampleData, DataEvents, BarSyncItems, SyncService, SettingsService,
                        SecretService, AccessPolicy (LockConfiguration, DisableCloud, DisableUpdates, DisableScripts, DisableNetwork), AutostartService,
                        InstallService, InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/      SystemStats (GetSystemTimes, PDH thermal zones, GlobalMemoryStatusEx, GetSystemPowerStatus; Mach host statistics, sysctl,
-                       pmset; NetworkInterface, DriveInfo), HttpClients (shared / with cookies; HandlerForTests), BarStore (SQLite bar.db: Connection,
-                       Widget), ProcessRunner, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, AppPaths, AppInfo, AppClock, Log, ProblemReports
+                       pmset; NetworkInterface – one measurement shared for a second –, DriveInfo, Drives), HttpClients (shared / with cookies;
+                       HandlerForTests), BarStore (SQLite bar.db: Connection, Widget), WidgetUpgrade (a widget of 0.1 – one source – becomes values on
+                       every read from the store or the cloud), ProcessRunner, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, AppPaths, AppInfo, AppClock, Log, ProblemReports
   Platform/            FileSystemActions (open, start), WindowActivation, Windows/Taskbar (position, notification area, auto hide, full screen, light task
                        bar, tool window, keep on top, foreground hook), Windows/ShellLink, Mac/ObjC, Mac/MacStatusItems (NSStatusItem per widget)
 src/ThixBar            (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine and the bar host, a notification when a widget turns red
   MainWindow           MatTitleBar (in the middle "n Widgets aktiv" = pause / resume), MatNav: Widgets, Vorlagen, Datenquellen, Darstellung, Einstellungen;
                        foot: cloud state, version = About; IBarPage.Refresh (F5); Ctrl/Cmd+1…4, +N new widget, +, settings, +B fold
-  Bar/                 BarHost (Windows: BarWindow; macOS: MenuBarHost or the floating BarWindow; clicks, one popup at a time), BarWindow, MenuBarHost,
-                       BarStrip (a row of chips, live), WidgetChip (ONE code base for the bar, previews and the list), HistoryChart (sparkline and chart),
-                       BarPopup (+ WidgetWindow: the window of a widget; WidgetMenuWindow: its menu), BarPreview (Windows task bar + macOS menu bar),
-                       WidgetPalette (WidgetColor → tokens / data palette, light and dark), WidgetIcons
-  Pages/               WidgetsPage (+ WidgetForm: Allgemein | Quelle | Darstellung | Aktionen, live preview, Jetzt testen, Skript erlauben),
+  Bar/                 BarHost (Windows: BarWindow; macOS: MenuBarHost or the floating BarWindow; clicks, one popup at a time, the dashboard window),
+                       BarWindow, MenuBarHost (a text widget as attributed title, the others as a picture of the chip), BarStrip (a row of chips, live),
+                       WidgetChip (ONE code base for the bar, previews, the menu bar picture and the list: every visual, widths kept), ValueVisuals
+                       (ValueScale, ValueBars, ValueGauge, SwitchPill), HistoryChart (curves per value: area / line / columns, compact and chart),
+                       BarPopup (+ WidgetWindow: tiles per value, EntityRow controls, chart with legend; WidgetMenuWindow: its menu), EntityControls
+                       (EntityRow: ONE code base per entity – switch, dimmer, thermostat, cover, scene, player, sensor), DashboardWindow (WebView of a
+                       dashboard), BarPreview (Windows task bar + macOS menu bar), WidgetPalette (WidgetColor → tokens / data palette light and dark,
+                       or the picked colour), WidgetIcons
+  Browser/             IBrowser + Browsers (the engine of this platform), WebView2Browser (Windows; package Microsoft.Web.WebView2, core only,
+                       BuiltInComInteropSupport), WebKitBrowser (macOS, WKWebView through the Objective-C runtime, a user script) – from ThixGate
+  Pages/               WidgetsPage (+ WidgetForm: Allgemein | Werte | Darstellung | Aktionen, live preview – values of this computer every 2 s –,
+                       Jetzt testen, Skript erlauben; ValueEditor: ONE code base per value, a card that folds, up / down / remove, the entities and
+                       rooms of Home Assistant to choose),
                        TemplatesPage (tiles, Anlegen, Leeres Widget), ConnectionsPage (+ ConnectionForm: Verbindung | Anmeldung, Verbindung testen),
                        BarPage (Darstellung: live preview and the settings of the bar), SettingsPage (Allgemein | Cloud | Updates | Erweitert), AboutPage
-  Controls/            WidgetEditors (IconChoice, ColorChoice, ActionEditor – one code base for click and quick actions), ListToolbar, DataTable (+ Pager),
+  Controls/            WidgetEditors (IconChoice, ColorChoice – theme swatches + "Eigene Farbe" with Avalonia's ColorView –, ActionEditor – one code
+                       base for click and quick actions), ListToolbar, DataTable (+ Pager),
                        PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors, StatTile, TilePanel, ChartPaint, DataColors
   Tray/ Setup/ Dialogs/  TrayIcon (the widgets with their values, Widgets anzeigen/ausblenden, Alle aktualisieren, Pausieren, Neues Widget), ThixBarSetup,
                        ConfirmDialog, ProblemReportDialog
@@ -121,10 +150,11 @@ tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests; TestData (+
   tombstone. What a computer hides (`AppSettings.HiddenWidgets`) and trusts (`TrustedScripts`) stays on it.
 - **UI rules:** toolbar above lists (search, filter, sort) – `ListToolbar`; tables with `DataTable`; actions below, left-aligned, positive to negative,
   delete with a gap (`PageLayout.Delete()`); a list page and one create/update page with delete; tabs for areas of one item; hide what does not
-  apply (the fields of the chosen source and kind, the header value only with a header, the console fields only for UniFi, the place only on
-  Windows, the menu bar only on macOS); cards keep their distance; About from the version bottom left; no command palette. **Chrome colours only
-  from MatDesktop's theme** (`Mat.*` resources, `Themed(...)`, `MatTheme.ColorOf`); widget colours are `WidgetColor` values mapped by
-  `WidgetPalette` onto tokens and the data palette (light and dark); the one value ThixBar gives is its accent `#793393`.
+  apply (the fields of the chosen source and kind of each value, the settings of the chosen control, the header value only with a header, the
+  console fields only for UniFi, the place only on Windows, the menu bar only on macOS); cards keep their distance; About from the version bottom
+  left; no command palette. **Chrome colours only from MatDesktop's theme** (`Mat.*` resources, `Themed(...)`, `MatTheme.ColorOf`); widget
+  colours are `WidgetColor` values: a key of the theme mapped by `WidgetPalette` onto tokens and the data palette (light and dark), or a colour
+  the person picked (data, not code); the one value ThixBar gives is its accent `#793393`.
   `UiTests.No_window_writes_a_colour_of_its_own` holds it. Several instances of a page must work.
 - **Platforms:** one code base; differences behind `OperatingSystem.IsWindows()/IsMacOS()`. macOS cannot be checked from Windows: CI builds and tests
   it, the owner tries the menu bar on a Mac. The task bar placement is checked by the owner on Windows 10 and 11 (CI has no Explorer shell).

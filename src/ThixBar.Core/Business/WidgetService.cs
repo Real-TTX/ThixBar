@@ -6,7 +6,7 @@ namespace ThixBar.Core.Business;
 
 /// <summary>
 /// The widgets: list, create, change, delete, duplicate, order, pause, hide on this computer. Synced through the cloud; what belongs to this device
-/// stays here: the secret header of a web widget (SecretService), which widgets this computer hides and which scripts it trusts (AppSettings).
+/// stays here: the secret header of a web value (SecretService), which widgets this computer hides and which scripts it trusts (AppSettings).
 /// Everything a widget needs is checked here; reading its value is <see cref="WidgetEngine"/>'s job.
 /// </summary>
 public static class WidgetService
@@ -16,6 +16,7 @@ public static class WidgetService
     public const int MaxIntervalSeconds = 24 * 60 * 60;
     public const int MaxScriptLength = 64 * 1024;
     public const int MaxQuickActions = 6;
+    public const int MaxValues = 8;
 
     /// <summary>Every widget of the account, in the order of the bar.</summary>
     public static IReadOnlyList<Widget> List() => BarStore.Load<Widget>().OrderBy(widget => widget.Position).ThenBy(widget => widget.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -168,15 +169,8 @@ public static class WidgetService
         Description = widget.Description,
         IsEnabled = widget.IsEnabled,
         Platforms = widget.Platforms,
-        Source = widget.Source,
         TemplateId = widget.TemplateId,
-        System = widget.System,
-        HomeAssistant = widget.HomeAssistant,
-        UniFi = widget.UniFi,
-        Web = widget.Web,
-        Script = widget.Script,
-        Ping = widget.Ping,
-        Clock = widget.Clock,
+        Values = widget.Values,
         Look = widget.Look,
         IntervalSeconds = widget.IntervalSeconds,
         Click = widget.Click,
@@ -184,14 +178,18 @@ public static class WidgetService
         WebSecret = SecretService.Read(WebSecretKey(widget.Id)) ?? "",
     };
 
-    /// <summary>The data source a widget reads from (Guid.Empty: none).</summary>
-    public static Guid ConnectionOf(Widget widget) => widget.Source switch
-    {
-        WidgetSource.HomeAssistant => widget.HomeAssistant.ConnectionId,
-        WidgetSource.UniFi => widget.UniFi.ConnectionId,
-        WidgetSource.Web => widget.Web.ConnectionId,
-        _ => Guid.Empty,
-    };
+    /// <summary>Whether a widget reads from (or acts on) a data source.</summary>
+    public static bool UsesConnection(Widget widget, Guid connectionId) =>
+        connectionId != Guid.Empty
+        && (widget.Values.Any(value => value.ConnectionId == connectionId)
+            || widget.Click.ConnectionId == connectionId
+            || widget.QuickActions.Any(action => action.ConnectionId == connectionId));
+
+    /// <summary>The data source of Home Assistant an action of a widget uses: its own, else the one of the widget's first Home Assistant value.</summary>
+    public static Guid HomeAssistantOf(Widget widget, WidgetAction action) =>
+        action.ConnectionId != Guid.Empty
+            ? action.ConnectionId
+            : widget.Values.FirstOrDefault(value => value.Source == WidgetSource.HomeAssistant)?.HomeAssistant.ConnectionId ?? Guid.Empty;
 
     /// <summary>
     /// A widget as the form has it, checked but not saved (the live preview and "Jetzt testen" read it). The id is the widget's, or a new one.
@@ -215,8 +213,11 @@ public static class WidgetService
 
     internal static string WebSecretKey(Guid id) => $"widget:{id:D}:header";
 
-    /// <summary>The secret header value of a web widget on this device ("" when none).</summary>
+    /// <summary>The secret header value of a web value without data source on this device ("" when none).</summary>
     internal static string WebSecretOf(Guid id) => SecretService.Read(WebSecretKey(id)) ?? "";
+
+    /// <summary>The field of a value in the form ("Value1.Entities"): the form shows an error at the field of that value.</summary>
+    public static string ValueField(int index, string field) => $"Value{index}.{field}";
 
     private static WidgetInput Validate(WidgetInput input, Guid? id, bool checkName = true)
     {
@@ -239,9 +240,9 @@ public static class WidgetService
             }
         }
 
-        if (!Enum.IsDefined(input.Source) || !Enum.IsDefined(input.Platforms))
+        if (!Enum.IsDefined(input.Platforms))
         {
-            throw new BusinessException("Diese Quelle gibt es nicht.", nameof(WidgetInput.Source));
+            throw new BusinessException("Diese Systeme gibt es nicht.", "Platforms");
         }
 
         if (input.IntervalSeconds is < MinIntervalSeconds or > MaxIntervalSeconds)
@@ -249,25 +250,36 @@ public static class WidgetService
             throw new BusinessException($"Das Intervall liegt zwischen {MinIntervalSeconds} Sekunde und 24 Stunden.", nameof(WidgetInput.IntervalSeconds));
         }
 
-        var checkedInput = input with { Name = name, Description = input.Description.Trim() };
-        checkedInput = input.Source switch
+        if (input.Values.Count == 0)
         {
-            WidgetSource.System => CheckSystem(checkedInput),
-            WidgetSource.HomeAssistant => CheckHomeAssistant(checkedInput),
-            WidgetSource.UniFi => CheckUniFi(checkedInput),
-            WidgetSource.Web => CheckWeb(checkedInput),
-            WidgetSource.Script => CheckScript(checkedInput),
-            WidgetSource.Ping => CheckPing(checkedInput),
-            _ => CheckClock(checkedInput),
-        };
-        checkedInput = checkedInput with { Look = CheckLook(checkedInput.Look) };
-        var click = CheckAction(checkedInput.Click, "Click", isClick: true);
+            throw new BusinessException("Bitte mindestens einen Wert angeben – das Widget zeigt seine Werte.", "Values");
+        }
+
+        if (input.Values.Count > MaxValues)
+        {
+            throw new BusinessException($"Höchstens {MaxValues} Werte in einem Widget.", "Values");
+        }
+
+        var values = input.Values.Select((value, index) => CheckValue(value, index)).ToList();
+        var webSecret = "";
+        if (values.Any(value => value.Source == WidgetSource.Web && value.Web.ConnectionId == Guid.Empty && value.Web.HeaderName.Length > 0))
+        {
+            webSecret = input.WebSecret.Trim();
+            if (webSecret.Length == 0)
+            {
+                throw new BusinessException("Bitte den Wert für den Header angeben (er bleibt auf diesem Computer).", "WebSecret");
+            }
+        }
+
+        var look = CheckLook(input.Look, values);
+        var checkedInput = input with { Name = name, Description = input.Description.Trim(), Values = values, Look = look, WebSecret = webSecret };
+        var click = CheckAction(checkedInput.Click, "Click", isClick: true, values);
         if (checkedInput.QuickActions.Count > MaxQuickActions)
         {
             throw new BusinessException($"Höchstens {MaxQuickActions} Schnellaktionen.", "QuickActions");
         }
 
-        var quick = checkedInput.QuickActions.Select(action => CheckAction(action, "QuickActions", isClick: false)).ToList();
+        var quick = checkedInput.QuickActions.Select(action => CheckAction(action, "QuickActions", isClick: false, values)).ToList();
         if (quick.Any(action => action.Label.Length == 0))
         {
             throw new BusinessException("Jede Schnellaktion braucht eine Beschriftung.", "QuickActions");
@@ -276,148 +288,177 @@ public static class WidgetService
         return checkedInput with { Click = click, QuickActions = quick };
     }
 
-    private static WidgetInput CheckSystem(WidgetInput input)
+    /// <summary>A value: its source and how it reads. Only the options of its source stay.</summary>
+    private static WidgetValue CheckValue(WidgetValue value, int index)
     {
-        if (!Enum.IsDefined(input.System.Metric))
+        if (!Enum.IsDefined(value.Source))
         {
-            throw new BusinessException("Diesen Messwert gibt es nicht.", "Metric");
+            throw new BusinessException("Diese Quelle gibt es nicht.", ValueField(index, "Source"));
         }
 
-        return input with { System = input.System with { Target = input.System.Target.Trim() } };
+        var label = value.Label.Trim();
+        if (label.Length > 40)
+        {
+            throw new BusinessException("Der Name des Werts ist zu lang (höchstens 40 Zeichen).", ValueField(index, "Label"));
+        }
+
+        var checkedValue = new WidgetValue { Label = label, Source = value.Source, Look = CheckValueLook(value.Look, index) };
+        return value.Source switch
+        {
+            WidgetSource.System => checkedValue with { System = CheckSystem(value.System, index) },
+            WidgetSource.HomeAssistant => checkedValue with { HomeAssistant = CheckHomeAssistant(value.HomeAssistant, index) },
+            WidgetSource.UniFi => checkedValue with { UniFi = CheckUniFi(value.UniFi, index) },
+            WidgetSource.Web => checkedValue with { Web = CheckWeb(value.Web, index) },
+            WidgetSource.Script => checkedValue with { Script = CheckScript(value.Script, index) },
+            WidgetSource.Ping => checkedValue with { Ping = CheckPing(value.Ping, index) },
+            _ => checkedValue with { Clock = CheckClock(value.Clock, index) },
+        };
     }
 
-    private static WidgetInput CheckHomeAssistant(WidgetInput input)
+    private static SystemSourceOptions CheckSystem(SystemSourceOptions options, int index)
     {
-        var options = input.HomeAssistant;
-        CheckConnection(options.ConnectionId, ConnectionKind.HomeAssistant);
+        if (!Enum.IsDefined(options.Metric))
+        {
+            throw new BusinessException("Diesen Messwert gibt es nicht.", ValueField(index, "Metric"));
+        }
+
+        var target = options.Metric is SystemMetric.Disk or SystemMetric.DiskFree or SystemMetric.Network or SystemMetric.NetworkUp ? options.Target.Trim() : "";
+        if (target == "*" && options.Metric is SystemMetric.Network or SystemMetric.NetworkUp)
+        {
+            target = "";
+        }
+
+        return options with { Target = target };
+    }
+
+    private static HomeAssistantSourceOptions CheckHomeAssistant(HomeAssistantSourceOptions options, int index)
+    {
+        CheckConnection(options.ConnectionId, ConnectionKind.HomeAssistant, ValueField(index, "Connection"));
         if (!Enum.IsDefined(options.Mode))
         {
-            throw new BusinessException("Diese Art gibt es nicht.", "HaMode");
+            throw new BusinessException("Diese Art gibt es nicht.", ValueField(index, "HaMode"));
         }
 
         var entities = options.Entities.Select(entity => entity.Trim()).Where(entity => entity.Length > 0).Distinct().ToList();
-        if (options.Mode != HomeAssistantMode.Count && entities.Count == 0)
+        if (options.Mode is HomeAssistantMode.State or HomeAssistantMode.Sum && entities.Count == 0)
         {
-            throw new BusinessException("Bitte mindestens eine Entität angeben (z. B. sensor.wohnzimmer_temperatur).", "Entities");
+            throw new BusinessException("Bitte eine Entität angeben (z. B. sensor.wohnzimmer_temperatur).", ValueField(index, "Entities"));
         }
 
         foreach (var entity in entities)
         {
             if (!IsEntityId(entity))
             {
-                throw new BusinessException($"„{entity}“ ist keine Entität (Bereich.name, z. B. light.kueche).", "Entities");
+                throw new BusinessException($"„{entity}“ ist keine Entität (Bereich.name, z. B. light.kueche).", ValueField(index, "Entities"));
             }
         }
 
         var domain = options.Domain.Trim().ToLowerInvariant();
-        if (options.Mode == HomeAssistantMode.Count && (domain.Length == 0 || !domain.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_')))
-        {
-            throw new BusinessException("Bitte einen Bereich angeben (z. B. light, switch, binary_sensor).", "Domain");
-        }
-
         var state = options.CountedState.Trim();
-        if (options.Mode == HomeAssistantMode.Count && state.Length == 0)
+        var area = options.Area.Trim();
+        switch (options.Mode)
         {
-            throw new BusinessException("Bitte den gezählten Zustand angeben (z. B. on).", "CountedState");
+            case HomeAssistantMode.Count when domain.Length == 0 || !domain.All(character => char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character) || character == '_'):
+                throw new BusinessException("Bitte einen Bereich angeben (z. B. light, switch, binary_sensor).", ValueField(index, "Domain"));
+            case HomeAssistantMode.Count when state.Length == 0:
+                throw new BusinessException("Bitte den gezählten Zustand angeben (z. B. on).", ValueField(index, "CountedState"));
+            case HomeAssistantMode.Area when area.Length == 0:
+                throw new BusinessException("Bitte einen Raum angeben (wie in Home Assistant unter Einstellungen › Bereiche).", ValueField(index, "Area"));
+            case HomeAssistantMode.Area when area.Length > 80 || area.Any(char.IsControl):
+                throw new BusinessException("Das ist kein gültiger Raum.", ValueField(index, "Area"));
         }
 
-        return input with { HomeAssistant = options with { Entities = entities, Domain = domain, CountedState = state, Attribute = options.Attribute.Trim() } };
+        return options with
+        {
+            Entities = options.Mode is HomeAssistantMode.State ? entities.Take(1).ToList() : options.Mode is HomeAssistantMode.Sum ? entities : [],
+            Domain = options.Mode == HomeAssistantMode.Count ? domain : "light",
+            CountedState = options.Mode == HomeAssistantMode.Count ? state : "on",
+            Attribute = options.Mode == HomeAssistantMode.State ? options.Attribute.Trim() : "",
+            Area = options.Mode == HomeAssistantMode.Area ? area : "",
+        };
     }
 
-    private static WidgetInput CheckUniFi(WidgetInput input)
+    private static UniFiSourceOptions CheckUniFi(UniFiSourceOptions options, int index)
     {
-        CheckConnection(input.UniFi.ConnectionId, ConnectionKind.UniFi);
-        if (!Enum.IsDefined(input.UniFi.Metric))
+        CheckConnection(options.ConnectionId, ConnectionKind.UniFi, ValueField(index, "Connection"));
+        if (!Enum.IsDefined(options.Metric))
         {
-            throw new BusinessException("Diesen Messwert gibt es nicht.", "UniFiMetric");
+            throw new BusinessException("Diesen Messwert gibt es nicht.", ValueField(index, "UniFiMetric"));
         }
 
-        return input;
+        return options;
     }
 
-    private static WidgetInput CheckWeb(WidgetInput input)
+    private static WebSourceOptions CheckWeb(WebSourceOptions options, int index)
     {
-        var options = input.Web;
         var url = options.Url.Trim();
         if (options.ConnectionId != Guid.Empty)
         {
-            CheckConnection(options.ConnectionId, ConnectionKind.Web);
+            CheckConnection(options.ConnectionId, ConnectionKind.Web, ValueField(index, "Connection"));
             if (url.Length > 0 && !url.StartsWith('/') && !IsWebAddress(url))
             {
-                throw new BusinessException("Bitte einen Pfad (/api/status) oder eine volle Adresse angeben.", "WebUrl");
+                throw new BusinessException("Bitte einen Pfad (/api/status) oder eine volle Adresse angeben.", ValueField(index, "WebUrl"));
             }
         }
         else if (!IsWebAddress(url))
         {
-            throw new BusinessException("Das ist keine Web-Adresse (https://…).", "WebUrl");
+            throw new BusinessException("Das ist keine Web-Adresse (https://…).", ValueField(index, "WebUrl"));
         }
 
-        foreach (var (path, field) in new[] { (options.JsonPath, "JsonPath"), (options.SecondJsonPath, "SecondJsonPath") })
+        var path = options.JsonPath.Trim();
+        if (path.Length > 0 && !JsonPath.IsValid(path))
         {
-            if (path.Trim().Length > 0 && !JsonPath.IsValid(path.Trim()))
-            {
-                throw new BusinessException($"„{path.Trim()}“ ist kein gültiger Pfad (z. B. data.temperature oder items[0].count).", field);
-            }
+            throw new BusinessException($"„{path}“ ist kein gültiger Pfad (z. B. data.temperature oder items[0].count).", ValueField(index, "JsonPath"));
         }
 
         var header = options.ConnectionId == Guid.Empty ? options.HeaderName.Trim() : "";
         if (header.Any(character => character <= ' ' || character is ':' or '(' or ')' or ',' or '"'))
         {
-            throw new BusinessException("Das ist kein gültiger Header-Name.", "HeaderName");
+            throw new BusinessException("Das ist kein gültiger Header-Name.", ValueField(index, "HeaderName"));
         }
 
-        if (header.Length > 0 && input.WebSecret.Trim().Length == 0)
-        {
-            throw new BusinessException("Bitte den Wert für den Header angeben (er bleibt auf diesem Computer).", "WebSecret");
-        }
-
-        return input with
-        {
-            Web = options with { Url = url, JsonPath = options.JsonPath.Trim(), SecondJsonPath = options.SecondJsonPath.Trim(), HeaderName = header },
-            WebSecret = header.Length > 0 ? input.WebSecret.Trim() : "",
-        };
+        return options with { Url = url, JsonPath = path, HeaderName = header };
     }
 
-    private static WidgetInput CheckScript(WidgetInput input)
+    private static ScriptSourceOptions CheckScript(ScriptSourceOptions options, int index)
     {
-        var options = input.Script;
         if (!Enum.IsDefined(options.Shell))
         {
-            throw new BusinessException("Diese Shell gibt es nicht.", "Shell");
+            throw new BusinessException("Diese Shell gibt es nicht.", ValueField(index, "Shell"));
         }
 
         if (options.Code.Trim().Length == 0)
         {
-            throw new BusinessException("Bitte das Skript angeben.", "Script");
+            throw new BusinessException("Bitte das Skript angeben.", ValueField(index, "Script"));
         }
 
         if (options.Code.Length > MaxScriptLength)
         {
-            throw new BusinessException($"Das Skript ist zu lang (höchstens {MaxScriptLength / 1024} KB).", "Script");
+            throw new BusinessException($"Das Skript ist zu lang (höchstens {MaxScriptLength / 1024} KB).", ValueField(index, "Script"));
         }
 
         if (options.TimeoutSeconds is < 1 or > 600)
         {
-            throw new BusinessException("Die Laufzeit liegt zwischen 1 und 600 Sekunden.", "ScriptTimeout");
+            throw new BusinessException("Die Laufzeit liegt zwischen 1 und 600 Sekunden.", ValueField(index, "ScriptTimeout"));
         }
 
-        return input with { Script = options with { Code = options.Code.Replace("\r\n", "\n") } };
+        return options with { Code = options.Code.Replace("\r\n", "\n") };
     }
 
-    private static WidgetInput CheckPing(WidgetInput input)
+    private static PingSourceOptions CheckPing(PingSourceOptions options, int index)
     {
-        var host = input.Ping.Host.Trim();
+        var host = options.Host.Trim();
         if (host.Length == 0 || host.Length > 253 || host.Any(character => char.IsWhiteSpace(character) || character is '/' or '\\'))
         {
-            throw new BusinessException("Bitte einen Rechnernamen oder eine IP-Adresse angeben (z. B. 1.1.1.1).", "PingHost");
+            throw new BusinessException("Bitte einen Rechnernamen oder eine IP-Adresse angeben (z. B. 1.1.1.1).", ValueField(index, "PingHost"));
         }
 
-        return input with { Ping = input.Ping with { Host = host } };
+        return options with { Host = host };
     }
 
-    private static WidgetInput CheckClock(WidgetInput input)
+    private static ClockSourceOptions CheckClock(ClockSourceOptions options, int index)
     {
-        var format = input.Clock.Format.Trim();
+        var format = options.Format.Trim();
         if (format.Length == 0)
         {
             format = "HH:mm";
@@ -429,44 +470,84 @@ public static class WidgetService
         }
         catch (FormatException)
         {
-            throw new BusinessException("Das ist kein gültiges Format (z. B. HH:mm oder ddd dd.MM. HH:mm).", "ClockFormat");
+            throw new BusinessException("Das ist kein gültiges Format (z. B. HH:mm oder ddd dd.MM. HH:mm).", ValueField(index, "ClockFormat"));
         }
 
-        var zone = input.Clock.TimeZone.Trim();
+        var zone = options.TimeZone.Trim();
         if (zone.Length > 0 && WidgetSources.FindTimeZone(zone) is null)
         {
-            throw new BusinessException($"Die Zeitzone „{zone}“ kennt dieses System nicht (z. B. Europe/Berlin, America/New_York).", "TimeZone");
+            throw new BusinessException($"Die Zeitzone „{zone}“ kennt dieses System nicht (z. B. Europe/Berlin, America/New_York).", ValueField(index, "TimeZone"));
         }
 
-        return input with { Clock = input.Clock with { Format = format, TimeZone = zone } };
+        return options with { Format = format, TimeZone = zone };
     }
 
-    private static WidgetLook CheckLook(WidgetLook look)
+    private static ValueLook CheckValueLook(ValueLook look, int index)
     {
-        if (!Enum.IsDefined(look.IconColor) || !Enum.IsDefined(look.ValueColor) || !Enum.IsDefined(look.SecondColor))
-        {
-            throw new BusinessException("Diese Farbe gibt es nicht.", "Colors");
-        }
-
         if (look.Decimals is < -1 or > 4)
         {
-            throw new BusinessException("Die Nachkommastellen liegen zwischen 0 und 4.", "Decimals");
+            throw new BusinessException("Die Nachkommastellen liegen zwischen 0 und 4.", ValueField(index, "Decimals"));
         }
 
-        if (look.Label.Length > 40 || look.Format.Length > 120)
+        if (look.Format.Length > 120 || look.Unit.Length > 16)
         {
-            throw new BusinessException("Beschriftung oder Format sind zu lang.", "Format");
+            throw new BusinessException("Format oder Einheit sind zu lang.", ValueField(index, "Format"));
+        }
+
+        if (look.MinWidth is < 0 or > 20)
+        {
+            throw new BusinessException("Die Mindestbreite liegt zwischen 0 (automatisch) und 20 Zeichen.", ValueField(index, "MinWidth"));
+        }
+
+        if (look.Min is { } min && look.Max is { } max && min >= max)
+        {
+            throw new BusinessException("Das Ende der Skala liegt über ihrem Anfang.", ValueField(index, "Scale"));
         }
 
         if (look.WarningAbove is { } warning && look.CriticalAbove is { } critical && (look.LowIsBad ? warning < critical : warning > critical))
         {
-            throw new BusinessException(look.LowIsBad ? "Die Warnschwelle liegt über der kritischen Schwelle." : "Die Warnschwelle liegt unter der kritischen Schwelle.", "Thresholds");
+            throw new BusinessException(look.LowIsBad ? "Die Warnschwelle liegt über der kritischen Schwelle." : "Die Warnschwelle liegt unter der kritischen Schwelle.", ValueField(index, "Thresholds"));
         }
 
-        return look with { Icon = look.Icon.Trim(), Label = look.Label.Trim(), Format = look.Format.Trim() };
+        return look with { Icon = look.Icon.Trim(), Format = look.Format.Trim(), Unit = look.Unit.Trim() };
     }
 
-    private static WidgetAction CheckAction(WidgetAction action, string field, bool isClick)
+    private static WidgetLook CheckLook(WidgetLook look, IReadOnlyList<WidgetValue> values)
+    {
+        if (!Enum.IsDefined(look.Visual) || !Enum.IsDefined(look.GraphStyle) || !Enum.IsDefined(look.TextPlacement))
+        {
+            throw new BusinessException("Diese Darstellung gibt es nicht.", "Visual");
+        }
+
+        if (look.Label.Length > 40)
+        {
+            throw new BusinessException("Die Beschriftung ist zu lang (höchstens 40 Zeichen).", "Label");
+        }
+
+        if (look.FontSize is not 0 and (< 8 or > 24))
+        {
+            throw new BusinessException("Die Schriftgröße liegt zwischen 8 und 24 (0: die der Leiste).", "FontSize");
+        }
+
+        if (look.ChartWidth is < 16 or > 240 || look.GraphPoints is < 10 or > WidgetEngine.HistoryLength || look.Thickness is < 1 or > 12)
+        {
+            throw new BusinessException($"Breite 16–240 Pixel, 10–{WidgetEngine.HistoryLength} Messungen, Stärke 1–12 Pixel.", "Chart");
+        }
+
+        if (look.Visual == WidgetVisual.Switch && !values.Any(IsSwitchable))
+        {
+            throw new BusinessException("Ein Schalter braucht einen Wert von Home Assistant mit einer schaltbaren Entität (light., switch., fan., input_boolean. …).", "Visual");
+        }
+
+        return look with { Icon = look.Icon.Trim(), Label = look.Label.Trim() };
+    }
+
+    /// <summary>A value of one entity of Home Assistant that switches (a light, a socket, a fan …).</summary>
+    public static bool IsSwitchable(WidgetValue value) =>
+        value is { Source: WidgetSource.HomeAssistant, HomeAssistant.Mode: HomeAssistantMode.State } && value.HomeAssistant.Entities.Count > 0
+        && HomeAssistantEntities.CanSwitch(value.HomeAssistant.Entities[0].Split('.')[0]);
+
+    private static WidgetAction CheckAction(WidgetAction action, string field, bool isClick, IReadOnlyList<WidgetValue> values)
     {
         if (!Enum.IsDefined(action.Kind) || !Enum.IsDefined(action.Shell))
         {
@@ -474,14 +555,24 @@ public static class WidgetService
         }
 
         var target = action.Target.Trim();
+        var argument = action.Argument.Trim();
+        var hasHomeAssistant = action.ConnectionId != Guid.Empty || values.Any(value => value.Source == WidgetSource.HomeAssistant);
         switch (action.Kind)
         {
             case ActionKind.OpenUrl when !IsWebAddress(target):
                 throw new BusinessException("Bitte eine Web-Adresse für die Aktion angeben (https://…).", field);
             case ActionKind.HomeAssistantService when !IsServiceName(target):
                 throw new BusinessException("Bitte einen Dienst angeben (z. B. light.toggle oder scene.turn_on).", field);
-            case ActionKind.HomeAssistantService when action.Argument.Trim().Length > 0 && action.Argument.Trim() != "all" && !IsEntityId(action.Argument.Trim()):
-                throw new BusinessException($"„{action.Argument.Trim()}“ ist keine Entität.", field);
+            case ActionKind.HomeAssistantService or ActionKind.ToggleEntity when argument.Length > 0 && argument != "all" && !IsEntityId(argument):
+                throw new BusinessException($"„{argument}“ ist keine Entität.", field);
+            case ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard when !hasHomeAssistant:
+                throw new BusinessException("Diese Aktion braucht eine Home-Assistant-Datenquelle (ein Wert von Home Assistant oder die Datenquelle der Aktion).", field);
+            case ActionKind.ToggleEntity when argument.Length == 0 && !values.Any(IsSwitchable):
+                throw new BusinessException("Bitte die Entität angeben, die geschaltet wird (z. B. light.kueche).", field);
+            case ActionKind.HomeAssistantDashboard when target.Any(char.IsWhiteSpace):
+                throw new BusinessException("Der Pfad des Dashboards hat keine Leerzeichen (z. B. lovelace/0 oder dashboard-wohnzimmer).", field);
+            case ActionKind.HomeAssistantDashboard when action.Width is < 240 or > 2000 || action.Height is < 240 or > 1600:
+                throw new BusinessException("Das Fenster des Dashboards ist 240–2000 Pixel breit und 240–1600 hoch.", field);
             case ActionKind.RunScript when action.Code.Trim().Length == 0:
                 throw new BusinessException("Bitte das Skript der Aktion angeben.", field);
             case ActionKind.RunScript when action.Code.Length > MaxScriptLength:
@@ -492,17 +583,26 @@ public static class WidgetService
                 throw new BusinessException("Eine Schnellaktion braucht eine Art.", field);
         }
 
+        if (action.ConnectionId != Guid.Empty)
+        {
+            CheckConnection(action.ConnectionId, ConnectionKind.HomeAssistant, field);
+        }
+
+        var usesConnection = action.Kind is ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard;
         return action with
         {
             Label = action.Label.Trim(),
             Icon = action.Icon.Trim(),
             Target = target,
-            Argument = action.Argument.Trim(),
+            Argument = argument,
             Code = action.Kind == ActionKind.RunScript ? action.Code.Replace("\r\n", "\n") : "",
+            ConnectionId = usesConnection ? action.ConnectionId : Guid.Empty,
+            Width = action.Kind == ActionKind.HomeAssistantDashboard ? action.Width : new WidgetAction().Width,
+            Height = action.Kind == ActionKind.HomeAssistantDashboard ? action.Height : new WidgetAction().Height,
         };
     }
 
-    private static void CheckConnection(Guid id, ConnectionKind kind)
+    private static void CheckConnection(Guid id, ConnectionKind kind, string field)
     {
         if (id == Guid.Empty)
         {
@@ -511,12 +611,12 @@ public static class WidgetService
                 ConnectionKind.HomeAssistant => "Bitte eine Home-Assistant-Datenquelle wählen (oder unter „Datenquellen“ anlegen).",
                 ConnectionKind.UniFi => "Bitte eine UniFi-Datenquelle wählen (oder unter „Datenquellen“ anlegen).",
                 _ => "Bitte eine Datenquelle wählen.",
-            }, "Connection");
+            }, field);
         }
 
         if (ConnectionService.Get(id) is not { } connection || connection.Kind != kind)
         {
-            throw new BusinessException("Diese Datenquelle gibt es nicht mehr.", "Connection");
+            throw new BusinessException("Diese Datenquelle gibt es nicht mehr.", field);
         }
     }
 
@@ -537,15 +637,8 @@ public static class WidgetService
         Description = input.Description,
         IsEnabled = input.IsEnabled,
         Platforms = input.Platforms,
-        Source = input.Source,
         TemplateId = input.TemplateId,
-        System = input.Source == WidgetSource.System ? input.System : new(),
-        HomeAssistant = input.Source == WidgetSource.HomeAssistant ? input.HomeAssistant : new(),
-        UniFi = input.Source == WidgetSource.UniFi ? input.UniFi : new(),
-        Web = input.Source == WidgetSource.Web ? input.Web : new(),
-        Script = input.Source == WidgetSource.Script ? input.Script : new(),
-        Ping = input.Source == WidgetSource.Ping ? input.Ping : new(),
-        Clock = input.Source == WidgetSource.Clock ? input.Clock : new(),
+        Values = input.Values,
         Look = input.Look,
         IntervalSeconds = input.IntervalSeconds,
         Click = input.Click,
@@ -555,7 +648,7 @@ public static class WidgetService
     /// <summary>What belongs to this computer: the secret header, and the trust of the code written here.</summary>
     private static void SaveDeviceData(Widget widget, WidgetInput input)
     {
-        if (input.Source == WidgetSource.Web && input.WebSecret.Length > 0)
+        if (input.WebSecret.Length > 0)
         {
             SecretService.Save(WebSecretKey(widget.Id), input.WebSecret);
         }

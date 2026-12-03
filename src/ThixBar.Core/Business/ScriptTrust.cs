@@ -15,9 +15,9 @@ public static class ScriptTrust
     public static IReadOnlyList<string> CodeOf(Widget widget)
     {
         var code = new List<string>();
-        if (widget.Source == WidgetSource.Script && widget.Script.Code.Trim().Length > 0)
+        foreach (var value in widget.Values.Where(value => value.Source == WidgetSource.Script && value.Script.Code.Trim().Length > 0))
         {
-            code.Add(widget.Script.Code);
+            code.Add(value.Script.Code);
         }
 
         foreach (var action in widget.QuickActions.Prepend(widget.Click))

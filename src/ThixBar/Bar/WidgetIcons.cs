@@ -38,11 +38,11 @@ internal static class WidgetIcons
     /// <summary>The icons the widget form offers (the sprite's that suit a widget, then ThixBar's own).</summary>
     public static IReadOnlyList<string> Offered { get; } =
     [
-        "cpu", "thermometer", "memory", "hard-drive", "arrow-up-down", "wifi", "router", "network", "globe", "activity", "gauge", "battery",
+        "cpu", "thermometer", "memory", "hard-drive", "arrow-up-down", "arrow-up", "arrow-down", "wifi", "router", "network", "globe", "activity", "gauge", "battery",
         "battery-charging", "zap", "lightbulb", "power", "home", "sun", "moon", "droplet", "flame", "wind", "clock", "calendar", "bell", "mail",
         "users", "user", "server", "database", "cloud", "terminal", "code", "git", "rocket", "check-circle", "alert", "shield", "lock", "key",
         "star", "heart", "music", "tv", "monitor", "smartphone", "printer", "gamepad", "bar-chart", "dashboard", "download", "upload", "dollar",
-        "message-square", "box",
+        "message-square", "box", "play", "toggle", "layers", "list", "circle", "x",
     ];
 
     /// <summary>Adds the extra icons to the application's resources (once, after MatDesktop's theme).</summary>

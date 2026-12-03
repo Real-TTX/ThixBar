@@ -9,26 +9,40 @@ using ThixBar.Core.Models;
 namespace ThixBar.Bar;
 
 /// <summary>
-/// The colours of the widgets: the text colours and the accent from MatDesktop's tokens, the others from the data palette (the colours charts use)
-/// – each in its light and its dark form, so a value stays readable on a light and on a dark task bar. No colour of its own.
+/// The colours of the widgets: the colours of the theme – the text colours and the accent from MatDesktop's tokens, the others from the data
+/// palette (the colours charts use), each in its light and its dark form, so a value stays readable on a light and on a dark task bar – and
+/// the colours the person picked (the same in light and dark). No colour of ThixBar's own.
 /// </summary>
 internal static class WidgetPalette
 {
-    public static IReadOnlyList<WidgetColor> All { get; } = Enum.GetValues<WidgetColor>();
+    /// <summary>The colours of the theme the choices offer.</summary>
+    public static IReadOnlyList<WidgetColor> All => WidgetColor.Theme;
 
-    public static Color ColorOf(WidgetColor color, bool dark) => color switch
+    public static Color ColorOf(WidgetColor color, bool dark)
     {
-        WidgetColor.Default => Token("--mat-text", dark),
-        WidgetColor.Muted => Token("--mat-text-muted", dark),
-        WidgetColor.Accent => Token("--mat-accent-text", dark),
-        WidgetColor.Teal => Token("--mat-info-text", dark),
-        WidgetColor.Green => DataColors.Of(2, dark),
-        WidgetColor.Blue => DataColors.Of(0, dark),
-        WidgetColor.Amber => DataColors.Of(3, dark),
-        WidgetColor.Red => DataColors.Of(7, dark),
-        WidgetColor.Violet => DataColors.Of(6, dark),
-        _ => DataColors.Of(4, dark),
-    };
+        if (color.TryGetRgb(out var red, out var green, out var blue, out var alpha))
+        {
+            return new Color(alpha, red, green, blue);
+        }
+
+        return color.Key switch
+        {
+            "Muted" => Token("--mat-text-muted", dark),
+            "Accent" => Token("--mat-accent-text", dark),
+            "Teal" => Token("--mat-info-text", dark),
+            "Green" => DataColors.Of(2, dark),
+            "Blue" => DataColors.Of(0, dark),
+            "Amber" => DataColors.Of(3, dark),
+            "Red" => DataColors.Of(7, dark),
+            "Violet" => DataColors.Of(6, dark),
+            "Pink" => DataColors.Of(4, dark),
+            "None" => default,
+            _ => Token("--mat-text", dark),
+        };
+    }
+
+    /// <summary>A colour, or – when it is automatic – another one (a value without colour in a chart takes its series colour).</summary>
+    public static Color ColorOf(WidgetColor color, WidgetColor fallback, bool dark) => ColorOf(color.IsDefault ? fallback : color, dark);
 
     public static IBrush Brush(WidgetColor color, bool dark) => new ImmutableSolidColorBrush(ColorOf(color, dark));
 

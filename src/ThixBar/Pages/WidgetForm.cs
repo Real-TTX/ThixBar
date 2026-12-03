@@ -1,7 +1,7 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -16,15 +16,16 @@ using ThixBar.Dialogs;
 namespace ThixBar.Pages;
 
 /// <summary>
-/// The create/update page of a widget: tabs Allgemein | Quelle | Darstellung | Aktionen, under them the live preview (the widget on a Windows task
-/// bar and in a macOS menu bar, as it is being made) with "Jetzt testen". Only the fields of the chosen source show; a script that came from
-/// another device can be allowed here. Buttons Speichern, Jetzt testen, Zurück … Löschen. The business layer checks everything; an error shows
-/// at its field (on its tab).
+/// The create/update page of a widget – a control with its values: tabs Allgemein | Werte | Darstellung | Aktionen, under them the live preview
+/// (the widget on a Windows task bar and in a macOS menu bar, as it is being made) with "Jetzt testen"; values of this computer are read again
+/// every two seconds while the page is open, so a curve fills. Werte: a card per value (<see cref="ValueEditor"/>), "Wert hinzufügen", the secret
+/// header of the web values. Darstellung: the control (text, on top of each other, curve, bars, rings, switch) with only its settings, icon,
+/// label, the colours (theme or own) and the font. Buttons Speichern, Jetzt testen, Zurück … Löschen. The business layer checks everything; an
+/// error shows at its field (on its tab, in its value).
 /// </summary>
 public sealed class WidgetForm : UserControl
 {
-    private static readonly WidgetSource[] Sources = Enum.GetValues<WidgetSource>();
-    private static readonly string[] DecimalChoices = ["Automatisch", "0", "1", "2", "3"];
+    private static readonly WidgetVisual[] Visuals = Enum.GetValues<WidgetVisual>();
 
     private readonly TextBlock _title = new();
     private readonly TextBlock _subtitle = new();
@@ -32,60 +33,42 @@ public sealed class WidgetForm : UserControl
     private readonly TabControl _tabs = new();
 
     // Allgemein
-    private readonly TextBox _name = FormFields.TextBox("z. B. CPU-Temperatur");
+    private readonly TextBox _name = FormFields.TextBox("z. B. CPU, Netzwerk, Wohnzimmer");
     private readonly TextBox _description = FormFields.TextBox("Was das Widget zeigt (die zweite Zeile in Listen und im Fenster)");
     private readonly CheckBox _enabled = FormFields.Check("Aktiv – auf allen Geräten lesen und zeigen");
     private readonly ComboBox _platforms = new() { ItemsSource = Enum.GetValues<WidgetPlatforms>().Select(Texts.PlatformName).ToList(), MinWidth = 260 };
-
-    // Quelle
-    private readonly ComboBox _source = new() { ItemsSource = Sources.Select(Texts.SourceName).ToList(), MinWidth = 260 };
     private readonly NumericUpDown _interval = new() { Minimum = WidgetService.MinIntervalSeconds, Maximum = WidgetService.MaxIntervalSeconds, Increment = 5, FormatString = "0", MinWidth = 160 };
-    private readonly ComboBox _metric = new() { ItemsSource = Enum.GetValues<SystemMetric>().Select(Texts.MetricName).ToList(), MinWidth = 300 };
-    private readonly TextBox _target = FormFields.TextBox();
-    private readonly MatFormField _targetField;
-    private readonly ComboBox _haConnection = new() { MinWidth = 300 };
-    private readonly ComboBox _haMode = new() { ItemsSource = Enum.GetValues<HomeAssistantMode>().Select(Texts.HomeAssistantModeName).ToList(), MinWidth = 300 };
-    private readonly TextBox _entities = new() { AcceptsReturn = true, MinHeight = 64, Watermark = "sensor.wohnzimmer_temperatur (eine Entität pro Zeile)", FontFamily = MatTheme.MonoFont() };
-    private readonly TextBox _domain = FormFields.TextBox("light");
-    private readonly TextBox _countedState = FormFields.TextBox("on");
-    private readonly TextBox _attribute = FormFields.TextBox("leer: der Zustand");
-    private readonly MatFormField _entitiesField;
-    private readonly MatFormField _domainField;
-    private readonly MatFormField _countedStateField;
-    private readonly MatFormField _attributeField;
-    private readonly ComboBox _unifiConnection = new() { MinWidth = 300 };
-    private readonly ComboBox _unifiMetric = new() { ItemsSource = Enum.GetValues<UniFiMetric>().Select(Texts.UniFiMetricName).ToList(), MinWidth = 300 };
-    private readonly ComboBox _webConnection = new() { MinWidth = 300 };
-    private readonly TextBox _webUrl = FormFields.TextBox("https://api.example.com/status");
-    private readonly TextBox _jsonPath = FormFields.TextBox("data.temperature – leer: die Antwort als Text", mono: true);
-    private readonly TextBox _secondJsonPath = FormFields.TextBox("optional, z. B. data.upload", mono: true);
-    private readonly TextBox _headerName = FormFields.TextBox("z. B. Authorization");
+
+    // Werte
+    private readonly StackPanel _values = new();
+    private readonly Button _addValue = PageLayout.Button("plus", "Wert hinzufügen");
     private readonly TextBox _headerValue = new() { PasswordChar = '●', Watermark = "Bleibt auf diesem Computer" };
-    private readonly MatFormField _headerNameField;
     private readonly MatFormField _headerValueField;
-    private readonly ComboBox _shell = new() { ItemsSource = Enum.GetValues<ScriptShell>().Select(Texts.ShellName).ToList(), MinWidth = 300 };
-    private readonly TextBox _script = new() { AcceptsReturn = true, AcceptsTab = true, MinHeight = 180, MaxHeight = 360, TextWrapping = TextWrapping.NoWrap, FontFamily = MatTheme.MonoFont() };
-    private readonly NumericUpDown _scriptTimeout = new() { Minimum = 1, Maximum = 600, Increment = 5, FormatString = "0", MinWidth = 160 };
     private readonly Button _trust = PageLayout.Button("shield", "Skript erlauben");
-    private readonly TextBox _pingHost = FormFields.TextBox("1.1.1.1 oder server.local");
-    private readonly TextBox _clockFormat = FormFields.TextBox("HH:mm");
-    private readonly TextBox _timeZone = FormFields.TextBox("Europe/Berlin – leer: die Zeit dieses Computers");
-    private readonly Dictionary<WidgetSource, Control> _sourcePanels = [];
 
     // Darstellung
+    private readonly ComboBox _visual = new() { ItemsSource = Visuals, MinWidth = 260 };
+    private readonly ComboBox _graphStyle = new() { ItemsSource = Enum.GetValues<GraphStyle>().Select(Texts.GraphStyleName).ToList(), MinWidth = 200 };
+    private readonly ComboBox _textPlacement = new() { ItemsSource = Enum.GetValues<TextPlacement>().Select(Texts.TextPlacementName).ToList(), MinWidth = 200 };
+    private readonly NumericUpDown _chartWidth = new() { Minimum = 16, Maximum = 240, Increment = 4, FormatString = "0", MinWidth = 130 };
+    private readonly NumericUpDown _graphPoints = new() { Minimum = 10, Maximum = WidgetEngine.HistoryLength, Increment = 5, FormatString = "0", MinWidth = 130 };
+    private readonly NumericUpDown _thickness = new() { Minimum = 1, Maximum = 12, Increment = 0.5m, FormatString = "0.#", MinWidth = 130 };
+    private readonly CheckBox _sharedScale = FormFields.Check("Eine Skala für alle Werte (sonst jeder Wert seine eigene)");
+    private readonly MatFormField _graphStyleField;
+    private readonly MatFormField _chartWidthField;
+    private readonly MatFormField _graphPointsField;
+    private readonly MatFormField _thicknessField;
+    private readonly MatFormField _textPlacementField;
     private readonly IconChoice _icon = new();
     private readonly CheckBox _showIcon = FormFields.Check("Symbol zeigen");
     private readonly TextBox _label = FormFields.TextBox("z. B. CPU");
-    private readonly TextBox _format = FormFields.TextBox("leer: passend zur Quelle", mono: true);
-    private readonly CheckBox _showUnit = FormFields.Check("Einheit zeigen (%, °C, Mbit/s)");
-    private readonly ComboBox _decimals = new() { ItemsSource = DecimalChoices, MinWidth = 160 };
     private readonly ColorChoice _iconColor = new("Farbe des Symbols");
-    private readonly ColorChoice _valueColor = new("Farbe des Werts");
-    private readonly ColorChoice _secondColor = new("Farbe des zweiten Werts");
-    private readonly TextBox _warning = FormFields.TextBox("z. B. 75");
-    private readonly TextBox _critical = FormFields.TextBox("z. B. 90");
-    private readonly CheckBox _lowIsBad = FormFields.Check("Niedrig ist schlecht (Akku, freier Platz)");
-    private readonly CheckBox _sparkline = FormFields.Check("Kleine Kurve der letzten Werte in der Leiste");
+    private readonly ColorChoice _labelColor = new("Farbe der Beschriftung");
+    private readonly ColorChoice _textColor = new("Farbe des Texts");
+    private readonly ColorChoice _background = new("Hintergrund", allowNone: true);
+    private readonly ColorChoice _track = new("Grund von Kurve, Balken und Ring", allowNone: true);
+    private readonly NumericUpDown _fontSize = new() { Minimum = 0, Maximum = 24, Increment = 0.5m, FormatString = "0.#", MinWidth = 130 };
+    private readonly CheckBox _bold = FormFields.Check("Werte fett");
     private readonly CheckBox _compact = FormFields.Check("Kompakt (enger)");
 
     // Aktionen
@@ -100,10 +83,13 @@ public sealed class WidgetForm : UserControl
     private readonly Button _testButton = PageLayout.Button("play", "Jetzt testen");
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly List<HistoryPoint> _previewHistory = [];
     private Widget? _widget;
-    private SourceValue? _lastValue;
-    private string _lastValueKey = "";
+    private IReadOnlyList<ValueResult>? _lastResults;
+    private string _lastSourceKey = "";
     private WidgetReading? _lastReading;
+    private string _templateId = "";
     private bool _loading;
     private CancellationTokenSource? _test;
 
@@ -111,67 +97,63 @@ public sealed class WidgetForm : UserControl
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         AutomationProperties.SetName(_name, "Name des Widgets");
-        AutomationProperties.SetName(_source, "Quelle");
-        AutomationProperties.SetName(_script, "Skript");
-        _targetField = FormFields.Field("Laufwerk", _target, "Target");
-        _entitiesField = FormFields.Field("Entitäten", _entities, "Entities", "Wie in Home Assistant unter Einstellungen › Entitäten (z. B. light.kueche).");
-        _domainField = FormFields.Field("Bereich", _domain, "Domain", "light, switch, binary_sensor, media_player …");
-        _countedStateField = FormFields.Field("Gezählter Zustand", _countedState, "CountedState");
-        _attributeField = FormFields.Field("Attribut", _attribute, "Attribute", "Optional: ein Attribut statt des Zustands (z. B. temperature eines Thermostats).");
-        _headerNameField = FormFields.Field("Header für den Schlüssel", _headerName, "HeaderName", "Optional. Der Wert bleibt auf diesem Computer (nie in der Cloud).");
-        _headerValueField = FormFields.Field("Wert des Headers", _headerValue, "WebSecret");
+        AutomationProperties.SetName(_visual, "Darstellung");
+        _visual.ItemTemplate = new FuncDataTemplate<WidgetVisual>((visual, _) => new IconLabel { Icon = Texts.VisualIcon(visual), Text = Texts.VisualName(visual) });
+        _headerValueField = FormFields.Field("Wert des Headers", _headerValue, "WebSecret", "Für die Web-Werte ohne Datenquelle, die einen Header senden – er bleibt auf diesem Computer (nie in der Cloud).");
 
         var general = FormFields.Column(
             FormFields.Field("Name", _name, nameof(WidgetInput.Name)),
             FormFields.Field("Beschreibung", _description, nameof(WidgetInput.Description)),
+            FormFields.Field("Aktualisieren alle … Sekunden", _interval, nameof(WidgetInput.IntervalSeconds), "Alle Werte des Widgets werden zusammen gelesen."),
             FormFields.Field("Systeme", _platforms, "Platforms", "Auf welchen Computern es läuft – ein PowerShell-Skript zum Beispiel nur unter Windows."),
             _enabled);
 
-        _sourcePanels[WidgetSource.System] = FormFields.Column(FormFields.Field("Messwert", _metric, "Metric"), _targetField);
-        _sourcePanels[WidgetSource.HomeAssistant] = FormFields.Column(
-            ConnectionRow(_haConnection, ConnectionKind.HomeAssistant),
-            FormFields.Field("Art", _haMode, "HaMode"), _entitiesField, _domainField, _countedStateField, _attributeField);
-        _sourcePanels[WidgetSource.UniFi] = FormFields.Column(ConnectionRow(_unifiConnection, ConnectionKind.UniFi), FormFields.Field("Messwert", _unifiMetric, "UniFiMetric"));
-        _sourcePanels[WidgetSource.Web] = FormFields.Column(
-            ConnectionRow(_webConnection, ConnectionKind.Web, optional: true),
-            FormFields.Field("Adresse", _webUrl, "WebUrl", "Mit Datenquelle genügt der Pfad (/api/status)."),
-            FormFields.Field("JSON-Pfad", _jsonPath, "JsonPath", "Namen mit Punkt, Index in Klammern: data.sensors[0].value – leer: die erste Zeile der Antwort."),
-            FormFields.Field("Zweiter JSON-Pfad", _secondJsonPath, "SecondJsonPath"),
-            _headerNameField, _headerValueField);
-        _trust.Click += (_, _) => Trust();
-        _sourcePanels[WidgetSource.Script] = FormFields.Column(
-            FormFields.Field("Shell", _shell, "Shell"),
-            FormFields.Field("Skript", _script, "Script",
-                "Die Ausgabe wird zum Widget: eine Zeile Text (eine Zahl darin ist der Wert) – oder JSON mit text, value, value2, unit, status (ok | warning | critical), icon, color, tooltip, details."),
-            FormFields.Field("Längste Laufzeit (Sekunden)", _scriptTimeout, "ScriptTimeout"),
-            _trust);
-        _sourcePanels[WidgetSource.Ping] = FormFields.Column(FormFields.Field("Rechner", _pingHost, "PingHost"));
-        _sourcePanels[WidgetSource.Clock] = FormFields.Column(
-            FormFields.Field("Format", _clockFormat, "ClockFormat", "HH:mm · HH:mm:ss · ddd dd.MM. HH:mm"),
-            FormFields.Field("Zeitzone", _timeZone, "TimeZone"));
-        var sourcePanel = new StackPanel();
-        sourcePanel.Children.Add(FormFields.Column(
-            FormFields.Field("Quelle", _source, nameof(WidgetInput.Source)),
-            FormFields.Field("Aktualisieren alle … Sekunden", _interval, nameof(WidgetInput.IntervalSeconds))));
-        foreach (var panel in _sourcePanels.Values)
+        _addValue.Click += (_, _) =>
         {
-            panel.Margin = new Thickness(0);
-            sourcePanel.Children.Add(panel);
-        }
+            var editor = AddValue(new WidgetValue { Source = WidgetSource.System, Look = new ValueLook() });
+            foreach (var other in ValueEditors.Where(other => other != editor))
+            {
+                other.IsExpanded = false;
+            }
 
-        var colors = new WrapPanel { Children = { Labelled("Symbol", _iconColor), Labelled("Wert", _valueColor), Labelled("Zweiter Wert", _secondColor) } };
-        var thresholds = new WrapPanel { Children = { Labelled("Gelb ab", _warning), Labelled("Rot ab", _critical) } };
+            OnSourceChanged();
+        };
+        _trust.Click += (_, _) => Trust();
+        var valuesIntro = new TextBlock
+        {
+            Text = "Ein Widget zeigt einen oder mehrere Werte – jeder mit seiner Quelle: zum Beispiel drei Entitäten derselben Home-Assistant-Datenquelle, Download und Upload, mehrere Laufwerke.",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 12, 0, 10),
+            MaxWidth = 680,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        var values = new StackPanel
+        {
+            MaxWidth = 720,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Children = { valuesIntro, _trust, _values, _addValue, FormFields.Column(_headerValueField) },
+        };
+
+        _graphStyleField = FormFields.Field("Kurve", _graphStyle, "GraphStyle");
+        _chartWidthField = FormFields.Field("Breite (Pixel)", _chartWidth, "Chart");
+        _graphPointsField = FormFields.Field("Messungen in der Kurve", _graphPoints, "Chart");
+        _thicknessField = FormFields.Field("Stärke (Pixel)", _thickness, "Chart");
+        _textPlacementField = FormFields.Field("Text", _textPlacement, "TextPlacement");
+        var visualOptions = new WrapPanel { Orientation = Orientation.Horizontal, Children = { Spaced(_graphStyleField), Spaced(_textPlacementField), Spaced(_chartWidthField), Spaced(_graphPointsField), Spaced(_thicknessField) } };
+        var colors = new WrapPanel
+        {
+            Children = { Labelled("Symbol", _iconColor), Labelled("Beschriftung", _labelColor), Labelled("Text", _textColor), Labelled("Hintergrund", _background), Labelled("Grund", _track) },
+        };
         var look = FormFields.Column(
+            FormFields.Field("Darstellung", _visual, "Visual", "Wie das Widget seine Werte zeigt – die Werte selbst (Farbe, Format, Skala) stellst du unter „Werte“ ein."),
+            visualOptions,
+            _sharedScale,
             FormFields.Field("Symbol", _icon, "Icon"),
             _showIcon,
-            FormFields.Field("Beschriftung", _label, "Label", "Ein Wort vor dem Wert."),
-            FormFields.Field("Format", _format, "Format", WidgetFormat.Placeholders),
-            _showUnit,
-            FormFields.Field("Nachkommastellen", _decimals, "Decimals"),
-            FormFields.Field("Farben", colors, "Colors", "Über einer Schwelle wird der Wert gelb oder rot – egal welche Farbe er sonst hat."),
-            FormFields.Field("Schwellen", thresholds, "Thresholds"),
-            _lowIsBad,
-            _sparkline,
+            FormFields.Field("Beschriftung", _label, "Label", "Ein Wort vor den Werten."),
+            FormFields.Field("Farben", colors, "Colors", "Automatisch folgt der Taskleiste (hell und dunkel); eine eigene Farbe bleibt in beiden gleich."),
+            FormFields.Field("Schriftgröße", _fontSize, "FontSize", "0: die Größe der Leiste (Darstellung › Schriftgröße)."),
+            _bold,
             _compact);
 
         _addQuickAction.Click += (_, _) =>
@@ -188,7 +170,7 @@ public sealed class WidgetForm : UserControl
         _tabs.ItemsSource = new[]
         {
             PageLayout.Tab("Allgemein", general),
-            PageLayout.Tab("Quelle", sourcePanel),
+            PageLayout.Tab("Werte", values),
             PageLayout.Tab("Darstellung", look),
             PageLayout.Tab("Aktionen", actions),
         };
@@ -223,32 +205,53 @@ public sealed class WidgetForm : UserControl
         _deleteButton.Click += async (_, _) => await DeleteAsync();
         Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, body, new ActionBar { Children = { _saveButton, _testButton, back, _deleteButton } });
 
-        _source.SelectionChanged += (_, _) => OnSourceChanged();
-        _metric.SelectionChanged += (_, _) => OnSourceChanged();
-        _haMode.SelectionChanged += (_, _) => ApplyVisibility();
-        _webConnection.SelectionChanged += (_, _) => ApplyVisibility();
-        _headerName.TextChanged += (_, _) => ApplyVisibility();
-        foreach (var box in new[] { _name, _label, _format, _warning, _critical, _target, _entities, _domain, _countedState, _attribute, _webUrl, _jsonPath, _secondJsonPath, _pingHost, _clockFormat, _timeZone })
+        // a choice shows at once, typing after a short pause
+        _visual.SelectionChanged += (_, _) =>
+        {
+            ApplyVisibility();
+            PreviewNow();
+        };
+        foreach (var box in new[] { _name, _label })
         {
             box.TextChanged += (_, _) => SchedulePreview();
         }
 
-        foreach (var box in new ComboBox[] { _decimals, _iconColor, _valueColor, _secondColor, _icon, _haConnection, _unifiConnection, _unifiMetric, _shell, _platforms })
+        foreach (var box in new ComboBox[] { _icon, _graphStyle, _textPlacement, _platforms })
         {
-            box.SelectionChanged += (_, _) => SchedulePreview();
+            box.SelectionChanged += (_, _) => PreviewNow();
         }
 
-        foreach (var check in new[] { _showIcon, _showUnit, _lowIsBad, _sparkline, _compact, _enabled })
+        foreach (var number in new[] { _chartWidth, _graphPoints, _thickness, _fontSize })
         {
-            check.IsCheckedChanged += (_, _) => SchedulePreview();
+            number.ValueChanged += (_, _) => SchedulePreview();
         }
 
+        foreach (var color in new[] { _iconColor, _labelColor, _textColor, _background, _track })
+        {
+            color.Changed += (_, _) => PreviewNow();
+        }
+
+        foreach (var check in new[] { _showIcon, _sharedScale, _bold, _compact, _enabled })
+        {
+            check.IsCheckedChanged += (_, _) => PreviewNow();
+        }
+
+        _headerValue.TextChanged += (_, _) => OnSourceChanged();
         _click.Changed += (_, _) => SchedulePreview();
         _previewTimer.Tick += (_, _) =>
         {
             _previewTimer.Stop();
             UpdatePreview();
         };
+        _liveTimer.Tick += async (_, _) =>
+        {
+            if (IsLocal() && IsEffectivelyVisible && _test is null)
+            {
+                await TestAsync(quiet: true);
+            }
+        };
+        AttachedToVisualTree += (_, _) => _liveTimer.Start();
+        DetachedFromVisualTree += (_, _) => _liveTimer.Stop();
     }
 
     /// <summary>The form was left: what to tell on the list (and which widget to select), or null ("Zurück").</summary>
@@ -260,17 +263,32 @@ public sealed class WidgetForm : UserControl
 
     public TextBox NameBox => _name;
 
-    public ComboBox SourceBox => _source;
+    internal IReadOnlyList<ValueEditor> ValueEditors => _values.Children.OfType<ValueEditor>().ToList();
 
-    public ComboBox MetricBox => _metric;
+    public Button AddValueButton => _addValue;
 
-    public TextBox ScriptBox => _script;
+    public ComboBox VisualBox => _visual;
 
-    public TextBox FormatBox => _format;
+    public ComboBox GraphStyleBox => _graphStyle;
+
+    public NumericUpDown ChartWidthBox => _chartWidth;
+
+    internal ColorChoice BackgroundBox => _background;
+
+    internal ColorChoice TextColorBox => _textColor;
+
+    /// <summary>The first value's source, metric, script and data source (the tests of a widget with one value).</summary>
+    public ComboBox SourceBox => ValueEditors[0].SourceBox;
+
+    public ComboBox MetricBox => ValueEditors[0].MetricBox;
+
+    public TextBox ScriptBox => ValueEditors[0].ScriptBox;
+
+    public TextBox FormatBox => ValueEditors[0].FormatBox;
+
+    public ComboBox ConnectionBox => ValueEditors[0].ConnectionBox;
 
     public TextBox LabelBox => _label;
-
-    public ComboBox ConnectionBox => _haConnection;
 
     public Button SaveButton => _saveButton;
 
@@ -294,55 +312,54 @@ public sealed class WidgetForm : UserControl
         _loading = true;
         _widget = widget;
         _templateId = input.TemplateId;
-        _lastValue = null;
+        _lastResults = null;
+        _lastSourceKey = "";
+        _previewHistory.Clear();
+        if (widget is not null)
+        {
+            // the curve of the bar goes on in the preview
+            _previewHistory.AddRange(WidgetEngine.HistoryOf(widget.Id));
+        }
+
         _lastReading = widget is null ? null : WidgetEngine.ReadingOf(widget.Id);
         _message.Hide();
         FormErrors.ShowError(this, null, "");
-        LoadConnections();
 
         _name.Text = input.Name;
         _description.Text = input.Description;
         _enabled.IsChecked = input.IsEnabled;
         _platforms.SelectedIndex = (int)input.Platforms;
-        _source.SelectedIndex = Array.IndexOf(Sources, input.Source);
         _interval.Value = input.IntervalSeconds;
-        _metric.SelectedIndex = (int)input.System.Metric;
-        _target.Text = input.System.Target;
-        SelectConnection(_haConnection, input.HomeAssistant.ConnectionId);
-        _haMode.SelectedIndex = (int)input.HomeAssistant.Mode;
-        _entities.Text = string.Join(Environment.NewLine, input.HomeAssistant.Entities);
-        _domain.Text = input.HomeAssistant.Domain;
-        _countedState.Text = input.HomeAssistant.CountedState;
-        _attribute.Text = input.HomeAssistant.Attribute;
-        SelectConnection(_unifiConnection, input.UniFi.ConnectionId);
-        _unifiMetric.SelectedIndex = (int)input.UniFi.Metric;
-        SelectConnection(_webConnection, input.Web.ConnectionId);
-        _webUrl.Text = input.Web.Url;
-        _jsonPath.Text = input.Web.JsonPath;
-        _secondJsonPath.Text = input.Web.SecondJsonPath;
-        _headerName.Text = input.Web.HeaderName;
         _headerValue.Text = input.WebSecret;
-        _shell.SelectedIndex = (int)input.Script.Shell;
-        _script.Text = input.Script.Code;
-        _scriptTimeout.Value = input.Script.TimeoutSeconds;
-        _pingHost.Text = input.Ping.Host;
-        _clockFormat.Text = input.Clock.Format;
-        _timeZone.Text = input.Clock.TimeZone;
+        _values.Children.Clear();
+        foreach (var value in input.Values.DefaultIfEmpty(new WidgetValue()))
+        {
+            AddValue(value);
+        }
+
+        foreach (var editor in ValueEditors.Skip(1))
+        {
+            editor.IsExpanded = ValueEditors.Count <= 2;
+        }
 
         var look = input.Look;
+        _visual.SelectedItem = look.Visual;
+        _graphStyle.SelectedIndex = (int)look.GraphStyle;
+        _textPlacement.SelectedIndex = (int)look.TextPlacement;
+        _chartWidth.Value = look.ChartWidth;
+        _graphPoints.Value = look.GraphPoints;
+        _thickness.Value = (decimal)look.Thickness;
+        _sharedScale.IsChecked = look.SharedScale;
         _icon.Icon = look.Icon;
         _showIcon.IsChecked = look.ShowIcon;
         _label.Text = look.Label;
-        _format.Text = look.Format;
-        _showUnit.IsChecked = look.ShowUnit;
-        _decimals.SelectedIndex = look.Decimals + 1;
         _iconColor.Color = look.IconColor;
-        _valueColor.Color = look.ValueColor;
-        _secondColor.Color = look.SecondColor;
-        _warning.Text = Number(look.WarningAbove);
-        _critical.Text = Number(look.CriticalAbove);
-        _lowIsBad.IsChecked = look.LowIsBad;
-        _sparkline.IsChecked = look.ShowSparkline;
+        _labelColor.Color = look.LabelColor;
+        _textColor.Color = look.TextColor;
+        _background.Color = look.Background;
+        _track.Color = look.TrackColor;
+        _fontSize.Value = (decimal)look.FontSize;
+        _bold.IsChecked = look.Bold;
         _compact.IsChecked = look.Compact;
 
         _click.Load(input.Click);
@@ -367,11 +384,17 @@ public sealed class WidgetForm : UserControl
         _tabs.SelectedIndex = 0;
         _loading = false;
         _previewState.Text = _lastReading is { } shown
-            ? $"Wert aus der Leiste, gelesen {Texts.Ago(shown.Time)} – „Jetzt testen“ liest die Quelle neu."
-            : "„Jetzt testen“ liest die Quelle einmal und zeigt hier den Wert.";
+            ? $"Werte aus der Leiste, gelesen {Texts.Ago(shown.Time)} – „Jetzt testen“ liest die Quellen neu."
+            : "„Jetzt testen“ liest die Quellen einmal und zeigt hier die Werte.";
         ApplyVisibility();
+        var editors = ValueEditors;
+        for (var index = 0; index < editors.Count && _lastReading is { } known; index++)
+        {
+            editors[index].ShowReading(known.Values.ElementAtOrDefault(index));
+        }
+
         UpdatePreview();
-        if (input.Source is WidgetSource.System or WidgetSource.Clock || widget is not null && _lastReading is null && input.Source != WidgetSource.Script)
+        if (IsLocal() || widget is not null && _lastReading is null && input.Values.All(value => value.Source != WidgetSource.Script))
         {
             _ = TestAsync();
         }
@@ -385,47 +408,29 @@ public sealed class WidgetForm : UserControl
         Description = _description.Text ?? "",
         IsEnabled = _enabled.IsChecked == true,
         Platforms = (WidgetPlatforms)Math.Max(0, _platforms.SelectedIndex),
-        Source = SelectedSource,
         TemplateId = _widget?.TemplateId ?? _templateId,
         IntervalSeconds = (int)(_interval.Value ?? 30),
-        System = new SystemSourceOptions { Metric = (SystemMetric)Math.Max(0, _metric.SelectedIndex), Target = _target.Text ?? "" },
-        HomeAssistant = new HomeAssistantSourceOptions
-        {
-            ConnectionId = ConnectionOf(_haConnection),
-            Mode = (HomeAssistantMode)Math.Max(0, _haMode.SelectedIndex),
-            Entities = (_entities.Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
-            Domain = _domain.Text ?? "",
-            CountedState = _countedState.Text ?? "",
-            Attribute = _attribute.Text ?? "",
-        },
-        UniFi = new UniFiSourceOptions { ConnectionId = ConnectionOf(_unifiConnection), Metric = (UniFiMetric)Math.Max(0, _unifiMetric.SelectedIndex) },
-        Web = new WebSourceOptions
-        {
-            ConnectionId = ConnectionOf(_webConnection),
-            Url = _webUrl.Text ?? "",
-            JsonPath = _jsonPath.Text ?? "",
-            SecondJsonPath = _secondJsonPath.Text ?? "",
-            HeaderName = ConnectionOf(_webConnection) == Guid.Empty ? _headerName.Text ?? "" : "",
-        },
-        WebSecret = ConnectionOf(_webConnection) == Guid.Empty ? _headerValue.Text ?? "" : "",
-        Script = new ScriptSourceOptions { Shell = (ScriptShell)Math.Max(0, _shell.SelectedIndex), Code = _script.Text ?? "", TimeoutSeconds = (int)(_scriptTimeout.Value ?? 20) },
-        Ping = new PingSourceOptions { Host = _pingHost.Text ?? "" },
-        Clock = new ClockSourceOptions { Format = _clockFormat.Text ?? "", TimeZone = _timeZone.Text ?? "" },
+        Values = ValueEditors.Select(editor => editor.Read()).ToList(),
+        WebSecret = ValueEditors.Any(editor => editor.HasOwnHeader) ? _headerValue.Text ?? "" : "",
         Look = new WidgetLook
         {
+            Visual = _visual.SelectedItem is WidgetVisual visual ? visual : WidgetVisual.Text,
+            GraphStyle = (GraphStyle)Math.Max(0, _graphStyle.SelectedIndex),
+            TextPlacement = (TextPlacement)Math.Max(0, _textPlacement.SelectedIndex),
+            ChartWidth = (int)(_chartWidth.Value ?? 46),
+            GraphPoints = (int)(_graphPoints.Value ?? 40),
+            Thickness = (double)(_thickness.Value ?? 1.5m),
+            SharedScale = _sharedScale.IsChecked == true,
             Icon = _icon.Icon,
             ShowIcon = _showIcon.IsChecked == true,
             Label = _label.Text ?? "",
-            Format = _format.Text ?? "",
-            ShowUnit = _showUnit.IsChecked == true,
-            Decimals = Math.Max(0, _decimals.SelectedIndex) - 1,
             IconColor = _iconColor.Color,
-            ValueColor = _valueColor.Color,
-            SecondColor = _secondColor.Color,
-            WarningAbove = ParseThreshold(_warning.Text),
-            CriticalAbove = ParseThreshold(_critical.Text),
-            LowIsBad = _lowIsBad.IsChecked == true,
-            ShowSparkline = _sparkline.IsChecked == true,
+            LabelColor = _labelColor.Color,
+            TextColor = _textColor.Color,
+            Background = _background.Color,
+            TrackColor = _track.Color,
+            FontSize = (double)(_fontSize.Value ?? 0),
+            Bold = _bold.IsChecked == true,
             Compact = _compact.IsChecked == true,
         },
         Click = _click.Read(),
@@ -439,7 +444,6 @@ public sealed class WidgetForm : UserControl
         _message.Hide();
         try
         {
-            CheckThresholds();
             var input = Read();
             var widget = _widget is null ? WidgetService.Create(input) : WidgetService.Update(_widget.Id, input);
             _widget = widget;
@@ -449,49 +453,146 @@ public sealed class WidgetForm : UserControl
         }
         catch (BusinessException exception)
         {
-            PageLayout.ShowError(this, _tabs, _message, exception);
+            ShowError(exception);
             return null;
         }
     }
 
-    /// <summary>The template a new widget comes from (kept when the form is saved).</summary>
-    private string _templateId = "";
-
     internal void SetTemplate(string templateId) => _templateId = templateId;
 
-    /// <summary>"Jetzt testen": reads the source as the form has it and shows the value in the preview.</summary>
-    public async Task TestAsync()
+    /// <summary>"Jetzt testen": reads the values as the form has them and shows them in the preview.</summary>
+    public Task TestAsync() => TestAsync(quiet: false);
+
+    private async Task TestAsync(bool quiet)
     {
         _test?.Cancel();
         var test = _test = new CancellationTokenSource();
-        FormErrors.ShowError(this, null, "");
-        _previewState.Text = "Wird gelesen …";
+        if (!quiet)
+        {
+            FormErrors.ShowError(this, null, "");
+            _previewState.Text = "Wird gelesen …";
+        }
+
         try
         {
-            CheckThresholds();
             var input = Read();
-            var (reading, value) = await WidgetEngine.TestAsync(input, _widget?.Id, test.Token);
+            var (reading, results) = await WidgetEngine.TestAsync(input, _widget?.Id, test.Token);
             if (test.IsCancellationRequested)
             {
                 return;
             }
 
-            _lastValue = value;
-            _lastValueKey = SourceKey(input);
+            _lastResults = results;
+            _lastSourceKey = SourceKey(input);
             _lastReading = reading;
+            if (reading.Values.Any(value => value.Number is not null))
+            {
+                _previewHistory.Add(new HistoryPoint(reading.Time, reading.Values.Select(value => value.Number).ToList()));
+                if (_previewHistory.Count > WidgetEngine.HistoryLength)
+                {
+                    _previewHistory.RemoveAt(0);
+                }
+            }
+
             ShowPreview(WidgetService.Preview(input, _widget?.Id), reading);
+            var editors = ValueEditors;
+            for (var index = 0; index < editors.Count; index++)
+            {
+                editors[index].ShowReading(reading.Values.ElementAtOrDefault(index));
+            }
+
             _previewState.Text = reading.Status == WidgetStatus.Error
-                ? $"Die Quelle antwortet nicht: {reading.Error}"
-                : $"Gelesen um {reading.Time.ToLocalTime():HH:mm:ss} · {reading.Text}";
+                ? $"Die Quellen antworten nicht: {reading.Error}"
+                : $"Gelesen um {reading.Time.ToLocalTime():HH:mm:ss} · {reading.Text}{(IsLocal() ? " · liest alle 2 s neu, solange die Seite offen ist" : "")}";
         }
         catch (BusinessException exception)
         {
-            _previewState.Text = exception.Message;
-            PageLayout.ShowError(this, _tabs, _message, exception);
+            if (!quiet)
+            {
+                _previewState.Text = exception.Message;
+                ShowError(exception);
+            }
         }
         catch (OperationCanceledException)
         {
             // a newer test runs
+        }
+        finally
+        {
+            if (_test == test)
+            {
+                _test = null;
+            }
+        }
+    }
+
+    /// <summary>The error at its field: the value that holds it unfolds, its tab shows.</summary>
+    private void ShowError(BusinessException exception)
+    {
+        var field = exception.Field ?? "";
+        var dot = field.IndexOf('.', StringComparison.Ordinal);
+        if (field.StartsWith("Value", StringComparison.Ordinal) && dot > 5 && int.TryParse(field[5..dot], out var index)
+            && ValueEditors.ElementAtOrDefault(index) is { } editor)
+        {
+            editor.IsExpanded = true;
+        }
+
+        PageLayout.ShowError(this, _tabs, _message, exception);
+    }
+
+    private ValueEditor AddValue(WidgetValue value)
+    {
+        var editor = new ValueEditor(_values.Children.Count);
+        editor.Load(value);
+        editor.Changed += (_, _) => PreviewNow();
+        editor.SourceChanged += (_, _) => OnSourceChanged();
+        editor.MoveRequested += (_, delta) => MoveValue(editor, delta);
+        editor.RemoveRequested += (_, _) =>
+        {
+            _values.Children.Remove(editor);
+            Renumber();
+            OnSourceChanged();
+        };
+        editor.NewConnectionRequested += async (_, kind) => await NewConnectionAsync(kind);
+        _values.Children.Add(editor);
+        Renumber();
+        return editor;
+    }
+
+    private void MoveValue(ValueEditor editor, int delta)
+    {
+        var index = _values.Children.IndexOf(editor);
+        var target = Math.Clamp(index + delta, 0, _values.Children.Count - 1);
+        if (target == index)
+        {
+            return;
+        }
+
+        _values.Children.RemoveAt(index);
+        _values.Children.Insert(target, editor);
+        Renumber();
+        OnSourceChanged();
+    }
+
+    private void Renumber()
+    {
+        var editors = ValueEditors;
+        for (var index = 0; index < editors.Count; index++)
+        {
+            editors[index].Index = index;
+            editors[index].SetMoveButtons(index > 0, index < editors.Count - 1, editors.Count > 1);
+        }
+
+        _addValue.IsEnabled = editors.Count < WidgetService.MaxValues;
+        ApplyVisibility();
+    }
+
+    private void PreviewNow()
+    {
+        if (!_loading)
+        {
+            _previewTimer.Stop();
+            UpdatePreview();
         }
     }
 
@@ -506,7 +607,7 @@ public sealed class WidgetForm : UserControl
         _previewTimer.Start();
     }
 
-    /// <summary>The preview with the look as it is now: the last answer of the source made again with the new look (no source asked).</summary>
+    /// <summary>The preview with the look as it is now: the last answers of the sources made again with the new look (no source asked).</summary>
     private void UpdatePreview()
     {
         WidgetInput input;
@@ -521,15 +622,31 @@ public sealed class WidgetForm : UserControl
             return;
         }
 
-        var reading = _lastValue is { } value && _lastValueKey == SourceKey(input) ? WidgetFormat.Compose(preview, value, AppClock.UtcNow)
-            : _lastReading is { } last && _lastValueKey.Length == 0 ? last
-            : new WidgetReading { WidgetId = preview.Id, Segments = [new ReadingSegment(preview.Look.Label.Length > 0 ? preview.Look.Label : "Jetzt testen", WidgetColor.Muted)] };
+        WidgetReading reading;
+        if (_lastResults is { } results && _lastSourceKey == SourceKey(input) && results.Count == preview.Values.Count)
+        {
+            reading = WidgetFormat.Compose(preview, results.Select((result, index) => result with { Value = preview.Values[index] }).ToList(), AppClock.UtcNow);
+        }
+        else if (_lastReading is { } last && _lastSourceKey.Length == 0)
+        {
+            reading = last;
+        }
+        else
+        {
+            reading = new WidgetReading
+            {
+                WidgetId = preview.Id,
+                Segments = [new ReadingSegment(preview.Look.Label.Length > 0 ? preview.Look.Label : "Jetzt testen", WidgetColor.Muted)],
+                Values = preview.Values.Select(value => new ValueReading { Label = value.Label, Text = "…", Color = WidgetColor.Muted }).ToList(),
+            };
+        }
+
         ShowPreview(preview, reading);
     }
 
     private void ShowPreview(Widget widget, WidgetReading reading)
     {
-        var history = _widget is not null ? WidgetEngine.HistoryOf(_widget.Id) : [];
+        IReadOnlyList<HistoryPoint> history = _previewHistory.ToList();
         _preview.Show([widget], _ => reading, _ => history);
     }
 
@@ -541,12 +658,13 @@ public sealed class WidgetForm : UserControl
             return;
         }
 
-        _lastValue = null;
+        _lastResults = null;
         _lastReading = null;
-        _lastValueKey = "";
-        if (SelectedSource is WidgetSource.System or WidgetSource.Clock)
+        _lastSourceKey = "";
+        _previewHistory.Clear();
+        if (IsLocal())
         {
-            _ = TestAsync();
+            _ = TestAsync(quiet: true);
         }
         else
         {
@@ -554,34 +672,23 @@ public sealed class WidgetForm : UserControl
         }
     }
 
-    /// <summary>Only the fields of the chosen source (and within it: of the chosen kind) show.</summary>
+    /// <summary>Every value comes from this computer or the clock: reading costs nothing, the preview reads again and again.</summary>
+    private bool IsLocal() => ValueEditors.Count > 0 && ValueEditors.All(editor => editor.Source is WidgetSource.System or WidgetSource.Clock);
+
+    /// <summary>Only the settings of the chosen control show; the secret header only with a web value that sends one.</summary>
     private void ApplyVisibility()
     {
-        var source = SelectedSource;
-        foreach (var (kind, panel) in _sourcePanels)
-        {
-            panel.IsVisible = kind == source;
-        }
-
-        var metric = (SystemMetric)Math.Max(0, _metric.SelectedIndex);
-        _targetField.IsVisible = metric is SystemMetric.Disk or SystemMetric.Network;
-        (_targetField.Label, _target.Watermark) = metric == SystemMetric.Network
-            ? ("Netzwerkadapter", "leer: alle Adapter zusammen (z. B. Ethernet, WLAN)")
-            : ("Laufwerk", OperatingSystem.IsWindows() ? @"leer: das Systemlaufwerk (z. B. D:\)" : "leer: die Startfestplatte (z. B. /Volumes/Daten)");
-        var mode = (HomeAssistantMode)Math.Max(0, _haMode.SelectedIndex);
-        _entitiesField.IsVisible = mode != HomeAssistantMode.Count;
-        _domainField.IsVisible = _countedStateField.IsVisible = mode == HomeAssistantMode.Count;
-        _attributeField.IsVisible = mode == HomeAssistantMode.State;
-        var ownAddress = ConnectionOf(_webConnection) == Guid.Empty;
-        _headerNameField.IsVisible = ownAddress;
-        _headerValueField.IsVisible = ownAddress && (_headerName.Text ?? "").Trim().Length > 0;
+        var visual = _visual.SelectedItem is WidgetVisual chosen ? chosen : WidgetVisual.Text;
+        _graphStyleField.IsVisible = _graphPointsField.IsVisible = _sharedScale.IsVisible = visual == WidgetVisual.Graph;
+        _chartWidthField.IsVisible = visual is WidgetVisual.Graph or WidgetVisual.Bars;
+        _thicknessField.IsVisible = visual is WidgetVisual.Graph or WidgetVisual.Bars or WidgetVisual.Gauge;
+        _textPlacementField.IsVisible = visual is WidgetVisual.Graph or WidgetVisual.Bars or WidgetVisual.Gauge or WidgetVisual.Switch;
+        _thicknessField.Label = visual == WidgetVisual.Graph ? "Linienstärke (Pixel)" : visual == WidgetVisual.Bars ? "Höhe eines Balkens (Pixel)" : "Stärke des Rings (Pixel)";
+        _headerValueField.IsVisible = ValueEditors.Any(editor => editor.HasOwnHeader);
         var untrusted = _widget is { } widget && ScriptTrust.CodeOf(widget).Count > 0 && !ScriptTrust.IsTrusted(widget);
-        _trust.IsVisible = untrusted && source == WidgetSource.Script && !AccessPolicy.AreScriptsDisabled;
-        _secondColor.IsEnabled = source is WidgetSource.System or WidgetSource.UniFi or WidgetSource.Web or WidgetSource.Script;
+        _trust.IsVisible = untrusted && !AccessPolicy.AreScriptsDisabled;
         SchedulePreview();
     }
-
-    private WidgetSource SelectedSource => Sources[Math.Max(0, _source.SelectedIndex)];
 
     private void Trust()
     {
@@ -594,7 +701,7 @@ public sealed class WidgetForm : UserControl
         {
             WidgetService.TrustScripts(_widget.Id);
             _widget = WidgetService.Get(_widget.Id);
-            _message.Show("Das Skript läuft jetzt auch auf diesem Computer.", InfoSeverity.Success);
+            _message.Show("Die Skripte laufen jetzt auch auf diesem Computer.", InfoSeverity.Success);
             ApplyVisibility();
         }
         catch (BusinessException exception)
@@ -618,41 +725,14 @@ public sealed class WidgetForm : UserControl
         _addQuickAction.IsEnabled = _quickActions.Children.Count < WidgetService.MaxQuickActions;
     }
 
-    /// <summary>The data sources of each kind, in the choices of the source panels (the web choice also offers "none").</summary>
-    private void LoadConnections()
+    private async Task NewConnectionAsync(ConnectionKind kind)
     {
-        _haConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.HomeAssistant).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
-        _unifiConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.UniFi).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
-        _webConnection.ItemsSource = new[] { new ConnectionChoice(Guid.Empty, "Keine – eigene Adresse") }
-            .Concat(ConnectionService.OfKind(ConnectionKind.Web).Select(connection => new ConnectionChoice(connection.Id, connection.Name))).ToList();
-    }
-
-    private static void SelectConnection(ComboBox box, Guid id)
-    {
-        var choices = box.ItemsSource?.Cast<ConnectionChoice>().ToList() ?? [];
-        box.SelectedItem = choices.FirstOrDefault(choice => choice.Id == id) ?? (id == Guid.Empty ? choices.FirstOrDefault(choice => choice.Id == Guid.Empty) : null);
-    }
-
-    private static Guid ConnectionOf(ComboBox box) => box.SelectedItem is ConnectionChoice choice ? choice.Id : Guid.Empty;
-
-    private Control ConnectionRow(ComboBox box, ConnectionKind kind, bool optional = false)
-    {
-        AutomationProperties.SetName(box, $"Datenquelle {Texts.ConnectionKindName(kind)}");
-        var add = PageLayout.Button("plus", "Neue Datenquelle …");
-        add.Click += async (_, _) =>
+        if (await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Neue Datenquelle anlegen?",
+                "Das Widget ist noch nicht gespeichert. Speichere es zuerst – oder lege die Datenquelle jetzt an und komm danach hierher zurück.", "Datenquelle anlegen")
+            && Ui.WindowOf(this) is MainWindow window)
         {
-            if (await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Neue Datenquelle anlegen?",
-                    "Das Widget ist noch nicht gespeichert. Speichere es zuerst – oder lege die Datenquelle jetzt an und komm danach hierher zurück.", "Datenquelle anlegen")
-                && Ui.WindowOf(this) is MainWindow window)
-            {
-                window.ShowNewConnection(kind);
-            }
-        };
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), ColumnSpacing = 8 };
-        row.Children.Add(box);
-        Grid.SetColumn(add, 1);
-        row.Children.Add(add);
-        return FormFields.Field("Datenquelle", row, "Connection", optional ? "Optional: Adresse, Header und Schlüssel kommen dann von ihr." : null);
+            window.ShowNewConnection(kind);
+        }
     }
 
     private static Control Labelled(string label, Control control) => new StackPanel
@@ -662,27 +742,17 @@ public sealed class WidgetForm : UserControl
         Children = { new TextBlock { Text = label, FontSize = MatTokens.Type.FsSm }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted"), control },
     };
 
-    /// <summary>What the source depends on (the preview may reuse the last answer as long as this stays).</summary>
-    private static string SourceKey(WidgetInput input) => System.Text.Json.JsonSerializer.Serialize(new object[]
+    private static Control Spaced(Control control)
     {
-        input.Source, input.System, input.HomeAssistant, input.UniFi, input.Web, input.Script, input.Ping, input.Clock,
-    });
-
-    private void CheckThresholds()
-    {
-        foreach (var box in new[] { _warning, _critical })
-        {
-            if ((box.Text ?? "").Trim().Length > 0 && ParseThreshold(box.Text) is null)
-            {
-                throw new BusinessException("Eine Schwelle ist eine Zahl (z. B. 75 oder 1,5).", "Thresholds");
-            }
-        }
+        control.Margin = new Thickness(0, 0, 14, 0);
+        return control;
     }
 
-    private static double? ParseThreshold(string? text) =>
-        (text ?? "").Trim() is { Length: > 0 } value && double.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
-
-    private static string Number(double? value) => value is { } number ? number.ToString("0.##", WidgetFormat.German) : "";
+    /// <summary>What the sources depend on (the preview may reuse the last answers as long as this stays).</summary>
+    private static string SourceKey(WidgetInput input) => System.Text.Json.JsonSerializer.Serialize(new object[]
+    {
+        input.Values.Select(value => value with { Label = "", Look = new ValueLook() }).ToList(), input.WebSecret,
+    });
 
     private async Task DeleteAsync()
     {
@@ -705,12 +775,6 @@ public sealed class WidgetForm : UserControl
         {
             _message.Show(exception.Message, InfoSeverity.Error);
         }
-    }
-
-    /// <summary>A data source in a choice.</summary>
-    private sealed record ConnectionChoice(Guid Id, string Name)
-    {
-        public override string ToString() => Name;
     }
 }
 

@@ -42,8 +42,8 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-widgets", "main-widget", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-bar",
-        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-menu", "toast",
+        "main-widgets", "main-widget", "main-widget-values", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-bar",
+        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-menu", "toast",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -201,7 +201,8 @@ internal static class Snapshot
 
         var widgets = WidgetService.List();
         var wan = widgets.First(widget => widget.TemplateId == "unifi-wan");
-        var script = widgets.First(widget => widget.Source == WidgetSource.Script);
+        var script = widgets.First(widget => widget.PrimarySource == WidgetSource.Script);
+        var cpu = widgets.First(widget => widget.TemplateId == "cpu-load");
         foreach (var (name, show) in new (string, Action)[]
                  {
                      ("widgets", () =>
@@ -210,9 +211,14 @@ internal static class Snapshot
                          window.WidgetsPage.Table.SelectedItem = window.WidgetsPage.Widgets.First(widget => widget.Id == wan.Id);
                      }),
                      ("widget", () => window.ShowWidget(wan.Id)),
-                     ("widget-look", () =>
+                     ("widget-values", () =>
                      {
                          window.ShowWidget(wan.Id);
+                         window.WidgetsPage.Form.Tabs.SelectedIndex = 1;
+                     }),
+                     ("widget-look", () =>
+                     {
+                         window.ShowWidget(cpu.Id);
                          window.WidgetsPage.Form.Tabs.SelectedIndex = 2;
                      }),
                      ("widget-script", () =>
@@ -301,6 +307,13 @@ internal static class Snapshot
         Settle(popup, waitLonger: true);
         Save(popup, folder, $"widget-window-{theme}.png", report);
         popup.CloseOnce();
+
+        var room = WidgetService.List().First(widget => widget.TemplateId == "ha-room");
+        var roomWindow = new Bar.WidgetWindow(room.Id);
+        roomWindow.Show();
+        Settle(roomWindow, waitLonger: true);
+        Save(roomWindow, folder, $"widget-room-{theme}.png", report);
+        roomWindow.CloseOnce();
 
         var menu = new Bar.WidgetMenuWindow(wan.Id, () => { });
         menu.Show();
