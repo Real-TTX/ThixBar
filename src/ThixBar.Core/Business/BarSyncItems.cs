@@ -87,9 +87,9 @@ internal static class BarSyncItems
             // a copy of 0.1 (from "widgets", or passed on unchanged) cannot carry values or controls: the widget of today here stays
             if (!fromLegacy)
             {
-                // "widgets2" keeps that newer copy and would refuse this widget's older stamp again and again: stamped after it, it goes up
-                var stamp = AppClock.Stamp();
-                BarStore.Save(localWidget with { UpdateDate = stamp > item.UpdatedAt ? stamp : item.UpdatedAt.AddMilliseconds(1) });
+                // "widgets2" keeps that newer copy and would refuse this widget's older stamp again and again: stamped just after it (not "now":
+                // a later change or deletion made elsewhere still wins), it goes up
+                BarStore.Save(localWidget with { UpdateDate = item.UpdatedAt.AddMilliseconds(1) });
             }
 
             return;
