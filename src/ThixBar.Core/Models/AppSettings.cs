@@ -90,6 +90,12 @@ public sealed record CloudSettings
     /// <summary>The highest revision of the account this computer has applied.</summary>
     public long LastRevision { get; init; }
 
+    /// <summary>The format of the items this computer read until now (0 or 1: ThixBar 0.1, which did not know "widgets2").</summary>
+    public int SyncFormat { get; init; }
+
+    /// <summary>Widgets with values in "widgets2" (since the controls of December 2026).</summary>
+    public const int CurrentSyncFormat = 2;
+
     /// <summary>The device token, protected for this user (Windows DPAPI); on macOS it lives in the Keychain.</summary>
     public string ProtectedToken { get; init; } = "";
 

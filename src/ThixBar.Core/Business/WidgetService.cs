@@ -39,7 +39,10 @@ public static class WidgetService
 
     public static bool IsHiddenHere(Guid id) => SettingsService.Get().HiddenWidgets.Contains(id);
 
-    public static Widget Create(WidgetInput input)
+    public static Widget Create(WidgetInput input) => Create(input, copyOf: null);
+
+    /// <summary>Creates a widget; a copy (<paramref name="copyOf"/>) trusts only the code its original was trusted with on this computer.</summary>
+    private static Widget Create(WidgetInput input, Widget? copyOf)
     {
         AccessPolicy.EnsureConfigurationEditable();
         var checkedInput = Validate(input, null);
@@ -47,7 +50,7 @@ public static class WidgetService
         var position = List().Select(widget => widget.Position + 1).DefaultIfEmpty(0).Max();
         var widget = Apply(new Widget { CreateDate = now, Position = position }, checkedInput) with { UpdateDate = now };
         BarStore.Save(widget);
-        SaveDeviceData(widget, checkedInput);
+        SaveDeviceData(widget, checkedInput, copyOf);
         DataEvents.Raise(EntityKind.Widget, widget.Id);
         return Get(widget.Id)!;
     }
@@ -59,7 +62,7 @@ public static class WidgetService
         var checkedInput = Validate(input, id);
         var widget = Apply(existing, checkedInput) with { UpdateDate = AppClock.Stamp() };
         BarStore.Save(widget);
-        SaveDeviceData(widget, checkedInput);
+        SaveDeviceData(widget, checkedInput, existing);
         DataEvents.Raise(EntityKind.Widget, id);
         return Get(id)!;
     }
@@ -87,7 +90,7 @@ public static class WidgetService
             name = $"{widget.Name} (Kopie {number})";
         }
 
-        var copy = Create(ToInput(widget) with { Name = name });
+        var copy = Create(ToInput(widget) with { Name = name }, copyOf: widget);
         return MoveTo(copy.Id, List().ToList().FindIndex(other => other.Id == id) + 1);
     }
 
@@ -189,7 +192,8 @@ public static class WidgetService
     public static Guid HomeAssistantOf(Widget widget, WidgetAction action) =>
         action.ConnectionId != Guid.Empty
             ? action.ConnectionId
-            : widget.Values.FirstOrDefault(value => value.Source == WidgetSource.HomeAssistant)?.HomeAssistant.ConnectionId ?? Guid.Empty;
+            : widget.Values.FirstOrDefault(value => value.Source == WidgetSource.HomeAssistant)?.HomeAssistant.ConnectionId
+              ?? (ConnectionService.OfKind(ConnectionKind.HomeAssistant) is [var only] ? only.Id : Guid.Empty);
 
     /// <summary>
     /// A widget as the form has it, checked but not saved (the live preview and "Jetzt testen" read it). The id is the widget's, or a new one.
@@ -197,7 +201,8 @@ public static class WidgetService
     public static Widget Preview(WidgetInput input, Guid? id)
     {
         var checkedInput = Validate(input, id, checkName: false);
-        return Apply(new Widget { Id = id ?? Guid.Empty, CreateDate = AppClock.UtcNow, UpdateDate = AppClock.UtcNow }, checkedInput);
+        // no time of its own: the widths a preview keeps stay the same from one preview to the next
+        return Apply(new Widget { Id = id ?? Guid.Empty }, checkedInput);
     }
 
     /// <summary>The device data of a widget go (it was deleted here or in the cloud).</summary>
@@ -556,17 +561,22 @@ public static class WidgetService
 
         var target = action.Target.Trim();
         var argument = action.Argument.Trim();
-        var hasHomeAssistant = action.ConnectionId != Guid.Empty || values.Any(value => value.Source == WidgetSource.HomeAssistant);
+        // the data source of the action, of a Home Assistant value – or the only one there is (a widget of 0.1 called services without a value of
+        // its own); the same rule as when the action runs (HomeAssistantOf)
+        var hasHomeAssistant = action.ConnectionId != Guid.Empty || values.Any(value => value.Source == WidgetSource.HomeAssistant)
+                               || ConnectionService.OfKind(ConnectionKind.HomeAssistant).Count == 1;
         switch (action.Kind)
         {
             case ActionKind.OpenUrl when !IsWebAddress(target):
                 throw new BusinessException("Bitte eine Web-Adresse für die Aktion angeben (https://…).", field);
             case ActionKind.HomeAssistantService when !IsServiceName(target):
                 throw new BusinessException("Bitte einen Dienst angeben (z. B. light.toggle oder scene.turn_on).", field);
-            case ActionKind.HomeAssistantService or ActionKind.ToggleEntity when argument.Length > 0 && argument != "all" && !IsEntityId(argument):
+            case ActionKind.HomeAssistantService when argument.Length > 0 && argument != "all" && !IsEntityId(argument):
                 throw new BusinessException($"„{argument}“ ist keine Entität.", field);
+            case ActionKind.ToggleEntity when argument.Length > 0 && !IsEntityId(argument):
+                throw new BusinessException($"„{argument}“ ist keine Entität (geschaltet wird eine, z. B. light.kueche).", field);
             case ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard when !hasHomeAssistant:
-                throw new BusinessException("Diese Aktion braucht eine Home-Assistant-Datenquelle (ein Wert von Home Assistant oder die Datenquelle der Aktion).", field);
+                throw new BusinessException("Diese Aktion braucht eine Home-Assistant-Datenquelle: einen Wert von Home Assistant, die Datenquelle der Aktion – oder genau eine Home-Assistant-Datenquelle.", field);
             case ActionKind.ToggleEntity when argument.Length == 0 && !values.Any(IsSwitchable):
                 throw new BusinessException("Bitte die Entität angeben, die geschaltet wird (z. B. light.kueche).", field);
             case ActionKind.HomeAssistantDashboard when target.Any(char.IsWhiteSpace):
@@ -633,6 +643,7 @@ public static class WidgetService
 
     private static Widget Apply(Widget widget, WidgetInput input) => widget with
     {
+        Legacy = false,
         Name = input.Name,
         Description = input.Description,
         IsEnabled = input.IsEnabled,
@@ -645,8 +656,11 @@ public static class WidgetService
         QuickActions = input.QuickActions,
     };
 
-    /// <summary>What belongs to this computer: the secret header, and the trust of the code written here.</summary>
-    private static void SaveDeviceData(Widget widget, WidgetInput input)
+    /// <summary>
+    /// What belongs to this computer: the secret header, and the trust of the code written here – new or changed code (the person wrote it in
+    /// the form); code the widget had before (<paramref name="before"/>: the stored widget, or the original of a copy) only when it was trusted.
+    /// </summary>
+    private static void SaveDeviceData(Widget widget, WidgetInput input, Widget? before)
     {
         if (input.WebSecret.Length > 0)
         {
@@ -657,9 +671,6 @@ public static class WidgetService
             SecretService.Forget(WebSecretKey(widget.Id));
         }
 
-        if (ScriptTrust.CodeOf(widget).Count > 0)
-        {
-            ScriptTrust.Trust(widget);
-        }
+        ScriptTrust.TrustWrittenHere(widget, before);
     }
 }

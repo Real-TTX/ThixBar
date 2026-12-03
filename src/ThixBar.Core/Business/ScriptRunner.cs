@@ -27,7 +27,7 @@ public static partial class ScriptRunner
         }
         else
         {
-            ScriptTrust.EnsureAllowed(widget.Id, options.Code);
+            ScriptTrust.EnsureAllowed(widget.Id, ScriptTrust.Normalized(options.Code));
         }
 
         var last = WidgetEngine.ReadingOf(widget.Id)?.Text ?? "";

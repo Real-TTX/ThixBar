@@ -22,6 +22,10 @@ internal sealed class MenuBarHost : IDisposable
 {
     private readonly Action<Guid, bool, BarAnchor> _clicked;
     private readonly Dictionary<string, byte[]> _icons = [];
+
+    /// <summary>Light or dark as each entry was drawn last (a change of the menu bar draws it again).</summary>
+    private readonly Dictionary<Guid, bool> _drawnDark = [];
+    private readonly Avalonia.Threading.DispatcherTimer _appearance = new() { Interval = TimeSpan.FromSeconds(30) };
     private IReadOnlyList<Guid> _order = [];
     private bool _wanted;
     private int _rebuildPosted;
@@ -33,6 +37,43 @@ internal sealed class MenuBarHost : IDisposable
         WidgetEngine.ReadingChanged += OnReading;
         WidgetEngine.WidgetsChanged += OnWidgets;
         SettingsService.Changed += OnSettings;
+        // the system's light / dark at once; the menu bar's own (it follows the wallpaper) every half minute
+        if (Application.Current?.PlatformSettings is { } platform)
+        {
+            platform.ColorValuesChanged += OnColors;
+        }
+
+        _appearance.Tick += (_, _) => RedrawChangedAppearance();
+        _appearance.Start();
+    }
+
+    private void OnColors(object? sender, Avalonia.Platform.PlatformColorValues values) => Ui.Post(RedrawChangedAppearance);
+
+    /// <summary>Draws again the entries whose light / dark the menu bar changed since they were drawn.</summary>
+    private void RedrawChangedAppearance()
+    {
+        if (!_wanted)
+        {
+            return;
+        }
+
+        foreach (var widget in WidgetEngine.Widgets.Where(widget => _drawnDark.ContainsKey(widget.Id)))
+        {
+            bool? dark;
+            try
+            {
+                dark = MacStatusItems.IsDark(widget.Id);
+            }
+            catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException or System.Runtime.InteropServices.MarshalDirectiveException)
+            {
+                return;
+            }
+
+            if (dark is { } now && now != _drawnDark[widget.Id])
+            {
+                Set(widget, WidgetEngine.ReadingOf(widget.Id));
+            }
+        }
     }
 
     public void SetWanted(bool wanted)
@@ -47,6 +88,13 @@ internal sealed class MenuBarHost : IDisposable
         WidgetEngine.ReadingChanged -= OnReading;
         WidgetEngine.WidgetsChanged -= OnWidgets;
         SettingsService.Changed -= OnSettings;
+        if (Application.Current?.PlatformSettings is { } platform)
+        {
+            platform.ColorValuesChanged -= OnColors;
+        }
+
+        _appearance.Stop();
+        _drawnDark.Clear();
         MacStatusItems.RemoveAll();
     }
 
@@ -84,6 +132,7 @@ internal sealed class MenuBarHost : IDisposable
         if (!order.SequenceEqual(_order))
         {
             MacStatusItems.RemoveAll();
+            _drawnDark.Clear();
             _order = order;
         }
 
@@ -95,7 +144,19 @@ internal sealed class MenuBarHost : IDisposable
 
     private void Set(Widget widget, WidgetReading? reading)
     {
+        // light or dark as the menu bar draws this entry (it follows the wallpaper too), else as the system says
         var dark = Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant == Avalonia.Platform.PlatformThemeVariant.Dark;
+        try
+        {
+            MacStatusItems.Ensure(widget.Id);
+            dark = MacStatusItems.IsDark(widget.Id) ?? dark;
+        }
+        catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException or System.Runtime.InteropServices.MarshalDirectiveException)
+        {
+            Core.Infrastructure.Log.Error("The menu bar entry could not be read", exception);
+        }
+
+        _drawnDark[widget.Id] = dark;
         if (widget.Look.Visual != WidgetVisual.Text && reading is not null && reading.Status != WidgetStatus.Paused)
         {
             SetPicture(widget, reading, dark);
@@ -121,13 +182,18 @@ internal sealed class MenuBarHost : IDisposable
     private static void SetPicture(Widget widget, WidgetReading reading, bool dark)
     {
         const double height = 22;
-        var chip = new WidgetChip { Dark = dark, Height = height };
-        chip.Show(widget, reading, WidgetEngine.HistoryOf(widget.Id), WidgetStyle.Plain, SettingsService.Get().FontSize);
-        chip.Measure(new Size(double.PositiveInfinity, height));
-        var width = Math.Ceiling(Math.Max(8, chip.DesiredSize.Width));
-        chip.Arrange(new Rect(0, 0, width, height));
+        var chip = new WidgetChip { Dark = dark };
+        // the bar's font, at most 12; the chip takes the height it needs (three values on top of each other, a ring, an own font size) and is
+        // made smaller to fit the 22 points of the menu bar – never cut
+        chip.Show(widget, reading, WidgetEngine.HistoryOf(widget.Id), WidgetStyle.Plain, Math.Min(SettingsService.Get().FontSize, 12));
+        chip.MinHeight = 0;
+        chip.Padding = new Thickness(2, 1);
+        var box = new Avalonia.Controls.Viewbox { Child = chip, Stretch = Avalonia.Media.Stretch.Uniform, StretchDirection = Avalonia.Media.StretchDirection.DownOnly, Height = height };
+        box.Measure(new Size(double.PositiveInfinity, height));
+        var width = Math.Ceiling(Math.Max(8, box.DesiredSize.Width));
+        box.Arrange(new Rect(0, 0, width, height));
         using var bitmap = new RenderTargetBitmap(new PixelSize((int)(width * 2), (int)(height * 2)), new Vector(192, 192));
-        bitmap.Render(chip);
+        bitmap.Render(box);
         using var stream = new MemoryStream();
         bitmap.Save(stream);
         try

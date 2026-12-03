@@ -253,6 +253,16 @@ public sealed class CoreTests : IDisposable
         Assert.Equal([WidgetColor.Green, WidgetColor.Blue], widget.Values.Select(value => value.Look.Color));
         Assert.Equal((100.0, (double?)null, 1), (widget.Values[0].Look.WarningAbove!.Value, widget.Values[1].Look.WarningAbove, widget.Values[0].Look.Decimals));
         Assert.Equal((WidgetVisual.Graph, 34, "Netz", true), (widget.Look.Visual, widget.Look.ChartWidth, widget.Look.Label, widget.Look.Compact));
+        Assert.True(widget.Legacy);
+
+        // a script of 0.1 that printed value2: one value, each answer its part of the format
+        var script = (Widget)BarStore.Deserialize(EntityKind.Widget, """
+            {"id":"7a1d0c52-2b0a-4f44-9d2d-0f2b6c1d1e22","name":"Klima","source":"Script","script":{"shell":"PowerShell","code":"x"},
+             "look":{"format":"{value} °C|{value2} %","decimals":0}}
+            """)!;
+        Assert.Equal("{value} °C|{value} %", script.Values.Single().Look.Format);
+        var climate = WidgetFormat.Compose(script, [new(script.Values[0], [new SourceValue { Value = 21 }, new SourceValue { Value = 55 }])], AppClock.UtcNow);
+        Assert.Equal("21 °C 55 %", climate.Text);
 
         var web = """
             {"id":"6f1d0c52-2b0a-4f44-9d2d-0f2b6c1d1e11","name":"Wetter","source":"Web","web":{"url":"https://api.test/status","jsonPath":"count","secondJsonPath":"data.state"},
@@ -268,6 +278,47 @@ public sealed class CoreTests : IDisposable
         var today = WidgetService.Create(Widget("Heute", Cpu(new() { Color = WidgetColor.FromRgb(1, 2, 3) })));
         var stored = BarStore.ReadData(EntityKind.Widget, today.Id)!;
         Assert.Equal(JsonSerializer.Serialize(today.Values, BarStore.Json), JsonSerializer.Serialize(((Widget)BarStore.Deserialize(EntityKind.Widget, stored)!).Values, BarStore.Json));
+        Assert.False(today.Legacy);
+    }
+
+    [Fact]
+    public void A_value_keeps_its_curve_when_a_drive_goes_or_another_value_fails()
+    {
+        var widget = WidgetService.Preview(Widget("Laufwerke", Computer(SystemMetric.Disk, "*"), Cpu()), null);
+        var drives = WidgetFormat.Compose(widget,
+        [
+            new(widget.Values[0], [new SourceValue { Label = "C:", Value = 60 }, new SourceValue { Label = "D:", Value = 20 }]),
+            new(widget.Values[1], [new SourceValue { Value = 7 }]),
+        ], AppClock.UtcNow);
+        Assert.Equal(["0:C:", "0:D:", "1"], drives.Values.Select(value => value.Key));
+        Assert.Equal([0, 0, 1], drives.Values.Select(value => value.ValueIndex));
+        var point = HistoryPoint.Of(drives);
+        Assert.Equal((60.0, 20.0, 7.0), (point["0:C:"]!.Value, point["0:D:"]!.Value, point["1"]!.Value));
+
+        // D: unplugged, then the drives fail: the processor's curve stays its own
+        var onlyC = HistoryPoint.Of(WidgetFormat.Compose(widget, [new(widget.Values[0], [new SourceValue { Label = "C:", Value = 61 }]), new(widget.Values[1], [new SourceValue { Value = 8 }])], AppClock.UtcNow));
+        Assert.Equal((8.0, (double?)null), (onlyC["1"]!.Value, onlyC["0:D:"]));
+        var failed = WidgetFormat.Compose(widget, [new(widget.Values[0], [], "kaputt"), new(widget.Values[1], [new SourceValue { Value = 9 }])], AppClock.UtcNow);
+        Assert.Equal(["0", "1"], failed.Values.Select(value => value.Key));
+        Assert.Equal(9.0, HistoryPoint.Of(failed)["1"]!.Value);
+    }
+
+    [Fact]
+    public async Task The_processor_load_is_measured_once_for_all_who_ask_at_the_same_time()
+    {
+        SystemStats.ForTests = null;
+        var loads = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(SystemStats.CpuLoad)));
+        Assert.All(loads, load => Assert.InRange(load, 0, 100));
+        Assert.Single(loads.Distinct());
+    }
+
+    [Fact]
+    public void Formats_of_0_1_are_split_by_their_placeholders()
+    {
+        Assert.Equal(("↓ {value} {unit}", "↑ {value} {unit}"), WidgetUpgrade.SplitFormat("↑ {value2} {unit}|↓ {value} {unit}"));
+        Assert.Equal(("{value} /", "{value} {unit}"), WidgetUpgrade.SplitFormat("{value} / {value2} {unit}"));
+        Assert.Equal(("CPU {value} %", ""), WidgetUpgrade.SplitFormat("CPU|{value} %"));
+        Assert.Equal(("", ""), WidgetUpgrade.SplitFormat(""));
     }
 
     [Theory]
@@ -520,6 +571,27 @@ public sealed class CoreTests : IDisposable
         Assert.Equal("22:32", tokyo.Text);
     }
 
+    [Fact]
+    public async Task Numbers_in_exponent_notation_are_read_as_numbers()
+    {
+        Assert.Equal(0.0015, JsonPath.PlainNumber("1.5e-3"));
+        Assert.Null(JsonPath.PlainNumber("21,5 °C"));
+        _data.Server.RestBody = """{"small":"1.5e-3","big":2E3}""";
+        var reading = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Widget("Exp",
+            Web(new() { Url = "https://api.test/status", JsonPath = "small" }, new() { Decimals = 4 }),
+            Web(new() { Url = "https://api.test/status", JsonPath = "big" })), null));
+        Assert.Equal((0.0015, 2000.0), (reading.Value!.Value, reading.Value2!.Value));
+    }
+
+    [Fact]
+    public void A_dashboard_opens_only_a_web_address_of_its_data_source()
+    {
+        var home = _data.AddHomeAssistant();
+        // as if a data source of another device (through the cloud) had another kind of address
+        BarStore.Save(ConnectionService.Get(home.Id)! with { Url = "file:///C:/Windows" }, SyncState.Synced);
+        Assert.Throws<BusinessException>(() => HomeAssistantEntities.Dashboard(home.Id, ""));
+    }
+
     // ---- Scripts and their trust ---------------------------------------------------------------------------------------------
 
     [Fact]
@@ -594,6 +666,40 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void Saving_or_copying_a_widget_from_another_device_trusts_only_the_code_written_here()
+    {
+        // as it came from the cloud: line ends of Windows, a program with spaces around it
+        var foreign = new Widget
+        {
+            Name = "Fremd", Values = [Script("Get-Secret\r\nGet-More\r\n"), Cpu()], CreateDate = AppClock.UtcNow, UpdateDate = AppClock.UtcNow,
+            QuickActions = [new() { Kind = ActionKind.OpenProgram, Label = "Start", Target = " evil.exe ", Argument = " -x " }],
+        };
+        BarStore.Save(foreign, SyncState.Synced);
+        Assert.False(ScriptTrust.IsTrusted(foreign));
+
+        // only the interval changed (the menu of the widget): the code is the same – still not trusted
+        Assert.False(ScriptTrust.IsTrusted(WidgetService.Update(foreign.Id, WidgetService.ToInput(foreign) with { IntervalSeconds = 120 })));
+
+        // a copy: untrusted like its original
+        var copy = WidgetService.Duplicate(foreign.Id);
+        Assert.False(ScriptTrust.IsTrusted(copy));
+
+        // saved here without touching its script (a new name): still untrusted
+        var renamed = WidgetService.Update(foreign.Id, WidgetService.ToInput(foreign) with { Name = "Fremd 2" });
+        Assert.False(ScriptTrust.IsTrusted(renamed));
+
+        // its script changed here: written here, trusted – the program of the other device still is not
+        var changed = WidgetService.Update(foreign.Id, WidgetService.ToInput(renamed) with { Values = [Script("Get-Date"), Cpu()] });
+        Assert.False(ScriptTrust.IsTrusted(changed));
+        Assert.Contains(ScriptTrust.Key(changed.Id, "Get-Date"), SettingsService.Get().TrustedScripts);
+        changed = WidgetService.Update(foreign.Id, WidgetService.ToInput(changed) with { QuickActions = [] });
+        Assert.True(ScriptTrust.IsTrusted(changed));
+
+        // a copy of a trusted widget is trusted
+        Assert.True(ScriptTrust.IsTrusted(WidgetService.Duplicate(changed.Id)));
+    }
+
+    [Fact]
     public async Task The_form_tests_a_script_as_it_is_written_and_shows_what_it_answered()
     {
         _data.ProgramAnswer = (_, _) => new ProcessResult(0, "Build OK", "");
@@ -636,6 +742,28 @@ public sealed class CoreTests : IDisposable
 
         _data.ProgramAnswer = (_, _) => new ProcessResult(0, "hallo\n", "");
         Assert.Equal("hallo", await ActionService.RunAsync(widget, widget.QuickActions[2]));
+
+        // a service without an entity takes the widget's only when it fits ("light." for a light), else none ("automation.reload")
+        (string Path, string Body) LastCall() => _data.Server.Requests.Last(request => request.Method == "POST") is var call ? (call.Path, call.Body) : default;
+        await ActionService.RunAsync(widget, new WidgetAction { Kind = ActionKind.HomeAssistantService, Target = "light.turn_on" });
+        Assert.Equal(("/api/services/light/turn_on", """{"entity_id":"light.kueche"}"""), LastCall());
+        await ActionService.RunAsync(widget, new WidgetAction { Kind = ActionKind.HomeAssistantService, Target = "automation.reload" });
+        Assert.Equal(("/api/services/automation/reload", "{}"), LastCall());
+        await ActionService.RunAsync(widget, new WidgetAction { Kind = ActionKind.HomeAssistantService, Target = "homeassistant.toggle" });
+        Assert.Equal(("/api/services/homeassistant/toggle", """{"entity_id":"light.kueche"}"""), LastCall());
+        await ActionService.RunAsync(widget, new WidgetAction { Kind = ActionKind.HomeAssistantService, Target = "homeassistant.restart" });
+        Assert.Equal(("/api/services/homeassistant/restart", "{}"), LastCall());
+        await ActionService.RunAsync(widget, new WidgetAction { Kind = ActionKind.HomeAssistantService, Target = "light.reload" });
+        Assert.Equal(("/api/services/light/reload", "{}"), LastCall());
+        Field("Click", () => WidgetService.Create(Widget("Alle", Entity(home.Id, "light.kueche")) with { Click = new() { Kind = ActionKind.ToggleEntity, Argument = "all" } }));
+
+        // a widget of 0.1 calling a service without a value of Home Assistant still saves – with the only data source there is; with two it
+        // needs one of its own (the same rule as when it runs)
+        var dashboard = WidgetService.Create(Widget("Szene") with { Click = new() { Kind = ActionKind.HomeAssistantDashboard, Target = "lovelace/0" } });
+        Assert.Equal(home.Id, WidgetService.HomeAssistantOf(dashboard, dashboard.Click));
+        var second = _data.AddHomeAssistant("Ferienhaus");
+        Field("Click", () => WidgetService.Create(Widget("Szene 2") with { Click = new() { Kind = ActionKind.HomeAssistantDashboard, Target = "lovelace/0" } }));
+        WidgetService.Create(Widget("Szene 3") with { Click = new() { Kind = ActionKind.HomeAssistantDashboard, Target = "lovelace/0", ConnectionId = second.Id } });
 
         // switching: the widget's light
         Assert.EndsWith(" geschaltet", await ActionService.RunAsync(widget, widget.QuickActions[3]), StringComparison.Ordinal);
@@ -720,7 +848,7 @@ public sealed class CoreTests : IDisposable
         await Until(() => WidgetEngine.HistoryOf(cpu.Id).Count >= 2 && WidgetEngine.HistoryOf(network.Id).Count >= 1);
         Assert.Equal("23 %", WidgetEngine.ReadingOf(cpu.Id)!.Text);
         Assert.Null(WidgetEngine.ReadingOf(paused.Id));
-        Assert.Equal(2, WidgetEngine.HistoryOf(network.Id)[0].Values.Count);
+        Assert.Equal(["0", "1"], WidgetEngine.HistoryOf(network.Id)[0].Numbers.Keys.Order());
         Assert.Equal(23.8, Math.Round(WidgetEngine.HistoryOf(network.Id)[0].Value2!.Value, 1));
         WidgetService.Delete(network.Id);
 

@@ -11,13 +11,16 @@ namespace ThixBar.Core.Business;
 /// </summary>
 public static class ScriptTrust
 {
-    /// <summary>The code of a widget that needs trust: its script source, the scripts of its actions and the programs they start.</summary>
+    /// <summary>
+    /// The code of a widget that needs trust: its script sources, the scripts of its actions and the programs they start – in the form the
+    /// business layer saves it (line ends "\n", program and arguments trimmed), so a save never mistakes old code for code written here.
+    /// </summary>
     public static IReadOnlyList<string> CodeOf(Widget widget)
     {
         var code = new List<string>();
         foreach (var value in widget.Values.Where(value => value.Source == WidgetSource.Script && value.Script.Code.Trim().Length > 0))
         {
-            code.Add(value.Script.Code);
+            code.Add(Normalized(value.Script.Code));
         }
 
         foreach (var action in widget.QuickActions.Prepend(widget.Click))
@@ -49,6 +52,22 @@ public static class ScriptTrust
         SettingsService.UpdateTrustedScripts(trusted => trusted.Where(key => !key.StartsWith(prefix, StringComparison.Ordinal)).Concat(keys).ToList());
     }
 
+    /// <summary>
+    /// Trusts the code of a widget saved here: what is new or changed against <paramref name="before"/> was written on this computer; what
+    /// <paramref name="before"/> already had keeps its trust – none when it came from another device and was never allowed here.
+    /// </summary>
+    internal static void TrustWrittenHere(Widget widget, Widget? before)
+    {
+        var trusted = SettingsService.Get().TrustedScripts;
+        var known = before is null ? [] : CodeOf(before).ToHashSet(StringComparer.Ordinal);
+        var keys = CodeOf(widget)
+            .Where(code => !known.Contains(code) || trusted.Contains(Key(before!.Id, code)))
+            .Select(code => Key(widget.Id, code))
+            .ToHashSet();
+        var prefix = $"{widget.Id:D}:";
+        SettingsService.UpdateTrustedScripts(current => current.Where(key => !key.StartsWith(prefix, StringComparison.Ordinal)).Concat(keys).ToList());
+    }
+
     /// <summary>Forgets the trust of a widget (deleted here or in the cloud).</summary>
     public static void Forget(Guid widgetId)
     {
@@ -69,10 +88,13 @@ public static class ScriptTrust
     /// <summary>The "code" of an action: the script it runs or the program it starts (null: it runs nothing).</summary>
     internal static string? ProgramOf(WidgetAction action) => action.Kind switch
     {
-        ActionKind.RunScript when action.Code.Trim().Length > 0 => action.Code,
-        ActionKind.OpenProgram when action.Target.Trim().Length > 0 => $"program:{action.Target}\n{action.Argument}",
+        ActionKind.RunScript when action.Code.Trim().Length > 0 => Normalized(action.Code),
+        ActionKind.OpenProgram when action.Target.Trim().Length > 0 => $"program:{action.Target.Trim()}\n{action.Argument.Trim()}",
         _ => null,
     };
+
+    /// <summary>Code as WidgetService saves it: line ends "\n".</summary>
+    internal static string Normalized(string code) => code.Replace("\r\n", "\n", StringComparison.Ordinal);
 
     internal static string Key(Guid widgetId, string code) =>
         $"{widgetId:D}:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code.Replace("\r\n", "\n")))).ToLowerInvariant()}";

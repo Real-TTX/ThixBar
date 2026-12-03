@@ -7,8 +7,8 @@ using ThixBar.Core.Models;
 
 namespace ThixBar.Bar;
 
-/// <summary>A curve of the chart: its colour and the scale its value knows (null: by the values seen).</summary>
-internal sealed record ChartSeries(WidgetColor Color, double? Min = null, double? Max = null);
+/// <summary>A curve of the chart: the key of its value in the points, its colour and the scale its value knows (null: by the values seen).</summary>
+internal sealed record ChartSeries(string Key, WidgetColor Color, double? Min = null, double? Max = null);
 
 /// <summary>
 /// The curves of a widget's last values – one per value (download and upload, three sensors), each in its colour: small in the bar
@@ -18,7 +18,7 @@ internal sealed record ChartSeries(WidgetColor Color, double? Min = null, double
 internal sealed class HistoryChart : Control
 {
     private IReadOnlyList<HistoryPoint> _points = [];
-    private IReadOnlyList<ChartSeries> _series = [new(WidgetColor.Accent)];
+    private IReadOnlyList<ChartSeries> _series = [new("0", WidgetColor.Accent)];
     private GraphStyle _style = GraphStyle.Area;
     private double _thickness = 1.5;
     private bool _sharedScale = true;
@@ -56,7 +56,7 @@ internal sealed class HistoryChart : Control
         bool sharedScale = true, int maxPoints = WidgetEngine.HistoryLength, WidgetColor track = default)
     {
         _points = points.Count > maxPoints ? points.Skip(points.Count - maxPoints).ToList() : points;
-        _series = series.Count > 0 ? series : [new ChartSeries(WidgetColor.Accent)];
+        _series = series.Count > 0 ? series : [new ChartSeries("0", WidgetColor.Accent)];
         _unit = unit;
         _style = style;
         _thickness = Math.Clamp(thickness, 0.5, 12);
@@ -67,7 +67,7 @@ internal sealed class HistoryChart : Control
     }
 
     /// <summary>Whether there is enough to draw (two values of one curve).</summary>
-    public bool HasCurve => Enumerable.Range(0, _series.Count).Any(index => _points.Count(point => point[index] is not null) >= 2);
+    public bool HasCurve => _series.Any(series => _points.Count(point => point[series.Key] is not null) >= 2);
 
     public override void Render(DrawingContext context)
     {
@@ -115,7 +115,7 @@ internal sealed class HistoryChart : Control
         for (var index = _series.Count - 1; index >= 0; index--)
         {
             var color = WidgetPalette.ColorOf(_series[index].Color, WidgetFormat.SeriesColors[index % WidgetFormat.SeriesColors.Count], dark);
-            var values = _points.Select(point => point[index]).ToList();
+            var values = _points.Select(point => point[_series[index].Key]).ToList();
             if (_style == GraphStyle.Columns)
             {
                 DrawColumns(context, area, values, scales[index].Min, scales[index].Max, color, index, _series.Count);
@@ -131,7 +131,7 @@ internal sealed class HistoryChart : Control
     private (double Min, double Max) ScaleOf(int index)
     {
         var series = _series[index];
-        var seen = _points.Select(point => point[index]).OfType<double>().ToList();
+        var seen = _points.Select(point => point[series.Key]).OfType<double>().ToList();
         if (seen.Count == 0)
         {
             return (0, 1);

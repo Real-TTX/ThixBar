@@ -538,6 +538,15 @@ public sealed record EntityState
 /// <summary>One value as the bar shows it: its number and text, the scale of its bar / ring / curve, its colour and status.</summary>
 public sealed record ValueReading
 {
+    /// <summary>
+    /// What the value is, the same in every reading: the place of its WidgetValue ("1"), with the name of its answer when it gives several ("0:D:",
+    /// a drive; "2#1", the second of a script). Its curve is kept under this – a drive that goes or a value that fails moves no other curve.
+    /// </summary>
+    public string Key { get; init; } = "";
+
+    /// <summary>The place of the WidgetValue it comes from (a value "every drive" gives several readings of the same place).</summary>
+    public int ValueIndex { get; init; }
+
     public string Label { get; init; } = "";
 
     public double? Number { get; init; }

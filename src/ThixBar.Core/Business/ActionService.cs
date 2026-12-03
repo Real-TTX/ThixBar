@@ -37,7 +37,7 @@ public static class ActionService
 
                 return $"{Path.GetFileName(action.Target)} gestartet";
             case ActionKind.RunScript:
-                ScriptTrust.EnsureAllowed(widget.Id, action.Code);
+                ScriptTrust.EnsureAllowed(widget.Id, ScriptTrust.ProgramOf(action) ?? "");
                 ProcessResult result;
                 try
                 {
@@ -59,7 +59,7 @@ public static class ActionService
                 return line.Length > 0 ? line : "Skript ausgeführt";
             case ActionKind.HomeAssistantService:
                 var connection = HomeAssistantConnectionOf(widget, action);
-                var entity = action.Argument.Length > 0 ? action.Argument : FirstEntityOf(widget);
+                var entity = action.Argument.Length > 0 ? action.Argument : FittingEntityOf(widget, action.Target);
                 try
                 {
                     await HomeAssistantClient.CallServiceAsync(connection, ConnectionService.SecretOf(connection.Id), action.Target, entity, cancellationToken);
@@ -103,10 +103,28 @@ public static class ActionService
         };
     }
 
-    /// <summary>The entity of the widget's first value of one entity ("" when none).</summary>
-    private static string FirstEntityOf(Widget widget) =>
-        widget.Values.FirstOrDefault(value => value is { Source: WidgetSource.HomeAssistant, HomeAssistant.Mode: HomeAssistantMode.State } && value.HomeAssistant.Entities.Count > 0)
-            ?.HomeAssistant.Entities[0] ?? "";
+    /// <summary>
+    /// The entity a service without one of its own acts on: the widget's first entity whose domain fits the service ("light.toggle" – a light;
+    /// "homeassistant.toggle" / turn_on / turn_off / update_entity – any). Services that act on no entity get none: "automation.reload",
+    /// every "….reload…", "homeassistant.restart", "check_config" …
+    /// </summary>
+    private static string FittingEntityOf(Widget widget, string service)
+    {
+        var dot = service.IndexOf('.');
+        var (domain, name) = dot > 0 ? (service[..dot], service[(dot + 1)..]) : (service, "");
+        var actsOnEntity = domain == "homeassistant"
+            ? name is "turn_on" or "turn_off" or "toggle" or "update_entity"
+            : !name.StartsWith("reload", StringComparison.Ordinal);
+        if (!actsOnEntity)
+        {
+            return "";
+        }
+
+        return widget.Values
+            .Where(value => value is { Source: WidgetSource.HomeAssistant, HomeAssistant.Mode: HomeAssistantMode.State } && value.HomeAssistant.Entities.Count > 0)
+            .Select(value => value.HomeAssistant.Entities[0])
+            .FirstOrDefault(entity => domain == "homeassistant" || entity.Split('.')[0] == domain) ?? "";
+    }
 
     /// <summary>
     /// The entity a click switches: the one the action names, else the widget's first switchable one – with its state from the last reading

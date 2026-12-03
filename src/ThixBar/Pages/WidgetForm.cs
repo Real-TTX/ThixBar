@@ -90,6 +90,9 @@ public sealed class WidgetForm : UserControl
     private string _lastSourceKey = "";
     private WidgetReading? _lastReading;
     private string _templateId = "";
+
+    /// <summary>The version the previews of this opening of the form share: the widths they keep, not those of another widget's preview.</summary>
+    private DateTimeOffset _previewVersion;
     private bool _loading;
     private CancellationTokenSource? _test;
 
@@ -196,12 +199,17 @@ public sealed class WidgetForm : UserControl
         {
             if (Save() is { } widget)
             {
+                CancelTest();
                 Closed?.Invoke(this, new FormResult($"Das Widget „{widget.Name}“ ist gespeichert.", widget.Id));
             }
         };
         _testButton.Click += async (_, _) => await TestAsync();
         var back = PageLayout.Back();
-        back.Click += (_, _) => Closed?.Invoke(this, null);
+        back.Click += (_, _) =>
+        {
+            CancelTest();
+            Closed?.Invoke(this, null);
+        };
         _deleteButton.Click += async (_, _) => await DeleteAsync();
         Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, body, new ActionBar { Children = { _saveButton, _testButton, back, _deleteButton } });
 
@@ -309,12 +317,16 @@ public sealed class WidgetForm : UserControl
     /// <summary>Shows a widget (null: a new one) with the input of the form (from the widget, a template or empty).</summary>
     public void Load(Widget? widget, WidgetInput input)
     {
+        // a test of the widget shown before must not land in this one
+        _test?.Cancel();
+        _test = null;
         _loading = true;
         _widget = widget;
         _templateId = input.TemplateId;
         _lastResults = null;
         _lastSourceKey = "";
         _previewHistory.Clear();
+        _previewVersion = AppClock.UtcNow;
         if (widget is not null)
         {
             // the curve of the bar goes on in the preview
@@ -387,10 +399,9 @@ public sealed class WidgetForm : UserControl
             ? $"Werte aus der Leiste, gelesen {Texts.Ago(shown.Time)} – „Jetzt testen“ liest die Quellen neu."
             : "„Jetzt testen“ liest die Quellen einmal und zeigt hier die Werte.";
         ApplyVisibility();
-        var editors = ValueEditors;
-        for (var index = 0; index < editors.Count && _lastReading is { } known; index++)
+        if (_lastReading is { } known)
         {
-            editors[index].ShowReading(known.Values.ElementAtOrDefault(index));
+            ShowReadingsInCards(known);
         }
 
         UpdatePreview();
@@ -477,7 +488,7 @@ public sealed class WidgetForm : UserControl
         {
             var input = Read();
             var (reading, results) = await WidgetEngine.TestAsync(input, _widget?.Id, test.Token);
-            if (test.IsCancellationRequested)
+            if (test.IsCancellationRequested || _test != test)
             {
                 return;
             }
@@ -487,19 +498,15 @@ public sealed class WidgetForm : UserControl
             _lastReading = reading;
             if (reading.Values.Any(value => value.Number is not null))
             {
-                _previewHistory.Add(new HistoryPoint(reading.Time, reading.Values.Select(value => value.Number).ToList()));
+                _previewHistory.Add(HistoryPoint.Of(reading));
                 if (_previewHistory.Count > WidgetEngine.HistoryLength)
                 {
                     _previewHistory.RemoveAt(0);
                 }
             }
 
-            ShowPreview(WidgetService.Preview(input, _widget?.Id), reading);
-            var editors = ValueEditors;
-            for (var index = 0; index < editors.Count; index++)
-            {
-                editors[index].ShowReading(reading.Values.ElementAtOrDefault(index));
-            }
+            ShowPreview(WidgetService.Preview(input, _widget?.Id) with { UpdateDate = _previewVersion }, reading);
+            ShowReadingsInCards(reading);
 
             _previewState.Text = reading.Status == WidgetStatus.Error
                 ? $"Die Quellen antworten nicht: {reading.Error}"
@@ -523,6 +530,22 @@ public sealed class WidgetForm : UserControl
             {
                 _test = null;
             }
+        }
+    }
+
+    /// <summary>Each card shows what its value read – a value "every drive" all its drives ("C: 63 % · D: 26 %").</summary>
+    private void ShowReadingsInCards(WidgetReading reading)
+    {
+        var editors = ValueEditors;
+        for (var index = 0; index < editors.Count; index++)
+        {
+            var own = reading.Values.Where(value => value.ValueIndex == index).ToList();
+            editors[index].ShowReading(own.Count switch
+            {
+                0 => null,
+                1 => own[0],
+                _ => own[0] with { Text = string.Join(" · ", own.Select(value => value.Label.Length > 0 ? $"{value.Label} {value.Text}" : value.Text)) },
+            });
         }
     }
 
@@ -587,6 +610,12 @@ public sealed class WidgetForm : UserControl
         ApplyVisibility();
     }
 
+    private void CancelTest()
+    {
+        _test?.Cancel();
+        _test = null;
+    }
+
     private void PreviewNow()
     {
         if (!_loading)
@@ -615,7 +644,7 @@ public sealed class WidgetForm : UserControl
         try
         {
             input = Read() with { Name = (_name.Text ?? "").Trim().Length > 0 ? _name.Text! : "Widget" };
-            preview = WidgetService.Preview(input, _widget?.Id);
+            preview = WidgetService.Preview(input, _widget?.Id) with { UpdateDate = _previewVersion };
         }
         catch (BusinessException)
         {
@@ -769,6 +798,7 @@ public sealed class WidgetForm : UserControl
         try
         {
             WidgetService.Delete(widget.Id);
+            CancelTest();
             Closed?.Invoke(this, new FormResult($"Das Widget „{widget.Name}“ ist gelöscht.", null));
         }
         catch (BusinessException exception)

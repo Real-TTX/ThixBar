@@ -123,7 +123,7 @@ internal sealed class BarHost : IDisposable
                 ShowWidget(id, anchor);
                 return;
             case ActionKind.HomeAssistantDashboard:
-                if (_dashboard is { } shown && shown.Title?.StartsWith(widget.Name, StringComparison.Ordinal) == true)
+                if (_dashboard is { } shown && shown.WidgetId == id)
                 {
                     shown.CloseOnce();
                     return;

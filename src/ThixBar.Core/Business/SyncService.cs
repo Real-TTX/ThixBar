@@ -306,6 +306,7 @@ public static class SyncService
             DeviceName = login.Account.DeviceName,
             DeviceId = login.DeviceId,
             LastRevision = 0,
+            SyncFormat = CloudSettings.CurrentSyncFormat,
             ProtectedToken = protectedToken,
         });
 
@@ -339,6 +340,7 @@ public static class SyncService
                 SignedOut(cloud, "Der Zugang zur Cloud fehlt – bitte neu anmelden.");
                 return;
             }
+
 
             try
             {
@@ -413,6 +415,13 @@ public static class SyncService
     /// </summary>
     private static async Task RoundAsync(CloudClient client, CancellationToken cancellationToken)
     {
+        if (SettingsService.Get().Cloud.SyncFormat < CloudSettings.CurrentSyncFormat)
+        {
+            // ThixBar 0.1 skipped the widgets of today ("widgets2", a collection it did not know) but counted them as read: once, everything again
+            SettingsService.UpdateCloud(current => current with { LastRevision = 0, SyncFormat = CloudSettings.CurrentSyncFormat });
+            Log.Info("Sync: the widgets of the cloud are read again once (new format)");
+        }
+
         await PullAsync(client, cancellationToken);
         await PushAsync(client, cancellationToken);
     }
@@ -432,20 +441,20 @@ public static class SyncService
             long bytes = 0;
             foreach (var row in pending)
             {
-                var item = BarSyncItems.ToItem(row);
-                if (item is null)
+                var items = BarSyncItems.ToItems(row);
+                if (items.Count == 0)
                 {
                     MarkLocalOnly(row);
                     continue;
                 }
 
-                bytes += item.Data?.Length ?? 0;
+                bytes += items.Sum(item => item.Data?.Length ?? 0);
                 if (batch.Count > 0 && bytes > SyncContract.MaxPushBytes / 4)
                 {
                     break;
                 }
 
-                batch.Add((row, item));
+                batch.AddRange(items.Select(item => (row, item)));
             }
 
             if (batch.Count == 0)

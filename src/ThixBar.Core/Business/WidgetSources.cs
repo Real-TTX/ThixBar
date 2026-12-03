@@ -259,7 +259,7 @@ public static class WidgetSources
         if (attribute.Length > 0)
         {
             var raw = state.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty(attribute, out var found) ? JsonPath.TextOf(found) : "–";
-            var number = JsonPath.IsNumber(raw) ? WidgetFormat.ParseNumber(raw) : null;
+            var number = JsonPath.PlainNumber(raw);
             return new SourceValue
             {
                 Value = number, Text = raw, Unit = attribute.Contains("temperature", StringComparison.Ordinal) ? "°C" : "", Icon = HomeAssistantEntities.IconOf(entity.EntityId),
@@ -295,10 +295,11 @@ public static class WidgetSources
                 return new SourceValue { Value = entity.Position, Unit = "%", Max = 100, Text = StateWord(entity.State), Icon = "home", DefaultFormat = "{text}", Details = details, Entities = [entity] };
         }
 
-        var isNumber = JsonPath.IsNumber(entity.State);
+        var plain = JsonPath.PlainNumber(entity.State);
+        var isNumber = plain is not null;
         return new SourceValue
         {
-            Value = isNumber ? WidgetFormat.ParseNumber(entity.State) : null,
+            Value = plain,
             Text = StateWord(entity.State),
             Unit = entity.Unit,
             Max = entity.Unit == "%" ? 100 : null,
@@ -337,8 +338,8 @@ public static class WidgetSources
         var entities = members.Select(state => HomeAssistantEntities.StateOf(connection.Id, state))
             .OrderBy(entity => HomeAssistantEntities.Order(entity.Domain)).ThenBy(entity => entity.Name, StringComparer.CurrentCultureIgnoreCase).Take(40).ToList();
         double? Measured(string deviceClass) => members
-            .Where(state => DeviceClassOf(state) == deviceClass && JsonPath.IsNumber(StateOf(state)))
-            .Select(state => WidgetFormat.ParseNumber(StateOf(state))).FirstOrDefault(number => number is not null);
+            .Where(state => DeviceClassOf(state) == deviceClass)
+            .Select(state => JsonPath.PlainNumber(StateOf(state))).FirstOrDefault(number => number is not null);
         var temperature = Measured("temperature") ?? entities.FirstOrDefault(entity => entity.Domain == "climate" && entity.CurrentTemperature is not null)?.CurrentTemperature;
         var humidity = Measured("humidity");
         var lights = entities.Where(entity => entity.Domain == "light").ToList();

@@ -4,20 +4,52 @@ using ThixBar.Core.Models;
 
 namespace ThixBar.Core.Business;
 
-/// <summary>A point of a widget's curves: the time and the number of each value (in the order of the reading).</summary>
-public sealed record HistoryPoint(DateTimeOffset Time, IReadOnlyList<double?> Values)
+/// <summary>A point of a widget's curves: the time and the number of each value, by its <see cref="ValueReading.Key"/>.</summary>
+public sealed record HistoryPoint(DateTimeOffset Time, IReadOnlyDictionary<string, double> Numbers)
 {
+    /// <summary>A point of the first value ("0") and the second ("1") – samples and tests.</summary>
     public HistoryPoint(DateTimeOffset time, double? value, double? value2 = null)
-        : this(time, value2 is null ? [value] : [value, value2])
+        : this(time, Pairs(value, value2))
     {
     }
 
-    /// <summary>The number of the value at a place (null: none then).</summary>
-    public double? this[int index] => index < Values.Count ? Values[index] : null;
+    /// <summary>The number of a value (null: none then).</summary>
+    public double? this[string key] => Numbers.TryGetValue(key, out var number) ? number : null;
 
-    public double? Value => this[0];
+    public double? Value => this["0"];
 
-    public double? Value2 => this[1];
+    public double? Value2 => this["1"];
+
+    /// <summary>The point of a reading: every value with a number, by its key.</summary>
+    public static HistoryPoint Of(WidgetReading reading)
+    {
+        var numbers = new Dictionary<string, double>();
+        foreach (var value in reading.Values)
+        {
+            if (value.Number is { } number)
+            {
+                numbers.TryAdd(value.Key, number);
+            }
+        }
+
+        return new HistoryPoint(reading.Time, numbers);
+    }
+
+    private static Dictionary<string, double> Pairs(double? value, double? value2)
+    {
+        var numbers = new Dictionary<string, double>();
+        if (value is { } first)
+        {
+            numbers["0"] = first;
+        }
+
+        if (value2 is { } second)
+        {
+            numbers["1"] = second;
+        }
+
+        return numbers;
+    }
 }
 
 /// <summary>A new reading of a widget, with the status it had before (the app tells when a widget turns red).</summary>
@@ -310,7 +342,7 @@ public static class WidgetEngine
             var history = Histories.GetOrAdd(widget.Id, _ => []);
             lock (history)
             {
-                history.Add(new HistoryPoint(reading.Time, reading.Values.Select(value => value.Number).ToList()));
+                history.Add(HistoryPoint.Of(reading));
                 if (history.Count > HistoryLength)
                 {
                     history.RemoveRange(0, history.Count - HistoryLength);

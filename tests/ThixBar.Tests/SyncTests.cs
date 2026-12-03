@@ -108,7 +108,7 @@ public sealed class SyncTests : IDisposable
         await _anna.ConnectAsync();
         await _anna.SyncAsync();
 
-        var item = Assert.Single(_cloud.Items.Values, candidate => candidate.Collection == "widgets");
+        var item = Assert.Single(_cloud.Items.Values, candidate => candidate.Collection == "widgets2");
         Assert.Equal(widget.Id.ToString("D"), item.Key);
         using var json = JsonDocument.Parse(item.Data!);
         var values = json.RootElement.GetProperty("values");
@@ -125,6 +125,91 @@ public sealed class SyncTests : IDisposable
         Assert.True(sourceJson.RootElement.GetProperty("allowInvalidCertificate").GetBoolean());
         Assert.False(sourceJson.RootElement.TryGetProperty("hasSecret", out _));
         Assert.DoesNotContain("pw-geheim", source.Data!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Widgets_of_today_have_their_own_collection_widgets_of_0_1_are_still_read_and_a_deletion_reaches_both()
+    {
+        _anna.Use();
+        var widget = WidgetService.Create(Inputs.Widget("Netz", Inputs.Computer(SystemMetric.Network), Inputs.Computer(SystemMetric.NetworkUp)));
+        await _anna.ConnectAsync();
+        await _anna.SyncAsync();
+        Assert.Single(_cloud.Items.Values, item => item.Collection == "widgets2" && item.Key == widget.Id.ToString("D"));
+        Assert.DoesNotContain(_cloud.Items.Values, item => item.Collection == "widgets");
+
+        // a computer still on 0.1 writes a widget of its own (one source) into "widgets": it is read as a value
+        var oldId = Guid.NewGuid();
+        var old = $$"""
+            {"id":"{{oldId}}","name":"Alt","isEnabled":true,"position":5,"source":"System","system":{"metric":"Memory","target":""},
+             "look":{"label":"RAM","format":"{value} %","valueColor":"Green"},"intervalSeconds":10,"click":{"kind":"ShowDetails"},"quickActions":[]}
+            """;
+        _cloud.Put("widgets", oldId.ToString("D"), old, DateTimeOffset.UtcNow);
+        await _laptop.ConnectAsync();
+        await _laptop.SyncAsync();
+        var seen = WidgetService.Get(oldId)!;
+        Assert.Equal((SystemMetric.Memory, "{value} %", WidgetColor.Green, "RAM"), (seen.Values[0].System.Metric, seen.Values[0].Look.Format, seen.Values[0].Look.Color, seen.Look.Label));
+        Assert.Equal(2, WidgetService.Get(widget.Id)!.Values.Count);
+
+        // the computer on 0.1 changes its widget again: followed here, it is still the one of 0.1
+        Thread.Sleep(20);
+        _cloud.Put("widgets", oldId.ToString("D"), old.Replace("\"Alt\"", "\"Alt 2\""), DateTimeOffset.UtcNow);
+        await _laptop.SyncAsync();
+        Assert.Equal("Alt 2", WidgetService.Get(oldId)!.Name);
+
+        // edited here with values and controls: a later copy of 0.1 no longer overwrites it
+        WidgetService.Update(oldId, WidgetService.ToInput(WidgetService.Get(oldId)!) with { Values = [Inputs.Computer(SystemMetric.Memory), Inputs.Computer(SystemMetric.CpuLoad)] });
+        await _laptop.SyncAsync();
+        Thread.Sleep(20);
+        _cloud.Put("widgets", oldId.ToString("D"), old.Replace("\"Alt\"", "\"Alt 3\""), DateTimeOffset.UtcNow);
+        await _laptop.SyncAsync();
+        Assert.Equal(("Alt 2", 2), (WidgetService.Get(oldId)!.Name, WidgetService.Get(oldId)!.Values.Count));
+
+        // deleted on the laptop: the tombstone goes into both collections – a computer still on 0.1 drops it too
+        Thread.Sleep(20);
+        WidgetService.Delete(oldId);
+        await _laptop.SyncAsync();
+        Assert.True(_cloud.Items[("widgets2", oldId.ToString("D"))].IsDeleted);
+        Assert.True(_cloud.Items[("widgets", oldId.ToString("D"))].IsDeleted);
+        await _anna.SyncAsync();
+        Assert.Null(WidgetService.Get(oldId));
+    }
+
+    [Fact]
+    public async Task A_deletion_on_a_computer_still_on_0_1_reaches_the_widgets_of_today_too()
+    {
+        _anna.Use();
+        var widget = WidgetService.Create(Inputs.Widget("Bald weg"));
+        await _anna.ConnectAsync();
+        await _anna.SyncAsync();
+        Assert.False(_cloud.Items[("widgets2", widget.Id.ToString("D"))].IsDeleted);
+
+        // 0.1 deletes it (a tombstone in "widgets" only): this computer drops it and passes the tombstone on to "widgets2"
+        _cloud.Put("widgets", widget.Id.ToString("D"), null, DateTimeOffset.UtcNow.AddMinutes(1));
+        await _anna.SyncAsync();
+        Assert.Null(WidgetService.Get(widget.Id));
+        Assert.True(_cloud.Items[("widgets2", widget.Id.ToString("D"))].IsDeleted);
+    }
+
+    [Fact]
+    public async Task A_computer_coming_from_0_1_reads_the_widgets_of_today_once_more()
+    {
+        _anna.Use();
+        var widget = WidgetService.Create(Inputs.Widget("Neu"));
+        await _anna.ConnectAsync();
+        await _anna.SyncAsync();
+
+        // the laptop ran 0.1: it counted the cloud as read, but skipped "widgets2" (a collection it did not know)
+        await _laptop.ConnectAsync();
+        _laptop.Use();
+        SettingsService.UpdateCloud(cloud => cloud with { LastRevision = _cloud.Revision, SyncFormat = 0 });
+        if (WidgetService.Get(widget.Id) is not null)
+        {
+            BarStore.Delete(EntityKind.Widget, widget.Id, AppClock.Stamp(), keepTombstone: false);
+        }
+
+        await _laptop.SyncAsync();
+        Assert.Equal("Neu", WidgetService.Get(widget.Id)?.Name);
+        Assert.Equal(CloudSettings.CurrentSyncFormat, SettingsService.Get().Cloud.SyncFormat);
     }
 
     [Fact]

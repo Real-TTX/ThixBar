@@ -9,9 +9,10 @@ using ThixBar.Core.Models;
 namespace ThixBar.Browser;
 
 /// <summary>
-/// The browser on Windows: WebView2 (Edge's engine, on every Windows 10/11) in a child window. Its own data folder; the start script runs on
-/// every page before the page's own (the sign-in of Home Assistant); a certificate error is accepted for the host of the start page when the data
-/// source says so; a new window opens in the same view. (From ThixGate's website tab.)
+/// The browser on Windows: WebView2 (Edge's engine, on every Windows 10/11) in a child window, InPrivate – nothing it is given (the sign-in of
+/// Home Assistant) stays on the disk. The start script runs on every page before the page's own; a certificate error is accepted only for the
+/// origin of the data source when it says so; a new window of the same origin opens in the view, a link the person clicks to elsewhere in the
+/// system's browser, anything else not at all. (From ThixGate's website tab.)
 /// </summary>
 internal sealed class WebView2Browser : NativeControlHost, IBrowser
 {
@@ -45,7 +46,9 @@ internal sealed class WebView2Browser : NativeControlHost, IBrowser
             Directory.CreateDirectory(options.DataFolder);
             var environment = await CoreWebView2Environment.CreateAsync(null, options.DataFolder);
             EngineVersion = environment.BrowserVersionString;
-            _controller = await environment.CreateCoreWebView2ControllerAsync(hwnd);
+            var controllerOptions = environment.CreateCoreWebView2ControllerOptions();
+            controllerOptions.IsInPrivateModeEnabled = true;
+            _controller = await environment.CreateCoreWebView2ControllerAsync(hwnd, controllerOptions);
         }
         catch (Exception exception) when (exception is WebView2RuntimeNotFoundException or COMException or ArgumentException or InvalidOperationException)
         {
@@ -56,14 +59,28 @@ internal sealed class WebView2Browser : NativeControlHost, IBrowser
         var core = _controller.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
+        var startOrigin = options.Start.GetLeftPart(UriPartial.Authority);
         core.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
-            core.Navigate(e.Uri);
+            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) || target.Scheme is not ("http" or "https"))
+            {
+                return;
+            }
+
+            if (string.Equals(target.GetLeftPart(UriPartial.Authority), startOrigin, StringComparison.OrdinalIgnoreCase))
+            {
+                core.Navigate(target.AbsoluteUri);
+            }
+            else if (e.IsUserInitiated)
+            {
+                ThixBar.Core.Platform.FileSystemActions.Open(target.AbsoluteUri);
+            }
         };
         core.ServerCertificateErrorDetected += (_, e) =>
         {
-            if (options.IgnoreCertificate && Uri.TryCreate(e.RequestUri, UriKind.Absolute, out var uri) && uri.Host == options.Start.Host)
+            if (options.CertificateOrigin.Length > 0 && Uri.TryCreate(e.RequestUri, UriKind.Absolute, out var uri)
+                && string.Equals(uri.GetLeftPart(UriPartial.Authority), options.CertificateOrigin, StringComparison.OrdinalIgnoreCase))
             {
                 e.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
             }

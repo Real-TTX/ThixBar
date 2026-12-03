@@ -328,7 +328,7 @@ public sealed class UiTests
         WaitUntil(popup, () => data.Server.Requests.Any(request => request.Path == "/api/services/light/turn_off"));
         Assert.Contains(data.Server.Requests, request => request.Path == "/api/services/light/turn_off" && request.Body == """{"entity_id":"light.wohnzimmer"}""");
         light.Slider!.Value = 35;
-        WaitUntil(popup, () => data.Server.Requests.Any(request => request.Path == "/api/services/light/turn_on"));
+        Wait(popup, light.FlushAsync());
         Assert.Contains(data.Server.Requests, request => request.Body == """{"brightness_pct":35,"entity_id":"light.wohnzimmer"}""");
 
         var heating = popup.EntityRows[1];
@@ -336,9 +336,16 @@ public sealed class UiTests
         heating.Buttons.Single(button => Avalonia.Automation.AutomationProperties.GetName(button) == "Wärmer").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         heating.Buttons.Single(button => Avalonia.Automation.AutomationProperties.GetName(button) == "Wärmer").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.Equal("23,0 °C", heating.Target.Text);
-        WaitUntil(popup, () => data.Server.Requests.Any(request => request.Path == "/api/services/climate/set_temperature"));
+        Wait(popup, heating.FlushAsync());
         Assert.Single(data.Server.Requests, request => request.Path == "/api/services/climate/set_temperature" && request.Body == """{"temperature":23,"entity_id":"climate.wohnzimmer"}""");
         Assert.Null(popup.EntityRows[2].Toggle);
+
+        // a new reading changes a row in place: the same dimmer, now at the new brightness (focus and pointer stay)
+        var dimmer = light.Slider;
+        Thread.Sleep(350);
+        light.Update(light.Entity with { State = "on", Brightness = 20 });
+        Assert.Same(dimmer, light.Slider);
+        Assert.Equal(20, light.Slider!.Value);
         popup.CloseOnce();
     }
 

@@ -52,6 +52,14 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
 
+  <!--
+    The colour picker's look (Themes/Fluent/Fluent.xaml) is added by its address (App.Initialize): Avalonia finds its compiled XAML by
+    reflection, which trimming cannot see – the assembly stays whole (else the trimmed program stops at start). The self test opens it.
+  -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win-'))">
+    <TrimmerRootAssembly Include="Avalonia.Controls.ColorPicker" />
+  </ItemGroup>
+
   <!-- macOS: the files go into ThixBar.app/Contents/MacOS (scripts/package-macos.sh). -->
   <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx-'))">
     <UseAppHost>true</UseAppHost>

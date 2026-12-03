@@ -28,15 +28,21 @@ public static class EntityKinds
         _ => "Widget",
     };
 
-    /// <summary>The collection of the general sync of MatCloud (app "bar").</summary>
+    /// <summary>
+    /// The collection of a kind in the cloud. Widgets of today (values, controls) go to "widgets2": ThixBar 0.1 reads "widgets" and would take a
+    /// widget of today for a processor widget – and its next save would write that back for every device.
+    /// </summary>
     public static string Collection(EntityKind kind) => kind switch
     {
         EntityKind.Connection => "connections",
-        _ => "widgets",
+        _ => "widgets2",
     };
 
+    /// <summary>The collection ThixBar 0.1 wrote its widgets to: still read (they become values), and a deletion goes there too.</summary>
+    public const string LegacyWidgets = "widgets";
+
     public static EntityKind? FromCollection(string? collection) =>
-        Synced.Cast<EntityKind?>().FirstOrDefault(kind => Collection(kind!.Value) == collection);
+        collection == LegacyWidgets ? EntityKind.Widget : Synced.Cast<EntityKind?>().FirstOrDefault(kind => Collection(kind!.Value) == collection);
 
     public static Type TypeOf(EntityKind kind) => kind switch
     {

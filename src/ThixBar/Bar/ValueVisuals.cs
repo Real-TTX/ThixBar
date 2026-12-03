@@ -10,14 +10,14 @@ namespace ThixBar.Bar;
 /// <summary>How full a value is on its scale: 0–1 (the top is the value's own, else the largest of its curve, else the value itself).</summary>
 internal static class ValueScale
 {
-    public static double Fraction(ValueReading value, IReadOnlyList<HistoryPoint> history, int index)
+    public static double Fraction(ValueReading value, IReadOnlyList<HistoryPoint> history)
     {
         if (value.Number is not { } number)
         {
             return 0;
         }
 
-        var max = value.Max ?? history.Select(point => point[index]).OfType<double>().DefaultIfEmpty(number).Max();
+        var max = value.Max ?? history.Select(point => point[value.Key]).OfType<double>().DefaultIfEmpty(number).Max();
         max = Math.Max(max, value.Max is null ? number : max);
         var min = value.Min;
         return max - min < 1e-9 ? number > min ? 1 : 0 : Math.Clamp((number - min) / (max - min), 0, 1);

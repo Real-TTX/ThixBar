@@ -61,7 +61,7 @@ public static partial class WidgetFormat
     public static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
 
     /// <summary>The placeholders of a format, for the form's hint.</summary>
-    public const string Placeholders = "{value} Wert · {unit} Einheit · {text} Text · {label} Name des Werts";
+    public const string Placeholders = "{value} Wert · {unit} Einheit · {text} Text · {label} Name des Werts · | trennt die Formate mehrerer Antworten";
 
     /// <summary>The colours of the values in charts when they have none of their own (the first is the accent).</summary>
     public static IReadOnlyList<WidgetColor> SeriesColors { get; } =
@@ -71,12 +71,15 @@ public static partial class WidgetFormat
     {
         var values = new List<ValueReading>();
         var answers = new List<SourceValue>();
-        foreach (var result in results)
+        for (var valueIndex = 0; valueIndex < results.Count; valueIndex++)
         {
+            var result = results[valueIndex];
             if (result.Error.Length > 0 || result.Answers.Count == 0)
             {
                 values.Add(new ValueReading
                 {
+                    Key = valueIndex.ToString(CultureInfo.InvariantCulture),
+                    ValueIndex = valueIndex,
                     Label = result.Value.Label,
                     Text = "–",
                     Color = WidgetColor.Muted,
@@ -90,9 +93,11 @@ public static partial class WidgetFormat
                 continue;
             }
 
-            foreach (var answer in result.Answers)
+            for (var answerIndex = 0; answerIndex < result.Answers.Count; answerIndex++)
             {
-                values.Add(ComposeValue(result.Value, answer));
+                var answer = result.Answers[answerIndex];
+                var key = result.Answers.Count == 1 ? $"{valueIndex}" : answer.Label.Length > 0 ? $"{valueIndex}:{answer.Label}" : $"{valueIndex}#{answerIndex}";
+                values.Add(ComposeValue(result.Value, answer, answerIndex) with { Key = key, ValueIndex = valueIndex });
                 answers.Add(answer);
             }
         }
@@ -188,13 +193,19 @@ public static partial class WidgetFormat
         return look.CriticalAbove is null && look.WarningAbove is null ? WidgetStatus.Unknown : WidgetStatus.Ok;
     }
 
-    private static ValueReading ComposeValue(WidgetValue value, SourceValue answer)
+    /// <summary>
+    /// One answer as a reading. A format with "|" gives each answer of a value its own part ("{value} °C|{value} %": a script's temperature and
+    /// humidity); answers past the last part take the last one.
+    /// </summary>
+    private static ValueReading ComposeValue(WidgetValue value, SourceValue answer, int answerIndex)
     {
         var look = value.Look;
         var decimals = look.Decimals >= 0 ? look.Decimals : answer.DefaultDecimals;
         var unit = look.Unit.Length > 0 ? look.Unit : answer.Unit;
         var label = answer.Label.Length > 0 ? answer.Label : value.Label;
-        var format = look.Format.Length > 0 ? look.Format : answer.DefaultFormat;
+        var parts = look.Format.Split('|');
+        var format = look.Format.Length > 0 ? parts[Math.Min(answerIndex, parts.Length - 1)].Trim() : answer.DefaultFormat;
+        format = format.Length > 0 ? format : answer.DefaultFormat;
         var status = answer.Status ?? StatusOf(answer.Value, look);
         if (answer.Status is { } own && StatusOf(answer.Value, look) is var byThreshold && byThreshold > own && byThreshold != WidgetStatus.Unknown)
         {

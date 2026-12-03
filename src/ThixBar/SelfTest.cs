@@ -254,6 +254,25 @@ internal static class SelfTest
             return "";
         });
 
+        await Check("colour picker (its look in the trimmed program)", async () =>
+        {
+            var choice = new Controls.ColorChoice("Test") { Color = Core.Models.WidgetColor.FromRgb(255, 136, 0) };
+            var picker = choice.Picker();
+            var window = new Avalonia.Controls.Window { Width = 360, Height = 460, Content = choice.Flyout is Avalonia.Controls.Flyout { Content: Avalonia.Controls.Control content } ? content : picker };
+            window.Show();
+            await Settle();
+            try
+            {
+                Ensure(Avalonia.VisualTree.VisualExtensions.GetVisualChildren(picker).Any(), "the colour picker has no look");
+                Ensure(picker.Color.R == 255 && picker.Color.G == 136, "the colour did not arrive");
+                return "";
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
 #if WINDOWS
         // the dashboard of Home Assistant: WebView2 (classic COM in the trimmed program) with the start script that signs the page in
         if (OperatingSystem.IsWindows())
@@ -267,7 +286,7 @@ internal static class SelfTest
                 try
                 {
                     await browser.StartAsync(new Browser.BrowserOptions(new Uri("data:text/html,<title>ThixBar</title><p>Selbsttest</p>"),
-                        Path.Combine(Core.Infrastructure.AppPaths.DataDirectory, "webview-self-test"), "window.thixBar = 1;", false));
+                        Path.Combine(Core.Infrastructure.AppPaths.DataDirectory, "webview-self-test"), "window.thixBar = 1;", ""));
                     var loaded = await browser.FirstPage.WaitAsync(TimeSpan.FromSeconds(30));
                     Ensure(loaded, "the page did not load");
                     return browser.EngineVersion;

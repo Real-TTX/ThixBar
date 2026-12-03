@@ -21,7 +21,7 @@ namespace ThixBar.Bar;
 internal sealed class WidgetChip : Border
 {
     /// <summary>The widest each value of each widget was while the app runs (by widget, its version and the place of the value).</summary>
-    private static readonly ConcurrentDictionary<(Guid, DateTimeOffset, WidgetVisual, int), double> Widths = new();
+    private static readonly ConcurrentDictionary<(Guid, DateTimeOffset, WidgetVisual, int, double), double> Widths = new();
 
     private readonly MatIcon _icon = new() { Size = 16 };
     private readonly Border _dot = new() { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, -1, -3, 0), IsVisible = false };
@@ -219,8 +219,9 @@ internal sealed class WidgetChip : Border
     {
         var look = widget.Look;
         var chart = new HistoryChart { IsCompact = true, Width = look.ChartWidth, Height = Math.Round(FontSize * 1.75), VerticalAlignment = VerticalAlignment.Center, Dark = dark };
-        var series = _reading!.Values.Select((value, index) => new ChartSeries(WidgetFormat.SeriesColor(value, index), value.Max is null ? null : value.Min, value.Max)).ToList();
-        chart.Show(_history, series, _reading.Unit, look.GraphStyle, look.Thickness, look.SharedScale && SameUnit(values), look.GraphPoints, look.TrackColor);
+        // the curves of the values shown in the bar (a value only for the window has none here, and no say in the scale)
+        var series = values.Select(item => new ChartSeries(item.Value.Key, WidgetFormat.SeriesColor(item.Value, item.Index), item.Value.Max is null ? null : item.Value.Min, item.Value.Max)).ToList();
+        chart.Show(_history, series, values[0].Value.Unit, look.GraphStyle, look.Thickness, look.SharedScale && SameUnit(values), look.GraphPoints, look.TrackColor);
         if (look.TextPlacement == TextPlacement.Inside)
         {
             var overlay = values.Count == 1
@@ -242,7 +243,7 @@ internal sealed class WidgetChip : Border
         var look = widget.Look;
         var track = TrackOf(look, dark);
         var bars = new ValueBars { Width = look.ChartWidth, VerticalAlignment = VerticalAlignment.Center };
-        bars.Show(values.Select(item => (ValueScale.Fraction(item.Value, _history, item.Index),
+        bars.Show(values.Select(item => (ValueScale.Fraction(item.Value, _history),
             WidgetPalette.ColorOf(WidgetFormat.DisplayColor(item.Value, look, item.Index, chart: true), dark))).ToList(), track, Math.Max(1, look.Thickness));
         if (look.TextPlacement == TextPlacement.Inside && values.Count == 1)
         {
@@ -265,7 +266,7 @@ internal sealed class WidgetChip : Border
         {
             var gauge = new ValueGauge { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
             var number = look.TextPlacement == TextPlacement.Inside && value.Number is { } shown ? WidgetFormat.Number(shown, 0) : "";
-            gauge.Show(ValueScale.Fraction(value, _history, index), WidgetPalette.ColorOf(WidgetFormat.DisplayColor(value, look, index, chart: true), dark), track,
+            gauge.Show(ValueScale.Fraction(value, _history), WidgetPalette.ColorOf(WidgetFormat.DisplayColor(value, look, index, chart: true), dark), track,
                 Math.Max(1.5, look.Thickness), number, WidgetPalette.Brush(look.TextColor, dark));
             _content.Children.Add(gauge);
             if (look.TextPlacement == TextPlacement.Beside)
@@ -334,7 +335,12 @@ internal sealed class WidgetChip : Border
     /// </summary>
     private void KeepWidth(Widget widget, ValueReading value, int index, TextBlock text, double size)
     {
-        var key = (widget.Id, widget.UpdateDate, widget.Look.Visual, index);
+        var key = (widget.Id, widget.UpdateDate, widget.Look.Visual, index, size);
+        if (Widths.Count > 4000)
+        {
+            Widths.Clear(); // old versions of widgets pile up over days: start again
+        }
+
         var reserved = Widths.TryGetValue(key, out var known) ? known : 0;
         foreach (var sample in new[] { value.WidestText, value.MinWidth > 0 ? new string('0', value.MinWidth) : "" }.Where(sample => sample.Length > 0))
         {

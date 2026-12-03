@@ -59,13 +59,17 @@ public static class JsonPath
     };
 
     /// <summary>The number of an element: a number, or a string that holds one ("21.5", "21,5 °C"); null otherwise.</summary>
-    /// <summary>A plain number as JSON and Home Assistant write it ("21.5", "-3"); "21,5 °C" is none.</summary>
-    public static bool IsNumber(string text) => double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _);
+    /// <summary>A plain number as JSON and Home Assistant write it ("21.5", "-3", "1.5e-3"); "21,5 °C" is none.</summary>
+    public static bool IsNumber(string text) => PlainNumber(text) is not null;
+
+    /// <summary>The value of a plain number ("1.5e-3" is 0.0015 – the German reading of a text would take its first digits); null: none.</summary>
+    public static double? PlainNumber(string text) =>
+        double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? number : null;
 
     public static double? NumberOf(JsonElement element) => element.ValueKind switch
     {
         JsonValueKind.Number => element.GetDouble(),
-        JsonValueKind.String => WidgetFormat.ParseNumber(element.GetString() ?? ""),
+        JsonValueKind.String => PlainNumber(element.GetString() ?? "") ?? WidgetFormat.ParseNumber(element.GetString() ?? ""),
         JsonValueKind.True => 1,
         JsonValueKind.False => 0,
         _ => null,

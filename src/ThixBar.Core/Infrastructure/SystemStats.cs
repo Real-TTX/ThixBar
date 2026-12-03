@@ -42,6 +42,7 @@ internal static partial class SystemStats
 {
     private static readonly object Gate = new();
     private static (ulong Idle, ulong Total, DateTime When)? _lastCpu;
+    private static (double Load, DateTime When)? _lastLoad;
     private static readonly Dictionary<string, (long Received, long Sent, DateTime When)> LastNetwork = [];
     private static readonly Dictionary<string, (NetworkState State, DateTime When)> LastRates = [];
 
@@ -56,20 +57,36 @@ internal static partial class SystemStats
             return fake.CpuLoad;
         }
 
-        var first = CpuTicks();
         lock (Gate)
         {
-            if (_lastCpu is not { } last || (DateTime.UtcNow - last.When).TotalSeconds > 300)
+            // several widgets (and the form) read at once: one measurement for all of them within a second – and the ticks are read under
+            // the lock, so they are never older than the last ones (an unsigned difference would turn into 100 %)
+            var now = DateTime.UtcNow;
+            if (_lastLoad is { } recent && (now - recent.When).TotalSeconds < 0.9)
             {
-                Thread.Sleep(250);
-                last = (first.Idle, first.Total, DateTime.UtcNow);
-                first = CpuTicks();
+                return recent.Load;
             }
 
-            _lastCpu = (first.Idle, first.Total, DateTime.UtcNow);
+            var first = CpuTicks();
+            if (_lastCpu is not { } last || (now - last.When).TotalSeconds > 300)
+            {
+                Thread.Sleep(250);
+                last = (first.Idle, first.Total, now);
+                first = CpuTicks();
+                now = DateTime.UtcNow;
+            }
+
+            if (first.Total <= last.Total || first.Idle < last.Idle)
+            {
+                return _lastLoad?.Load ?? 0;
+            }
+
             var total = first.Total - last.Total;
             var idle = first.Idle - last.Idle;
-            return total == 0 ? 0 : Math.Clamp(100.0 * (total - idle) / total, 0, 100);
+            var load = Math.Clamp(100.0 * (total - Math.Min(idle, total)) / total, 0, 100);
+            _lastCpu = (first.Idle, first.Total, now);
+            _lastLoad = (load, now);
+            return load;
         }
     }
 
@@ -183,15 +200,13 @@ internal static partial class SystemStats
         {
             try
             {
-                if (!drive.IsReady || drive.TotalSize < 512L * 1024 * 1024)
-                {
-                    continue;
-                }
-
+                // the kind first: a network or optical drive is never asked whether it is ready (that can take many seconds)
                 var keep = OperatingSystem.IsWindows()
                     ? drive.DriveType == DriveType.Fixed
-                    : drive.Name == "/" || drive.Name.StartsWith("/Volumes/", StringComparison.Ordinal) && drive.DriveFormat is not ("autofs" or "devfs");
-                if (keep)
+                    : (drive.Name == "/" || drive.Name.StartsWith("/Volumes/", StringComparison.Ordinal))
+                      && drive.DriveType is not (DriveType.Network or DriveType.CDRom)
+                      && drive.DriveFormat is not ("autofs" or "devfs" or "smbfs" or "afpfs" or "nfs" or "webdav" or "cifs");
+                if (keep && drive.IsReady && drive.TotalSize >= 512L * 1024 * 1024)
                 {
                     drives.Add(new DiskState(drive.Name, drive.TotalSize, drive.AvailableFreeSpace));
                 }

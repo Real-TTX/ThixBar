@@ -6,9 +6,10 @@ using ThixBar.Core.Models;
 namespace ThixBar.Browser;
 
 /// <summary>
-/// The browser on macOS: WKWebView (Safari's engine) as a native view, driven through the Objective-C runtime – no binding library. The start
-/// script is a user script at the start of every page (the sign-in of Home Assistant). Certificate exceptions need a WebKit delegate this host
-/// does not have: WebKit asks the user itself. (From ThixGate's website tab.)
+/// The browser on macOS: WKWebView (Safari's engine) as a native view, driven through the Objective-C runtime – no binding library. Its data
+/// store is not persistent: nothing it is given (the sign-in of Home Assistant) stays on the disk. The start script is a user script at the start
+/// of every page. A self-signed certificate is not accepted (that needs a WebKit delegate this host does not have) – the window says so.
+/// (From ThixGate's website tab.)
 /// </summary>
 internal sealed class WebKitBrowser : NativeControlHost, IBrowser
 {
@@ -43,6 +44,12 @@ internal sealed class WebKitBrowser : NativeControlHost, IBrowser
     {
         NativeLibrary.TryLoad("/System/Library/Frameworks/WebKit.framework/WebKit", out _);
         var configuration = Send(Send(Class("WKWebViewConfiguration"), Selector("alloc")), Selector("init"));
+        var store = Send(Class("WKWebsiteDataStore"), Selector("nonPersistentDataStore"));
+        if (store != IntPtr.Zero)
+        {
+            SendVoid(configuration, Selector("setWebsiteDataStore:"), store);
+        }
+
         _configuration = configuration;
         _webView = SendRect(Send(Class("WKWebView"), Selector("alloc")), Selector("initWithFrame:configuration:"), new CGRect(0, 0, 480, 640), configuration);
         _view.TrySetResult(_webView);
@@ -110,6 +117,9 @@ internal sealed class WebKitBrowser : NativeControlHost, IBrowser
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern IntPtr Send(IntPtr receiver, IntPtr selector, IntPtr argument);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void SendVoid(IntPtr receiver, IntPtr selector, IntPtr argument);
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern IntPtr SendScript(IntPtr receiver, IntPtr selector, IntPtr source, nint injectionTime, [MarshalAs(UnmanagedType.I1)] bool forMainFrameOnly);

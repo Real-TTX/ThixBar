@@ -215,11 +215,20 @@ public static class HomeAssistantEntities
     public static (Uri Address, string SignInScript) Dashboard(Guid connectionId, string path, bool hideSidebar = true)
     {
         var (connection, token) = Open(connectionId);
-        var origin = new Uri(connection.Url).GetLeftPart(UriPartial.Authority);
+        if (!Uri.TryCreate(connection.Url, UriKind.Absolute, out var source) || source.Scheme is not ("http" or "https"))
+        {
+            throw new BusinessException("Die Adresse der Datenquelle ist keine Web-Adresse (https://…).", "Connection");
+        }
+
+        var origin = source.GetLeftPart(UriPartial.Authority);
         var trimmed = path.Trim();
         var address = Uri.TryCreate(trimmed, UriKind.Absolute, out var full) && full.Scheme is "http" or "https"
             ? full
             : new Uri(connection.Url.TrimEnd('/') + "/" + (trimmed.Length > 0 ? trimmed.TrimStart('/') : "lovelace/0"));
+        if (address.Scheme is not ("http" or "https"))
+        {
+            throw new BusinessException("Das Dashboard ist keine Web-Adresse.", "Connection");
+        }
         var tokens = JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["access_token"] = token,

@@ -30,6 +30,7 @@ internal sealed class DashboardWindow : Window
 
     public DashboardWindow(Widget widget, WidgetAction action, BarAnchor? anchor)
     {
+        WidgetId = widget.Id;
         _anchor = anchor;
         var connectionId = WidgetService.HomeAssistantOf(widget, action);
         var (address, script) = HomeAssistantEntities.Dashboard(connectionId, action.Target);
@@ -100,10 +101,17 @@ internal sealed class DashboardWindow : Window
         {
             Place();
             Activate();
-            await StartAsync(script, ConnectionService.Get(connectionId)?.AllowInvalidCertificate == true);
+            var connection = ConnectionService.Get(connectionId);
+            var certificateOrigin = connection is { AllowInvalidCertificate: true } && Uri.TryCreate(connection.Url, UriKind.Absolute, out var source)
+                ? source.GetLeftPart(UriPartial.Authority)
+                : "";
+            await StartAsync(script, certificateOrigin);
         };
         Closed += (_, _) => _browser?.Close();
     }
+
+    /// <summary>The widget whose click opened it (a second click on it closes it).</summary>
+    public Guid WidgetId { get; }
 
     /// <summary>The address of the dashboard (tests).</summary>
     public Uri Address => _address;
@@ -121,7 +129,7 @@ internal sealed class DashboardWindow : Window
         Close();
     }
 
-    private async Task StartAsync(string script, bool ignoreCertificate)
+    private async Task StartAsync(string script, string certificateOrigin)
     {
         var browser = Browsers.Factory();
         if (browser is null)
@@ -134,10 +142,14 @@ internal sealed class DashboardWindow : Window
         _host.Child = browser.Control;
         try
         {
-            await browser.StartAsync(new BrowserOptions(_address, Path.Combine(AppPaths.DataDirectory, "webview"), script, ignoreCertificate));
+            await browser.StartAsync(new BrowserOptions(_address, Path.Combine(AppPaths.DataDirectory, "webview"), script, certificateOrigin));
             if (script.Length == 0)
             {
                 _message.Show("Auf diesem Computer ist für die Datenquelle kein Token gespeichert – Home Assistant fragt nach der Anmeldung.", InfoSeverity.Info);
+            }
+            else if (OperatingSystem.IsMacOS() && certificateOrigin.Length > 0)
+            {
+                _message.Show("Ein selbstsigniertes Zertifikat lässt der Browser des Mac hier nicht zu – bleibt die Seite leer, zeigt „Im Browser öffnen“ das Dashboard.", InfoSeverity.Info);
             }
         }
         catch (BusinessException exception)

@@ -20,6 +20,7 @@ public static unsafe class MacStatusItems
     private const double VariableLength = -1;
     private const nint ImageLeft = 2;
     private const nint ImageOnly = 1;
+    private const nint NoImage = 0;
     private const nint LeftAndRightMouseUp = (1 << 2) | (1 << 4);
     private const nuint RightMouseUp = 4;
 
@@ -61,6 +62,32 @@ public static unsafe class MacStatusItems
         ObjC.Send(image, ObjC.Selector("release"));
     }
 
+    /// <summary>
+    /// Whether the menu bar draws the entry of a widget dark (its button's effective appearance: dark mode, or a dark wallpaper behind a
+    /// translucent menu bar) – null when there is no entry yet.
+    /// </summary>
+    public static bool? IsDark(Guid id)
+    {
+        if (!Items.TryGetValue(id, out var item))
+        {
+            return null;
+        }
+
+        using var pool = ObjC.Pool();
+        var button = ObjC.Send(item, ObjC.Selector("button"));
+        var appearance = ObjC.Send(button, ObjC.Selector("effectiveAppearance"));
+        var name = appearance == IntPtr.Zero ? null : ObjC.ToManagedString(ObjC.Send(appearance, ObjC.Selector("name")));
+        return name?.Contains("Dark", StringComparison.Ordinal);
+    }
+
+    /// <summary>Makes the entry of a widget when it is not there yet.</summary>
+    public static void Ensure(Guid id)
+    {
+        using var pool = ObjC.Pool();
+        ObjC.LoadFramework("AppKit");
+        _ = ItemOf(id);
+    }
+
     private static IntPtr ItemOf(Guid id)
     {
         if (!Items.TryGetValue(id, out var item))
@@ -94,6 +121,8 @@ public static unsafe class MacStatusItems
         else
         {
             ObjC.SendVoid(button, ObjC.Selector("setImage:"), IntPtr.Zero);
+            // an entry that was a picture before (image only) shows its title again
+            ObjC.SendVoidWithInteger(button, ObjC.Selector("setImagePosition:"), NoImage);
         }
 
         ObjC.SendVoid(button, ObjC.Selector("setAttributedTitle:"), Title(segments, templateIconPng is { Length: > 0 }, fontSize));

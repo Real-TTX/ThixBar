@@ -23,7 +23,12 @@ internal sealed class EntityRow : Border
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly TextBlock _state = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis };
     private EntityState _entity;
+    private readonly List<(string Mode, ToggleButton Button)> _modeButtons = [];
     private Func<Task>? _pending;
+    private DateTime _lastTouched;
+    private MatIcon? _icon;
+    private int _sending;
+    private bool _sliderHeld;
     private bool _loading;
 
     public EntityRow(EntityState entity)
@@ -43,6 +48,63 @@ internal sealed class EntityRow : Border
         Build();
     }
 
+    /// <summary>
+    /// The entity as the last reading says it – shown unless the person is at it (a dimmer held or moving, − / + clicked, a change on its way or
+    /// just sent). The row changes in place – the switch, the dimmer, the target keep the focus –; only a row whose controls differ (a light that
+    /// can dim now, other modes of a thermostat) is built again.
+    /// </summary>
+    public void Update(EntityState entity)
+    {
+        if (_pending is not null || _debounce.IsEnabled || _sending > 0 || _sliderHeld || DateTime.UtcNow - _lastTouched < TimeSpan.FromMilliseconds(300)
+            || Same(entity, _entity))
+        {
+            return;
+        }
+
+        if (!SameControls(entity, _entity))
+        {
+            _entity = entity;
+            Build();
+            return;
+        }
+
+        _entity = entity;
+        _loading = true;
+        _state.Text = StateText(entity);
+        _icon?.Use(MatIcon.ForegroundProperty, entity.IsOn ? "Mat.AccentText" : "Mat.TextMuted");
+        if (Toggle is not null)
+        {
+            Toggle.IsChecked = entity.IsOn;
+        }
+
+        if (Slider is not null && !Slider.IsFocused)
+        {
+            Slider.Value = entity.Domain == "light" ? entity.IsOn ? entity.Brightness ?? 100 : 0 : entity.Volume ?? 0;
+        }
+
+        if (Target is not null)
+        {
+            Target.Text = TargetText(entity.TargetTemperature);
+        }
+
+        foreach (var (mode, button) in _modeButtons)
+        {
+            button.IsChecked = mode == entity.State;
+        }
+
+        _loading = false;
+    }
+
+    /// <summary>The same state (the modes of a thermostat by their content, not their list).</summary>
+    private static bool Same(EntityState next, EntityState shown) =>
+        next with { HvacModes = shown.HvacModes } == shown && next.HvacModes.SequenceEqual(shown.HvacModes);
+
+    /// <summary>The same controls: what decides which controls a row has (and the play / pause button of a player).</summary>
+    private static bool SameControls(EntityState next, EntityState shown) =>
+        next.Domain == shown.Domain && next.IsAvailable == shown.IsAvailable && next.CanDim == shown.CanDim
+        && (next.Volume is null) == (shown.Volume is null) && next.HvacModes.SequenceEqual(shown.HvacModes)
+        && (next.Domain != "media_player" || (next.State == "playing") == (shown.State == "playing"));
+
     /// <summary>Home Assistant was asked to do something (the window reads the widget again); a failure in words.</summary>
     public event EventHandler<string?>? Acted;
 
@@ -59,12 +121,28 @@ internal sealed class EntityRow : Border
 
     public IReadOnlyList<Button> Buttons { get; private set; } = [];
 
+    /// <summary>Sends what waits for the pause after the last change (a dimmer that moves, − / + clicked in a row) at once – tests.</summary>
+    internal async Task FlushAsync()
+    {
+        _debounce.Stop();
+        if (_pending is { } pending)
+        {
+            _pending = null;
+            await pending();
+        }
+    }
+
     private void Build()
     {
         _loading = true;
         var entity = _entity;
         var icon = new MatIcon { Icon = HomeAssistantEntities.IconOf(entity.EntityId), Size = 18, VerticalAlignment = VerticalAlignment.Center };
         icon.Use(MatIcon.ForegroundProperty, entity.IsOn ? "Mat.AccentText" : "Mat.TextMuted");
+        _icon = icon;
+        _modeButtons.Clear();
+        Toggle = null;
+        Slider = null;
+        Target = null;
         var name = new TextBlock { Text = entity.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         _state.Text = StateText(entity);
         var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, _state } };
@@ -162,7 +240,7 @@ internal sealed class EntityRow : Border
         switch (entity.Domain)
         {
             case "light" when entity.CanDim:
-                Slider = new Slider { Minimum = 0, Maximum = 100, Value = entity.IsOn ? entity.Brightness ?? 100 : 0, SmallChange = 1, LargeChange = 10 };
+                Slider = HeldSlider(new Slider { Minimum = 0, Maximum = 100, Value = entity.IsOn ? entity.Brightness ?? 100 : 0, SmallChange = 1, LargeChange = 10 });
                 AutomationProperties.SetName(Slider, $"{entity.Name} dimmen");
                 Slider.ValueChanged += (_, e) =>
                 {
@@ -177,7 +255,7 @@ internal sealed class EntityRow : Border
                 };
                 return Slider;
             case "media_player" when entity.Volume is not null:
-                Slider = new Slider { Minimum = 0, Maximum = 100, Value = entity.Volume ?? 0, SmallChange = 2, LargeChange = 10 };
+                Slider = HeldSlider(new Slider { Minimum = 0, Maximum = 100, Value = entity.Volume ?? 0, SmallChange = 2, LargeChange = 10 });
                 AutomationProperties.SetName(Slider, $"{entity.Name} Lautstärke");
                 Slider.ValueChanged += (_, e) =>
                 {
@@ -196,6 +274,7 @@ internal sealed class EntityRow : Border
                     AutomationProperties.SetName(button, ModeName(mode));
                     button.Click += (_, _) => Act(() => HomeAssistantEntities.SetHvacModeAsync(_entity, mode), _entity with { State = mode });
                     modes.Children.Add(button);
+                    _modeButtons.Add((mode, button));
                 }
 
                 return modes;
@@ -220,6 +299,7 @@ internal sealed class EntityRow : Border
 
     private void Later(Func<Task> send)
     {
+        _lastTouched = DateTime.UtcNow;
         _pending = send;
         _debounce.Stop();
         _debounce.Start();
@@ -227,8 +307,19 @@ internal sealed class EntityRow : Border
 
     private void Act(Func<Task> call, EntityState? expected, bool rebuild = true) => _ = Send(call, expected, rebuild);
 
+    /// <summary>A slider whose thumb is held: no reading moves it then.</summary>
+    private Slider HeldSlider(Slider slider)
+    {
+        slider.AddHandler(PointerPressedEvent, (_, _) => _sliderHeld = true, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        slider.AddHandler(PointerReleasedEvent, (_, _) => _sliderHeld = false, Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        slider.AddHandler(PointerCaptureLostEvent, (_, _) => _sliderHeld = false, Avalonia.Interactivity.RoutingStrategies.Direct | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        return slider;
+    }
+
     private async Task Send(Func<Task> call, EntityState? expected, bool rebuild = false)
     {
+        _sending++;
+        _lastTouched = DateTime.UtcNow;
         try
         {
             await call();
@@ -247,6 +338,11 @@ internal sealed class EntityRow : Border
         catch (BusinessException exception)
         {
             Acted?.Invoke(this, exception.Message);
+        }
+        finally
+        {
+            _sending--;
+            _lastTouched = DateTime.UtcNow;
         }
     }
 

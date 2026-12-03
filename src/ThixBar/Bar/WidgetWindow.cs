@@ -139,7 +139,7 @@ internal sealed class WidgetWindow : BarPopup
         ShowTiles(widget, reading, history, dark);
         ShowEntities(reading);
         var values = reading?.Values ?? [];
-        var series = values.Select((value, index) => new ChartSeries(WidgetFormat.SeriesColor(value, index), value.Max is null ? null : value.Min, value.Max)).ToList();
+        var series = values.Select((value, index) => new ChartSeries(value.Key, WidgetFormat.SeriesColor(value, index), value.Max is null ? null : value.Min, value.Max)).ToList();
         var shared = widget.Look.SharedScale && values.Select(value => value.Unit).Distinct().Count() <= 1;
         _chart.Show(history, series, reading?.Unit ?? "", widget.Look.GraphStyle == GraphStyle.Columns ? GraphStyle.Columns : GraphStyle.Area, 2, shared);
         _chartCard.IsVisible = _chart.HasCurve;
@@ -147,7 +147,7 @@ internal sealed class WidgetWindow : BarPopup
         _legend.Margin = new Thickness(shared ? 58 : 8, 6, 0, 0);
         for (var index = 0; index < values.Count && values.Count > 1; index++)
         {
-            if (history.All(point => point[index] is null))
+            if (history.All(point => point[values[index].Key] is null))
             {
                 continue;
             }
@@ -244,12 +244,12 @@ internal sealed class WidgetWindow : BarPopup
                 ToolTip.SetTip(text, value.Error);
             }
 
-            if (value.Number is not null && (value.Max is not null || history.Count(point => point[index] is not null) > 1))
+            if (value.Number is not null && (value.Max is not null || history.Count(point => point[value.Key] is not null) > 1))
             {
                 var bar = new ValueBars { Margin = new Thickness(0, 6, 0, 0) };
                 var color = WidgetPalette.ColorOf(WidgetFormat.DisplayColor(value, widget.Look, index, chart: true), dark);
                 var ground = WidgetPalette.ColorOf(WidgetColor.Default, dark);
-                bar.Show([(ValueScale.Fraction(value, history, index), color)], new Color(30, ground.R, ground.G, ground.B), 4);
+                bar.Show([(ValueScale.Fraction(value, history), color)], new Color(30, ground.R, ground.G, ground.B), 4);
                 content.Children.Add(bar);
             }
 
@@ -265,8 +265,20 @@ internal sealed class WidgetWindow : BarPopup
     /// <summary>The entities of Home Assistant behind the values (one each, a room, the ones counted) with their controls.</summary>
     private void ShowEntities(WidgetReading? reading)
     {
-        _entities.Children.Clear();
         var entities = (reading?.Values ?? []).SelectMany(value => value.Entities).DistinctBy(entity => entity.EntityId).Take(40).ToList();
+        var rows = EntityRows;
+        if (rows.Count > 0 && rows.Select(row => row.Entity.EntityId).SequenceEqual(entities.Select(entity => entity.EntityId)))
+        {
+            // the same entities: each row takes its new state (a row the person is at keeps its own) – nothing is rebuilt under the pointer
+            for (var index = 0; index < rows.Count; index++)
+            {
+                rows[index].Update(entities[index]);
+            }
+
+            return;
+        }
+
+        _entities.Children.Clear();
         foreach (var entity in entities)
         {
             if (_entities.Children.Count > 0)

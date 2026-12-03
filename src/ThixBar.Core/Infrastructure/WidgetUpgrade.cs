@@ -41,27 +41,29 @@ internal static class WidgetUpgrade
             _ => "system",
         };
         var oldLook = widget["look"] as JsonObject ?? [];
-        var groups = (oldLook["format"]?.ToString() ?? "").Split('|');
+        var (firstFormat, secondFormat) = SplitFormat(oldLook["format"]?.ToString() ?? "");
         var options = widget[sourceKey]?.DeepClone() as JsonObject ?? [];
 
-        var first = Value(source, sourceKey, options, oldLook, groups.Length > 0 ? groups[0] : "", oldLook["valueColor"]);
-        var values = new JsonArray { first };
+        // a script of 0.1 that printed value2 gives two answers of one value: each keeps its part of the format ("{value} °C|{value} %")
+        var first = Value(source, sourceKey, options, oldLook, sourceKey == "script" && secondFormat.Length > 0 ? $"{firstFormat}|{secondFormat}" : firstFormat, oldLook["valueColor"]);
+        var values = new JsonArray();
+        values.Add((JsonNode)first);
         var metric = options["metric"]?.ToString();
         if (sourceKey == "system" && metric == "Network")
         {
             first["label"] = "Download";
-            values.Add(Second(source, sourceKey, options, oldLook, groups, "Upload", second => second["metric"] = "NetworkUp"));
-            DefaultArrows(first, values[1]!.AsObject(), groups);
+            values.Add((JsonNode)Second(source, sourceKey, options, oldLook, secondFormat, "Upload", second => second["metric"] = "NetworkUp"));
+            DefaultArrows(first, values[1]!.AsObject());
         }
         else if (sourceKey == "uniFi" && (metric is null or "WanThroughput"))
         {
             first["label"] = "Download";
-            values.Add(Second(source, sourceKey, options, oldLook, groups, "Upload", second => second["metric"] = "WanUpload"));
-            DefaultArrows(first, values[1]!.AsObject(), groups);
+            values.Add((JsonNode)Second(source, sourceKey, options, oldLook, secondFormat, "Upload", second => second["metric"] = "WanUpload"));
+            DefaultArrows(first, values[1]!.AsObject());
         }
         else if (sourceKey == "web" && options["secondJsonPath"]?.ToString() is { Length: > 0 } secondPath)
         {
-            values.Add(Second(source, sourceKey, options, oldLook, groups, "", second => second["jsonPath"] = secondPath));
+            values.Add((JsonNode)Second(source, sourceKey, options, oldLook, secondFormat, "", second => second["jsonPath"] = secondPath));
         }
 
         foreach (var value in values.OfType<JsonObject>())
@@ -89,6 +91,7 @@ internal static class WidgetUpgrade
         widget.Remove("source");
         widget["values"] = values;
         widget["look"] = look;
+        widget["legacy"] = true;
         return widget.ToJsonString();
     }
 
@@ -109,9 +112,9 @@ internal static class WidgetUpgrade
         },
     };
 
-    private static JsonObject Second(string source, string sourceKey, JsonObject options, JsonObject oldLook, string[] groups, string label, Action<JsonObject> change)
+    private static JsonObject Second(string source, string sourceKey, JsonObject options, JsonObject oldLook, string format, string label, Action<JsonObject> change)
     {
-        var second = Value(source, sourceKey, options, oldLook, groups.Length > 1 ? groups[1] : "", oldLook["secondColor"] ?? JsonValue.Create("Blue"));
+        var second = Value(source, sourceKey, options, oldLook, format, oldLook["secondColor"] ?? JsonValue.Create("Blue"));
         second["label"] = label;
         second["look"]!["warningAbove"] = null;
         second["look"]!["criticalAbove"] = null;
@@ -120,16 +123,49 @@ internal static class WidgetUpgrade
     }
 
     /// <summary>Download and upload without a format of their own keep their arrows.</summary>
-    private static void DefaultArrows(JsonObject first, JsonObject second, string[] groups)
+    private static void DefaultArrows(JsonObject first, JsonObject second)
     {
-        if (groups[0].Trim().Length == 0)
+        if ((first["look"]!["format"]?.ToString() ?? "").Length == 0)
         {
             first["look"]!["format"] = "↓ {value} {unit}";
         }
 
-        if (groups.Length < 2 || groups[1].Trim().Length == 0)
+        if ((second["look"]!["format"]?.ToString() ?? "").Length == 0)
         {
             second["look"]!["format"] = "↑ {value} {unit}";
         }
+    }
+
+    /// <summary>
+    /// The format of 0.1 split by its placeholders: what speaks of {value2} is the second value's ("↑ {value2} {unit}" → "↑ {value} {unit}"), the
+    /// rest the first's – also when both are in one group ("{value} / {value2} {unit}" → "{value} /" and "{value} {unit}").
+    /// </summary>
+    internal static (string First, string Second) SplitFormat(string format)
+    {
+        var first = new List<string>();
+        var second = new List<string>();
+        foreach (var group in format.Split('|'))
+        {
+            var at = group.IndexOf("{value2}", StringComparison.Ordinal);
+            if (at < 0)
+            {
+                first.Add(group);
+                continue;
+            }
+
+            var before = group[..at];
+            if (before.Contains("{value}", StringComparison.Ordinal) || before.Contains("{text}", StringComparison.Ordinal))
+            {
+                first.Add(before);
+                second.Add(group[at..].Replace("{value2}", "{value}", StringComparison.Ordinal));
+            }
+            else
+            {
+                second.Add(group.Replace("{value2}", "{value}", StringComparison.Ordinal));
+            }
+        }
+
+        static string Clean(IEnumerable<string> parts) => string.Join(" ", parts.Select(part => part.Trim()).Where(part => part.Length > 0));
+        return (Clean(first), Clean(second));
     }
 }

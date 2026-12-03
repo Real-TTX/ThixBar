@@ -2,8 +2,11 @@ using Avalonia.Controls;
 
 namespace ThixBar.Browser;
 
-/// <summary>What the browser of a window is given: the page, its data folder, a script for every page before its own, a certificate exception.</summary>
-internal sealed record BrowserOptions(Uri Start, string DataFolder, string StartScript, bool IgnoreCertificate);
+/// <summary>
+/// What the browser of a window is given: the page, its data folder, a script for every page before its own, and the one origin
+/// ("https://ha.local:8123") whose self-signed certificate is accepted ("": none).
+/// </summary>
+internal sealed record BrowserOptions(Uri Start, string DataFolder, string StartScript, string CertificateOrigin);
 
 /// <summary>The browser engine of the platform in a control: WebView2 (Windows), WKWebView (macOS). (The same as ThixGate's website tab.)</summary>
 internal interface IBrowser

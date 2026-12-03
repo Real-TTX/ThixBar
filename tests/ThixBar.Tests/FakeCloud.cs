@@ -32,6 +32,18 @@ internal sealed class FakeCloud : HttpMessageHandler
 
     public long Revision => _revision;
 
+    /// <summary>An item another client wrote (a computer still on ThixBar 0.1).</summary>
+    public void Put(string collection, string key, string? data, DateTimeOffset updatedAt)
+    {
+        lock (_gate)
+        {
+            Items[(collection, key)] = new SyncItemDto
+            {
+                Collection = collection, Key = key, Data = data, IsDeleted = data is null, UpdatedAt = updatedAt, Source = "OLD-PC", Revision = ++_revision,
+            };
+        }
+    }
+
     /// <summary>The live items of a collection as the cloud has them.</summary>
     public List<SyncItemDto> Live(string collection)
     {

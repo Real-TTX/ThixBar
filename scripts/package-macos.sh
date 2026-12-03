@@ -78,6 +78,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <string>Die Skripte deiner Widgets dürfen Dateien in „Downloads“ lesen, wenn du es so eingerichtet hast.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>ThixBar liest Home Assistant, deine UniFi-Konsole und andere Dienste im Heimnetz für deine Widgets.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
 </dict>
 </plist>
 PLIST

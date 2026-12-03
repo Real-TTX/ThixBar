@@ -68,6 +68,12 @@ public sealed record Widget : BarEntity
     /// <summary>The buttons of the widget's window.</summary>
     public IReadOnlyList<WidgetAction> QuickActions { get; init; } = [];
 
+    /// <summary>
+    /// It came from ThixBar 0.1 (WidgetUpgrade) and was not edited here since: a computer still on 0.1 may change it further (its copy in
+    /// "widgets" is followed). Once edited with values and controls it is today's, and a 0.1 copy no longer overwrites it.
+    /// </summary>
+    public bool Legacy { get; init; }
+
     /// <summary>The source of its first value (lists, filters, the icon when it has none).</summary>
     [JsonIgnore]
     public WidgetSource PrimarySource => Values.Count > 0 ? Values[0].Source : WidgetSource.System;

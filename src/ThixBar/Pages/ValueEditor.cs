@@ -26,6 +26,7 @@ internal sealed class ValueEditor : Border
     private static readonly string[] DecimalChoices = ["Automatisch", "0", "1", "2", "3", "4"];
     private static readonly Dictionary<Guid, IReadOnlyList<EntityChoice>> EntityCache = [];
     private static readonly Dictionary<Guid, IReadOnlyList<string>> AreaCache = [];
+    private static (IReadOnlyList<string> Drives, DateTime When)? _drives;
 
     private readonly List<(MatFormField Field, string Name)> _fields = [];
     private readonly TextBlock _number = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
@@ -593,7 +594,13 @@ internal sealed class ValueEditor : Border
         var choices = new List<DriveChoice> { new("", OperatingSystem.IsWindows() ? "Systemlaufwerk" : "Startvolume"), new("*", "Alle Laufwerke (jedes ein Wert)") };
         try
         {
-            choices.AddRange(WidgetSources.Drives().Select(drive => new DriveChoice(drive, drive)));
+            // asked once for every card of a while (a form with several values, a list of templates)
+            if (_drives is not { } known || DateTime.UtcNow - known.When > TimeSpan.FromSeconds(30))
+            {
+                _drives = (WidgetSources.Drives(), DateTime.UtcNow);
+            }
+
+            choices.AddRange(_drives.Value.Drives.Select(drive => new DriveChoice(drive, drive)));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
