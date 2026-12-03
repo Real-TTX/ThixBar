@@ -75,9 +75,12 @@ in der Menüleiste.
 
 ## Wo die Widgets sitzen
 
-- **Windows 10 und 11:** in der Taskleiste links vom Infobereich (oder am linken Rand), hell oder dunkel wie die Taskleiste – oder schwebend über der
-  Taskleiste bzw. oben in der Mitte. Bei Vollbild-Programmen tritt die Leiste zur Seite; blendet sich die Taskleiste selbst aus, zeigt ThixBar die
-  Widgets schwebend. Der Abstand zum Infobereich ist einstellbar (z. B. neben das Wetter-Widget von Windows).
+- **Windows 10 und 11:** in der Taskleiste rechts (vor dem Infobereich) oder links, hell oder dunkel wie die Taskleiste – oder schwebend über der
+  Taskleiste bzw. oben. Die Widgets **weichen Start, der Suche, den Programmen und dem Wetter-Widget von selbst aus** (UI Automation liest, wo
+  die Taskleiste ihre Knöpfe hat); reicht der Platz nicht – ein kleiner Bildschirm, viele Programme –, zeigen sie die ersten Widgets und „+n“ für
+  den Rest (ein Klick öffnet sie). **Verschieben:** die Widgets in der Taskleiste einfach mit der Maus ziehen – links oder rechts, so weit wie
+  gewünscht. Alle Rahmen einer Leiste sind gleich hoch. Bei Vollbild-Programmen tritt die Leiste zur Seite; blendet sich die Taskleiste selbst
+  aus, zeigt ThixBar die Widgets schwebend.
 - **macOS:** jedes Widget ein eigener Eintrag in der Menüleiste (mit Symbol im Stil der Menüleiste) – oder eine schwebende Leiste.
 
 ## Skripte

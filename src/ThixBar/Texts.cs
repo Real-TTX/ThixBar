@@ -164,10 +164,10 @@ internal static class Texts
 
     public static string PlacementName(BarPlacement placement) => placement switch
     {
-        BarPlacement.TaskbarRight => "In der Taskleiste, links vom Infobereich",
-        BarPlacement.TaskbarLeft => "In der Taskleiste, am linken Rand",
-        BarPlacement.FloatingBottomRight => "Schwebend über der Taskleiste, unten rechts",
-        _ => "Schwebend am oberen Bildschirmrand",
+        BarPlacement.TaskbarRight => "Taskleiste rechts",
+        BarPlacement.TaskbarLeft => "Taskleiste links",
+        BarPlacement.FloatingBottomRight => "Schwebend unten rechts",
+        _ => "Schwebend oben",
     };
 
     public static string StyleName(WidgetStyle style) => style == WidgetStyle.Chip ? "Kacheln mit Hintergrund" : "Schlicht wie die Symbole des Systems";

@@ -374,6 +374,9 @@ public sealed class UiTests
         Assert.Equal(2, strip.Chips[2].ValueTexts.Count);
         Assert.Equal(2, strip.Chips[3].Bars!.Count);
         Assert.True(strip.Chips[5].Switch!.IsOn);
+        // one row of frames: every chip as high as the tallest (the two lines of the WAN), its content in the middle
+        Assert.Single(strip.Chips.Select(chip => Math.Round(chip.Bounds.Height, 1)).Distinct());
+        Assert.True(strip.Chips[0].Bounds.Height >= strip.Chips[2].DesiredSize.Height - 0.5);
         // a number keeps the width of the top of its scale ("100 %"): 68 % is not narrower
         Assert.True(strip.Chips[1].ValueTexts[0].MinWidth > strip.Chips[1].ValueTexts[0].DesiredSize.Width - 1);
         var clicked = new List<string>();
@@ -398,6 +401,55 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void A_bar_with_too_little_room_shows_the_first_widgets_and_the_rest_behind_plus_n()
+    {
+        using var data = new TestData();
+        SampleData.Create();
+        var strip = new Bar.BarStrip { Dark = true };
+        var host = new Window { Content = strip, SizeToContent = SizeToContent.Width, Height = 60 };
+        host.Show();
+        Settle(host, waitLonger: true);
+        var natural = strip.NaturalWidth;
+        Assert.True(natural > 500);
+        Assert.False(strip.More.IsVisible);
+
+        // room for about a third: the first widgets in their order, "+n" for the others
+        strip.Fit(natural / 3);
+        Settle(host);
+        var shown = strip.Chips.Where(chip => chip.IsVisible).ToList();
+        Assert.NotEmpty(shown);
+        Assert.Equal(strip.Chips.Take(shown.Count), shown);
+        Assert.True(strip.More.IsVisible);
+        Assert.Equal(9 - shown.Count, strip.Overflow.Count);
+        Assert.Equal(9 - shown.Count, ((Bar.MoreChip)strip.More).Count);
+        Assert.True(host.Bounds.Width <= natural / 3 + 1, $"{host.Bounds.Width} > {natural / 3}");
+        Assert.Equal(natural, strip.NaturalWidth, precision: 3);
+        var more = new List<int>();
+        strip.MoreClicked += (_, _) => more.Add(strip.Overflow.Count);
+        var center = strip.More.TranslatePoint(new Point(strip.More.Bounds.Width / 2, strip.More.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(center, MouseButton.Left);
+        host.MouseUp(center, MouseButton.Left);
+        Assert.Equal([9 - shown.Count], more);
+        Save(host, "bar-more");
+
+        // the window "more": the hidden widgets, live, one below the other
+        var window = new Bar.MoreWindow(strip.Overflow.Select(widget => widget.Id).ToList());
+        window.Show();
+        Settle(window, waitLonger: true);
+        Assert.Equal(strip.Overflow.Select(widget => widget.Name), window.Strip.Chips.Select(chip => chip.Widget!.Name));
+        Save(window, "bar-more-window");
+        window.Close();
+
+        // room again: every widget, no "+n"
+        strip.Fit(double.PositiveInfinity);
+        Settle(host);
+        Assert.All(strip.Chips, chip => Assert.True(chip.IsVisible));
+        Assert.False(strip.More.IsVisible);
+        Assert.Empty(strip.Overflow);
+        host.Close();
+    }
+
+    [AvaloniaFact]
     public void The_page_Darstellung_changes_the_bar_and_its_preview_at_once()
     {
         using var data = new TestData();
@@ -412,6 +464,16 @@ public sealed class UiTests
         Settle(window, waitLonger: true);
         Assert.Equal((WidgetStyle.Plain, 14.0), (SettingsService.Get().Style, SettingsService.Get().FontSize));
         Assert.Equal(new Thickness(0), page.Preview.WindowsStrip.Chips[0].BorderThickness);
+
+        // the place: one click – the preview shows the widgets on that side of the programs
+        Assert.False(page.Preview.ShowsLeft);
+        page.PlacementChoices[(int)BarPlacement.TaskbarLeft].IsChecked = true;
+        Settle(window, waitLonger: true);
+        Assert.Equal(BarPlacement.TaskbarLeft, SettingsService.Get().Placement);
+        Assert.True(page.Preview.ShowsLeft);
+        page.OffsetSlider.Value = 120;
+        Settle(window, waitLonger: true);
+        Assert.Equal(120, SettingsService.Get().PlacementOffset);
         Save(window, "bar-page");
         window.Close();
     }

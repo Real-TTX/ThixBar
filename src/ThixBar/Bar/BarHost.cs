@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using ThixBar.Core.Business;
 using ThixBar.Core.Models;
 
@@ -83,6 +84,50 @@ internal sealed class BarHost : IDisposable
         {
             App.Instance.Notify(widget.Name, exception.Message, isWarning: true);
         }
+    }
+
+    /// <summary>The widgets the task bar has no room for, above their chip "+n"; a second click on it closes them.</summary>
+    public void ShowMore(Control more)
+    {
+        if (_popup is MoreWindow open)
+        {
+            open.CloseOnce();
+            return;
+        }
+
+        var hidden = _window?.Strip.Overflow.Select(widget => widget.Id).ToList() ?? [];
+        if (hidden.Count == 0)
+        {
+            return;
+        }
+
+        _popup?.CloseOnce();
+        var anchor = AnchorOf(more);
+        var window = new MoreWindow(hidden);
+        _popup = window;
+        window.ChipClicked += (_, chip) =>
+        {
+            if (chip.Widget is { } widget)
+            {
+                window.CloseOnce();
+                _ = ClickAsync(widget.Id, anchor);
+            }
+        };
+        window.ChipMenuRequested += (_, chip) =>
+        {
+            if (chip.Widget is { } widget)
+            {
+                ShowMenu(widget.Id, anchor);
+            }
+        };
+        window.Closed += (_, _) =>
+        {
+            if (_popup == window)
+            {
+                _popup = null;
+            }
+        };
+        window.ShowAt(anchor);
     }
 
     /// <summary>The menu of a widget (right click).</summary>
@@ -191,13 +236,14 @@ internal sealed class BarHost : IDisposable
                     ShowMenu(widget.Id, AnchorOf(chip));
                 }
             };
+            _window.MoreClicked += (_, more) => ShowMore(more);
         }
 
         _window.SetWanted(settings.ShowBar);
     }
 
     /// <summary>The place of a chip on the screen (pixels) and where the bar is.</summary>
-    private BarAnchor AnchorOf(WidgetChip chip)
+    private BarAnchor AnchorOf(Control chip)
     {
         var topLeft = chip.PointToScreen(new Point(0, 0));
         var bottomRight = chip.PointToScreen(new Point(chip.Bounds.Width, chip.Bounds.Height));
@@ -206,7 +252,9 @@ internal sealed class BarHost : IDisposable
     }
 
     private BarAnchor? AnchorOf(Guid id) =>
-        _window is { IsVisible: true } && _window.Strip.Chips.FirstOrDefault(chip => chip.Widget?.Id == id) is { } chip ? AnchorOf(chip) : null;
+        _window is { IsVisible: true } && _window.Strip.Chips.FirstOrDefault(chip => chip.Widget?.Id == id) is { } chip
+            ? AnchorOf(chip.IsVisible ? chip : _window.Strip.More)
+            : null;
 
     /// <summary>No chip to open at (menu bar, tray, a hidden bar): bottom right on Windows, top right on macOS.</summary>
     private static BarAnchor FallbackAnchor()

@@ -2,6 +2,7 @@ using System.Text.Json;
 using ThixBar.Core.Business;
 using ThixBar.Core.Infrastructure;
 using ThixBar.Core.Models;
+using ThixBar.Core.Platform.Windows;
 using static ThixBar.Tests.Inputs;
 
 namespace ThixBar.Tests;
@@ -835,6 +836,63 @@ public sealed class CoreTests : IDisposable
         SettingsService.Update(settings => settings with { TrustedScripts = [], HiddenWidgets = [] });
         Assert.True(ScriptTrust.IsTrusted(widget));
         Assert.True(WidgetService.IsHiddenHere(widget.Id));
+    }
+
+    [Fact]
+    public void The_bar_keeps_clear_of_start_the_search_and_the_programs_in_the_task_bar()
+    {
+        // a task bar 1536 pixels wide, the notification area from 1327 – Windows 11 centred: Start, the search, six programs
+        var bar = new TaskbarInfo(0, 678, 1536, 726, TaskbarEdge.Bottom, 1327, IsAutoHide: false);
+        var items = TaskbarSpace.Merge([new(502, 547), new(549, 769), new(771, 815), new(815, 1035), new(800, 900)]);
+        Assert.Equal([new TaskbarSpan(502, 547), new TaskbarSpan(549, 769), new TaskbarSpan(771, 1035)], items);
+        Assert.Equal([new TaskbarSpan(8, 496), new TaskbarSpan(1041, 1319)], TaskbarSpace.Free(bar, items, 1));
+
+        // right: before the notification area, as far from it as wanted – where it fits
+        BarSpot Place(bool left, int wanted, int offset, IReadOnlyList<TaskbarSpan>? on = null) =>
+            TaskbarSpace.Place(bar, on ?? items, left, wanted, offset, minimum: 30, scaling: 1, useful: 150)!;
+        Assert.Equal(new BarSpot(1041, 1319, AlignRight: true, Anchor: 1319), Place(left: false, wanted: 200, offset: 0));
+        Assert.Equal(1119, Place(left: false, wanted: 200, offset: 0).XFor(200));
+        Assert.Equal(1069, Place(left: false, wanted: 200, offset: 50).XFor(200));
+        // dragged over the programs: the nearest free place instead
+        Assert.Equal(1041, Place(left: false, wanted: 200, offset: 250).XFor(200));
+        // too wide for the right: it stays on its side, the rest goes into "+n" – never jumping to the other side
+        var right = Place(left: false, wanted: 600, offset: 0);
+        Assert.Equal((1041, 1319), (right.Left, right.Right));
+        Assert.Equal(1119, right.XFor(200));
+        Assert.Equal(1041, right.XFor(700));
+        // its side has no room for even one widget (and "+n"): the nearest place that has
+        var crowded = TaskbarSpace.Merge([.. items, new(1060, 1250)]);
+        Assert.Equal((8, 496), (Place(left: false, wanted: 600, offset: 0, crowded).Left, Place(left: false, wanted: 600, offset: 0, crowded).Right));
+        // nowhere room for a widget: the widest place, for "+n" alone
+        var least = TaskbarSpace.Place(bar, items, left: false, wanted: 600, offset: 0, minimum: 30, scaling: 1, useful: 500)!;
+        Assert.Equal((8, 496), (least.Left, least.Right));
+        // the shown part stays where the person put it, as far as the place allows
+        Assert.Equal(238, Place(left: true, wanted: 600, offset: 230).XFor(200));
+        Assert.Equal(296, Place(left: true, wanted: 600, offset: 400).XFor(200));
+        // left: at the left end
+        Assert.Equal(new BarSpot(8, 496, AlignRight: false, Anchor: 8), Place(left: true, wanted: 200, offset: 0));
+        Assert.Equal(8, Place(left: true, wanted: 200, offset: 0).XFor(200));
+
+        // Windows 11 left-aligned (or Windows 10): Start and the programs from the left end – "left" goes right after the programs
+        var leftAligned = TaskbarSpace.Merge([new(12, 57), new(57, 400)]);
+        Assert.Equal(406, Place(left: true, wanted: 200, offset: 0, leftAligned).XFor(200));
+        // the widgets of Windows on the left of a centred task bar: "left" goes after them
+        Assert.Equal(166, Place(left: true, wanted: 200, offset: 0, [new(0, 160), .. items]).XFor(200));
+
+        // what the task bar shows is not known: where the setting says, as before
+        Assert.Equal(1089, TaskbarSpace.Place(bar, null, left: false, wanted: 200, offset: 30, minimum: 30, scaling: 1)!.XFor(200));
+        Assert.Equal(23, TaskbarSpace.Place(bar, null, left: true, wanted: 200, offset: 15, minimum: 30, scaling: 1)!.XFor(200));
+        // a full task bar: no room at all
+        Assert.Null(TaskbarSpace.Place(bar, [new(0, 1327)], left: false, wanted: 200, offset: 0, minimum: 30, scaling: 1));
+
+        // at 150 %: the distances grow with the screen
+        var scaled = new TaskbarInfo(0, 1008, 2304, 1080, TaskbarEdge.Bottom, 1990, IsAutoHide: false);
+        Assert.Equal((12, 1978), TaskbarSpace.Ends(scaled, 1.5));
+
+        // dropped after dragging: the nearer end and the distance from it
+        Assert.Equal((true, 92), TaskbarSpace.SideOf(bar, 100, 200, 1));
+        Assert.Equal((false, 119), TaskbarSpace.SideOf(bar, 1000, 200, 1));
+        Assert.Equal((false, 0), TaskbarSpace.SideOf(bar, 1200, 200, 1));
     }
 
     [Fact]

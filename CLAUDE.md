@@ -24,10 +24,15 @@ apps, sibling repository `../MatCloud`, app id `bar`, contract 1.19.0, the **gen
 same on every device. UI language German; code, comments and identifiers English.
 
 Where the widgets sit:
-- **Windows:** a tool window that never takes the focus (`BarWindow`), in the task bar left of the notification area or at its left end (Shell_TrayWnd
-  / TrayNotifyWnd via SHAppBarMessage, kept above the task bar after every foreground change, light/dark like the task bar), or floating (bottom right
-  above the task bar, or at the top). It steps aside in full screen (SHQueryUserNotificationState) and with a task bar that hides itself (then only
-  floating). No deskband (gone in Windows 11), no injection into Explorer.
+- **Windows:** a tool window that never takes the focus (`BarWindow`), in the task bar on its right (before the notification area) or its left
+  (Shell_TrayWnd / TrayNotifyWnd via SHAppBarMessage, kept above the task bar after every foreground change, light/dark like the task bar), or
+  floating (bottom right above the task bar, or at the top). In the task bar it **never covers Start, the search, the programs or the widgets of
+  Windows**: `TaskbarItems` reads their buttons through UI Automation (a thread of its own, every 3 s and soon after a foreground change; source-
+  generated COM, `IUIAutomation`) and `TaskbarSpace` (pure arithmetic, tested) puts the bar into the free place nearest to the side and distance
+  the person set – it stays on its side as long as that place shows one widget and "+n"; widgets that do not fit go behind the chip "+n"
+  (`BarStrip.Fit`, `MoreWindow`). Dragging the bar with the mouse sets side and distance. Every chip of a row is as high as the tallest. It steps
+  aside in full screen (SHQueryUserNotificationState) and with a task bar that hides itself (then only floating). No deskband (gone in Windows 11),
+  no injection into Explorer, no SetParent into the task bar.
 - **macOS:** one NSStatusItem per widget (`MacStatusItems`, Objective-C runtime: a target class of ThixBar's own receives the clicks), the icon as a
   template image, the text as an attributed title in the widget's colours; or the floating bar.
 
@@ -44,13 +49,13 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
   every program with `ProcessRunner.ForTests`, the values of the computer with `SystemStatsFake`, pings with `WidgetSources.PingForTests`, every
   address or program the system would open with `FileSystemActions.ForTests`. `CoreTests` (rules of widgets, values and data sources, order, hide, trust,
   templates, readings of several values with colours, thresholds and widths, colours of the theme and own, the upgrade of 0.1 widgets, numbers,
-  JSON paths, script output with several values, every source – several values sharing one request, every drive, a room –, the controls and the
+  JSON paths, the free places of the task bar and where the bar goes, script output with several values, every source – several values sharing one request, every drive, a room –, the controls and the
   dashboard of Home Assistant, actions, policies, settings, pmset, the engine with a curve per value),
   `SyncTests` (two computers against `FakeCloud`: widgets with their values, looks and own colours and data sources shared; tokens, secret headers,
   trust and hidden widgets never),
   `UiTests` (a widget from a template with its live preview, every template saved through the form, the cards of the values with their fields, errors and order, the controls and
   colours of the look (bars, rings, curve, the colour picker), a script tested and allowed, a data source made and tested, the window and menu of a
-  widget, the window of a room switching, dimming and setting the thermostat, the bar with every control and the width numbers keep and its clicks, the page Darstellung, every page light/dark with the keys, snapshot, word mark,
+  widget, the window of a room switching, dimming and setting the thermostat, the bar with every control, one height, the width numbers keep and its clicks, too little room ("+n" and its window), the page Darstellung with the place, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.
 - **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) with
   `SampleData` (data sources Zuhause, UDM Pro, Status-API; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
@@ -104,13 +109,16 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
                        HandlerForTests), BarStore (SQLite bar.db: Connection, Widget), WidgetUpgrade (a widget of 0.1 – one source – becomes values on
                        every read from the store or the cloud), ProcessRunner, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, AppPaths, AppInfo, AppClock, Log, ProblemReports
   Platform/            FileSystemActions (open, start), WindowActivation, Windows/Taskbar (position, notification area, auto hide, full screen, light task
-                       bar, tool window, keep on top, foreground hook), Windows/ShellLink, Mac/ObjC, Mac/MacStatusItems (NSStatusItem per widget)
+                       bar, tool window, keep on top, foreground hook), Windows/TaskbarItems (the buttons of the task bar via UI Automation),
+                       Windows/TaskbarSpace (free places, where the bar goes, the side of a drop), Windows/ShellLink, Mac/ObjC, Mac/MacStatusItems
+                       (NSStatusItem per widget)
 src/ThixBar            (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine and the bar host, a notification when a widget turns red
   MainWindow           MatTitleBar (in the middle "n Widgets aktiv" = pause / resume), MatNav: Widgets, Vorlagen, Datenquellen, Darstellung, Einstellungen;
                        foot: cloud state, version = About; IBarPage.Refresh (F5); Ctrl/Cmd+1…4, +N new widget, +, settings, +B fold
   Bar/                 BarHost (Windows: BarWindow; macOS: MenuBarHost or the floating BarWindow; clicks, one popup at a time, the dashboard window),
-                       BarWindow, MenuBarHost (a text widget as attributed title, the others as a picture of the chip), BarStrip (a row of chips, live),
+                       BarWindow (place, fit, drag), MenuBarHost (a text widget as attributed title, the others as a picture of the chip), BarStrip (a row
+                       of chips of one height, live; Fit: the first that fit and "+n" – MoreChip), MoreWindow (the widgets behind "+n"),
                        WidgetChip (ONE code base for the bar, previews, the menu bar picture and the list: every visual, widths kept), ValueVisuals
                        (ValueScale, ValueBars, ValueGauge, SwitchPill), HistoryChart (curves per value: area / line / columns, compact and chart),
                        BarPopup (+ WidgetWindow: tiles per value, EntityRow controls, chart with legend; WidgetMenuWindow: its menu), EntityControls
@@ -123,7 +131,7 @@ src/ThixBar            (Avalonia app)
                        Jetzt testen, Skript erlauben; ValueEditor: ONE code base per value, a card that folds, up / down / remove, the entities and
                        rooms of Home Assistant to choose),
                        TemplatesPage (tiles, Anlegen, Leeres Widget), ConnectionsPage (+ ConnectionForm: Verbindung | Anmeldung, Verbindung testen),
-                       BarPage (Darstellung: live preview and the settings of the bar), SettingsPage (Allgemein | Cloud | Updates | Erweitert), AboutPage
+                       BarPage (Darstellung: live preview – Start, programs and the widgets on their side – and the settings of the bar: the place as four choices, the distance), SettingsPage (Allgemein | Cloud | Updates | Erweitert), AboutPage
   Controls/            WidgetEditors (IconChoice, ColorChoice – theme swatches + "Eigene Farbe" with Avalonia's ColorView –, ActionEditor – one code
                        base for click and quick actions), ListToolbar, DataTable (+ Pager),
                        PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors, StatTile, TilePanel, ChartPaint, DataColors
