@@ -11,8 +11,9 @@ namespace ThixBar.Core.Business;
 /// The energy dashboard of Home Assistant as a widget – nothing to set up: what the person configured there (grid, solar, battery, home, gas,
 /// water, devices; <c>energy/get_prefs</c> over WebSocket, kept 10 minutes) is read as it is. The power of this moment comes from the power sensors
 /// of the dashboard (<c>stat_rate</c>, Home Assistant 2025.12 and later: one template call for all of them), the energy of today from its statistics
-/// (<c>recorder/statistics_during_period</c>, hourly like the dashboard, kept 5 minutes). The flows between the sources are worked out with the
-/// formulas of Home Assistant's frontend (per hour for today), so the numbers match its dashboard.
+/// (<c>recorder/statistics_during_period</c>, hourly like the dashboard, kept 5 minutes) and, in the same call, the power curve of today (the means
+/// of the power sensors every five minutes) for the charts of the window. The flows between the sources are worked out with the formulas of Home
+/// Assistant's frontend (per hour for today), so the numbers match its dashboard.
 /// </summary>
 public static class EnergyDashboard
 {
@@ -400,8 +401,21 @@ public static class EnergyDashboard
 
     // ---- Today: the statistics ------------------------------------------------------------------------------------------
 
-    /// <summary>The energy of today: the figures of the dashboard, each statistic's total (devices, gas, water) – or nothing when it could not be read.</summary>
-    internal sealed record TodayFigures(EnergyFigures Figures, IReadOnlyDictionary<string, double> Totals);
+    /// <summary>
+    /// The energy of today: the figures of the dashboard, each statistic's total (devices, gas, water), the figures of every hour and the power
+    /// curve (every five minutes) – or nothing when it could not be read.
+    /// </summary>
+    internal sealed record TodayFigures(EnergyFigures Figures, IReadOnlyDictionary<string, double> Totals)
+    {
+        public IReadOnlyList<EnergyHour> Hours { get; init; } = [];
+
+        public IReadOnlyList<EnergyPoint> Curve { get; init; } = [];
+
+        /// <summary>Local midnight at the start and the end of the day.</summary>
+        public DateTimeOffset Start { get; init; }
+
+        public DateTimeOffset End { get; init; }
+    }
 
     /// <summary>The energy of today – or the reason it could not be read (a failure is not kept: the next reading tries again).</summary>
     private static async Task<(TodayFigures? Today, string? Error)> TodayAsync(Connection connection, string token, EnergyPrefs prefs, CancellationToken cancellationToken)
@@ -414,8 +428,9 @@ public static class EnergyDashboard
             return (cached.Today, null);
         }
 
-        var ids = prefs.EnergyStatistics.Distinct(StringComparer.Ordinal).ToList();
-        if (ids.Count == 0)
+        var energyIds = prefs.EnergyStatistics.Distinct(StringComparer.Ordinal).ToList();
+        var powerIds = CurveSensors(prefs).ToList();
+        if (energyIds.Count == 0 && powerIds.Count == 0)
         {
             return (null, null);
         }
@@ -423,20 +438,38 @@ public static class EnergyDashboard
         // each midnight with its own offset (the days the clocks change have 23 or 25 hours)
         var start = new DateTimeOffset(today);
         var end = new DateTimeOffset(today.AddDays(1));
-        var command = new JsonObject
+        var commands = new List<JsonObject>();
+        if (energyIds.Count > 0)
         {
-            ["type"] = "recorder/statistics_during_period",
-            ["start_time"] = start.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
-            ["end_time"] = end.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
-            ["statistic_ids"] = new JsonArray(ids.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),
-            ["period"] = "hour",
-            ["units"] = new JsonObject { ["energy"] = "kWh", ["volume"] = "m³" },
-            ["types"] = new JsonArray("change"),
-        };
+            commands.Add(StatisticsCommand(energyIds, start, end, "hour", "change", new JsonObject { ["energy"] = "kWh", ["volume"] = "m³" }));
+        }
+
+        if (powerIds.Count > 0)
+        {
+            // the curve of the day: the means of the power sensors every five minutes (the short-term statistics Home Assistant keeps 10 days)
+            commands.Add(StatisticsCommand(powerIds, start, end, "5minute", "mean", new JsonObject { ["power"] = "kW" }));
+        }
+
         try
         {
-            var answer = (await HomeAssistantSocket.RunAsync(connection, token, [command], cancellationToken))[0];
-            var figures = ParseToday(prefs, answer);
+            IReadOnlyList<JsonElement> answers;
+            try
+            {
+                answers = await HomeAssistantSocket.RunAsync(connection, token, commands, cancellationToken);
+            }
+            catch (HomeAssistantCommandException exception) when (commands.Count > 1)
+            {
+                // a Home Assistant that refuses the curve still gives the energy of every hour
+                Log.Warning($"The power curve of the energy dashboard could not be read: {exception.Message}");
+                answers = [(await HomeAssistantSocket.RunAsync(connection, token, [commands[0]], cancellationToken))[0], default];
+            }
+
+            var figures = ParseToday(prefs, energyIds.Count > 0 ? answers[0] : default) with
+            {
+                Curve = powerIds.Count > 0 ? ParseCurve(prefs, answers[^1]) : [],
+                Start = start,
+                End = end,
+            };
             Todays[connection.Id] = (figures, AppClock.UtcNow, day);
             return (figures, null);
         }
@@ -448,47 +481,95 @@ public static class EnergyDashboard
         }
     }
 
-    /// <summary>
-    /// The statistics of today ({id: [{start, change}, …]}) as the dashboard shows them: the flows worked out per hour and added up; each statistic's
-    /// total besides.
-    /// </summary>
-    internal static TodayFigures ParseToday(EnergyPrefs prefs, JsonElement statistics)
+    /// <summary>The sensors of the power curve: the power of the sun, the grid, the battery and the home, and the battery's charge.</summary>
+    internal static IEnumerable<string> CurveSensors(EnergyPrefs prefs) =>
+        prefs.SourcePowerSensors.Concat(prefs.BatteryLevel).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal);
+
+    private static JsonObject StatisticsCommand(IEnumerable<string> ids, DateTimeOffset start, DateTimeOffset end, string period, string type, JsonObject units) => new()
     {
-        // the hours by their start (milliseconds; older versions of Home Assistant gave the time as text)
-        var hours = new Dictionary<string, Dictionary<string, double>>(StringComparer.Ordinal);
-        var totals = new Dictionary<string, double>(StringComparer.Ordinal);
-        if (statistics.ValueKind == JsonValueKind.Object)
+        ["type"] = "recorder/statistics_during_period",
+        ["start_time"] = start.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
+        ["end_time"] = end.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
+        ["statistic_ids"] = new JsonArray(ids.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),
+        ["period"] = period,
+        ["units"] = units,
+        ["types"] = new JsonArray(type),
+    };
+
+    /// <summary>The start of a row of statistics: milliseconds since 1970 (today's Home Assistant) or a time as text (older versions); null: none.</summary>
+    internal static DateTimeOffset? StartOf(JsonElement row)
+    {
+        if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("start", out var start))
         {
-            foreach (var statistic in statistics.EnumerateObject())
+            return null;
+        }
+
+        if (start.ValueKind == JsonValueKind.Number && start.TryGetDouble(out var milliseconds) && Math.Abs(milliseconds) < 253_402_300_799_000)
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds((long)milliseconds);
+        }
+
+        if (start.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(start.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time))
+        {
+            return time;
+        }
+
+        return null;
+    }
+
+    /// <summary>Every row of every statistic ({id: [{start, …}, …]}) with a start and a number in <paramref name="field"/>, by its start (UTC ticks).</summary>
+    private static SortedDictionary<long, Dictionary<string, double>> Rows(JsonElement statistics, string field)
+    {
+        var rows = new SortedDictionary<long, Dictionary<string, double>>();
+        if (statistics.ValueKind != JsonValueKind.Object)
+        {
+            return rows;
+        }
+
+        foreach (var statistic in statistics.EnumerateObject())
+        {
+            if (statistic.Value.ValueKind != JsonValueKind.Array)
             {
-                if (statistic.Value.ValueKind != JsonValueKind.Array)
+                continue;
+            }
+
+            foreach (var row in statistic.Value.EnumerateArray())
+            {
+                // a row without a start, or whose value is missing or null (nothing measured), is passed over
+                if (StartOf(row) is not { } start || !row.TryGetProperty(field, out var value) || JsonPath.NumberOf(value) is not { } amount || !double.IsFinite(amount))
                 {
                     continue;
                 }
 
-                foreach (var row in statistic.Value.EnumerateArray())
+                if (!rows.TryGetValue(start.UtcTicks, out var at))
                 {
-                    if (!row.TryGetProperty("start", out var start) || start.ValueKind is not (JsonValueKind.Number or JsonValueKind.String)
-                        || !row.TryGetProperty("change", out var change) || JsonPath.NumberOf(change) is not { } amount)
-                    {
-                        continue;
-                    }
-
-                    var when = start.ValueKind == JsonValueKind.Number ? start.GetRawText() : start.GetString() ?? "";
-
-                    if (!hours.TryGetValue(when, out var hour))
-                    {
-                        hours[when] = hour = new Dictionary<string, double>(StringComparer.Ordinal);
-                    }
-
-                    hour[statistic.Name] = hour.GetValueOrDefault(statistic.Name) + amount;
-                    totals[statistic.Name] = totals.GetValueOrDefault(statistic.Name) + amount;
+                    rows[start.UtcTicks] = at = new Dictionary<string, double>(StringComparer.Ordinal);
                 }
+
+                at[statistic.Name] = at.GetValueOrDefault(statistic.Name) + amount;
             }
         }
 
-        var figures = Sum(hours.Values.Select(hour =>
+        return rows;
+    }
+
+    /// <summary>
+    /// The statistics of today ({id: [{start, change}, …]}) as the dashboard shows them: the flows worked out per hour (kept per hour, in time order)
+    /// and added up; each statistic's total besides.
+    /// </summary>
+    internal static TodayFigures ParseToday(EnergyPrefs prefs, JsonElement statistics)
+    {
+        var rows = Rows(statistics, "change");
+        var totals = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var (id, amount) in rows.Values.SelectMany(hour => hour))
         {
+            totals[id] = totals.GetValueOrDefault(id) + amount;
+        }
+
+        var hours = rows.Select(row =>
+        {
+            var hour = row.Value;
             double Of(IEnumerable<string> ids) => ids.Sum(id => Math.Max(0, hour.GetValueOrDefault(id)));
             // like Home Assistant: a measured flow of the battery counts when the meter on its other end is set up
             var battery = new BatteryFlows(
@@ -500,9 +581,160 @@ public static class EnergyDashboard
             // the home: measured where its meter has a value for the hour, else what came in less what went out (not cut at zero per hour)
             var measured = prefs.Home.Any(hour.ContainsKey) ? Of(prefs.Home) : (double?)null;
             var derived = hourFigures.GridImport + hourFigures.Solar + hourFigures.BatteryOut - hourFigures.GridExport - hourFigures.BatteryIn;
-            return hourFigures with { Home = measured ?? derived };
-        }));
-        return new TodayFigures(figures with { Home = Math.Max(0, figures.Home) }, totals);
+            return new EnergyHour(new DateTimeOffset(row.Key, TimeSpan.Zero), hourFigures with { Home = measured ?? derived });
+        }).ToList();
+        var figures = Sum(hours.Select(hour => hour.Figures));
+        return new TodayFigures(figures with { Home = Math.Max(0, figures.Home) }, totals)
+        {
+            Hours = hours.Select(hour => hour with { Figures = hour.Figures with { Home = Math.Max(0, hour.Figures.Home) } }).ToList(),
+        };
+    }
+
+    /// <summary>
+    /// The power curve of today ({id: [{start, mean}, …]}, kW and %): every five minutes the sun (at least 0), the grid and the battery (their signs
+    /// as Home Assistant has them: + draws / discharges), the home – measured, else what the sun, the grid and the battery give (never below 0) –
+    /// and the battery's charge (the average of several). A sensor without a mean for a time is left out of it; a time with nothing is passed over.
+    /// </summary>
+    internal static IReadOnlyList<EnergyPoint> ParseCurve(EnergyPrefs prefs, JsonElement statistics)
+    {
+        var points = new List<EnergyPoint>();
+        foreach (var (ticks, values) in Rows(statistics, "mean"))
+        {
+            double? Of(IEnumerable<string> ids, Func<double, double> each)
+            {
+                var found = ids.Where(values.ContainsKey).ToList();
+                return found.Count == 0 ? null : found.Sum(id => each(values[id]));
+            }
+
+            var solar = Of(prefs.SolarPower, value => Math.Max(0, value));
+            var grid = Of(prefs.GridPower, value => value);
+            var battery = Of(prefs.BatteryPower, value => value);
+            var measured = prefs.HomePower.Where(values.ContainsKey).Select(id => (double?)values[id]).FirstOrDefault();
+            var home = measured is { } used ? Math.Max(0, used)
+                : solar is null && grid is null && battery is null ? (double?)null
+                : Math.Max(0, (solar ?? 0) + (grid ?? 0) + (battery ?? 0));
+            var levels = prefs.BatteryLevel.Where(values.ContainsKey).Select(id => values[id]).ToList();
+            if (home is null && levels.Count == 0)
+            {
+                continue;
+            }
+
+            points.Add(new EnergyPoint
+            {
+                Time = new DateTimeOffset(ticks, TimeSpan.Zero),
+                Solar = solar,
+                Grid = grid,
+                Battery = battery,
+                Home = home,
+                BatteryLevel = levels.Count > 0 ? Math.Clamp(levels.Average(), 0, 100) : null,
+            });
+        }
+
+        return points;
+    }
+
+    /// <summary>How much of the sun's energy was used here, in the home or the battery (0–1; null: no sun) – (solar − solar → grid) / solar.</summary>
+    public static double? SelfConsumption(EnergyFigures figures) => figures.Solar > 0.0005 ? Math.Clamp(1 - figures.SolarToGrid / figures.Solar, 0, 1) : null;
+
+    /// <summary>
+    /// The key figures of today under the charts – only those that apply: Autarkie (with a grid), Eigenverbrauch and Ertrag (with the sun), Bezug and
+    /// Einspeisung (with a grid); nothing without today's statistics.
+    /// </summary>
+    public static IReadOnlyList<ReadingDetail> TodayKpis(EnergyFlow flow)
+    {
+        var kpis = new List<ReadingDetail>();
+        if (!flow.HasToday)
+        {
+            return kpis;
+        }
+
+        static string Kwh(double value) => $"{WidgetFormat.Number(value, value < 10 ? 2 : 1)} kWh";
+        static string Percent(double share) => $"{WidgetFormat.Number(share * 100, 0)} %";
+        var today = flow.Today;
+        if (flow.HasGrid && SelfSufficiency(today) is { } sufficiency)
+        {
+            kpis.Add(new ReadingDetail("Autarkie", Percent(sufficiency)));
+        }
+
+        if (flow.HasSolar && SelfConsumption(today) is { } consumption)
+        {
+            kpis.Add(new ReadingDetail("Eigenverbrauch", Percent(consumption)));
+        }
+
+        if (flow.HasSolar)
+        {
+            kpis.Add(new ReadingDetail("Ertrag", Kwh(today.Solar)));
+        }
+
+        if (flow.HasGrid)
+        {
+            kpis.Add(new ReadingDetail("Bezug", Kwh(today.GridImport)));
+            kpis.Add(new ReadingDetail("Einspeisung", Kwh(today.GridExport)));
+        }
+
+        return kpis;
+    }
+
+    /// <summary>The values of a moment of the curve in words: "14:35 · Solar 3,41 kW · Haus 0,82 kW · Einspeisung 2,20 kW · Akku lädt 0,39 kW · Ladestand 76 %".</summary>
+    public static string PointText(EnergyPoint point)
+    {
+        static string Kw(double value) => $"{WidgetFormat.Number(Math.Abs(value), 2)} kW";
+        var parts = new List<string> { point.Time.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) };
+        if (point.Solar is { } solar)
+        {
+            parts.Add($"Solar {Kw(solar)}");
+        }
+
+        if (point.Home is { } home)
+        {
+            parts.Add($"Haus {Kw(home)}");
+        }
+
+        if (point.Grid is { } grid)
+        {
+            parts.Add(grid < -0.0005 ? $"Einspeisung {Kw(grid)}" : $"Bezug {Kw(grid)}");
+        }
+
+        if (point.Battery is { } battery)
+        {
+            parts.Add(battery < -0.0005 ? $"Akku lädt {Kw(battery)}" : battery > 0.0005 ? $"Akku entlädt {Kw(battery)}" : "Akku 0,00 kW");
+        }
+
+        if (point.BatteryLevel is { } level)
+        {
+            parts.Add($"Ladestand {WidgetFormat.Number(level, 0)} %");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>
+    /// The energy of an hour in words: "13–14 Uhr · Verbrauch 1,10 kWh · aus Solar 0,80 kWh · aus dem Akku 0,10 kWh · aus dem Netz 0,20 kWh ·
+    /// Einspeisung 1,50 kWh · in den Akku 0,30 kWh" (what is zero is left out, the use always shows).
+    /// </summary>
+    public static string HourText(EnergyHour hour)
+    {
+        static string Kwh(double value) => $"{WidgetFormat.Number(value, 2)} kWh";
+        var figures = hour.Figures;
+        var start = hour.Start.ToLocalTime();
+        var parts = new List<string>
+        {
+            $"{start.ToString("HH", CultureInfo.InvariantCulture)}–{start.AddHours(1).ToString("HH", CultureInfo.InvariantCulture)} Uhr",
+            $"Verbrauch {Kwh(figures.Home)}",
+        };
+        foreach (var (name, amount) in new[]
+                 {
+                     ("aus Solar", figures.SolarToHome), ("aus dem Akku", figures.BatteryToHome), ("aus dem Netz", figures.GridToHome),
+                     ("Einspeisung", figures.GridExport), ("in den Akku", figures.BatteryIn),
+                 })
+        {
+            if (amount > 0.0005)
+            {
+                parts.Add($"{name} {Kwh(amount)}");
+            }
+        }
+
+        return string.Join(" · ", parts);
     }
 
     // ---- The widget ----------------------------------------------------------------------------------------------------
@@ -534,15 +766,18 @@ public static class EnergyDashboard
                 today is null ? null : totals.GetValueOrDefault(device.Energy)))
             .OrderByDescending(device => device.Power ?? -1).ThenByDescending(device => device.Today ?? -1)
             .ToList();
+        // the energy of today needs its statistics (a dashboard of power sensors only has the curve)
+        var hasToday = today is not null && prefs.EnergyStatistics.Any();
         return new EnergyFlow
         {
             HasGrid = prefs.HasGrid,
             HasSolar = prefs.HasSolar,
             HasBattery = prefs.HasBattery,
             HasLive = measured,
-            HasToday = today is not null,
+            HasToday = hasToday,
             Now = measured ? now : new EnergyFigures(),
-            Today = today?.Figures ?? new EnergyFigures(),
+            Today = hasToday ? today!.Figures : new EnergyFigures(),
+            Day = today is null ? null : new EnergyDay { Start = today.Start, End = today.End, Curve = today.Curve, Hours = today.Hours },
             BatteryLevel = levels.Count > 0 ? Math.Round(levels.Average(), 1) : null,
             GasToday = Total(prefs.Gas),
             GasUnit = UnitOf(prefs.Gas),

@@ -137,21 +137,87 @@ public static class SampleData
         WidgetService.SetEnabled(clock.Id, false);
     }
 
-    /// <summary>The home of the pictures at noon: the sun gives 3,4 kW, the home uses 1,2 kW, 1,8 kW go into the grid, the battery (76 %) takes 0,4 kW.</summary>
-    private static EnergyFlow Energy => new()
+    /// <summary>
+    /// The home of the pictures in the afternoon of a sunny day: the sun gives 3,4 kW, the home uses 1,2 kW, 1,8 kW go into the grid, the battery
+    /// (76 %) takes 0,4 kW – and the day so far: the battery through the night, the grid in the morning, the sun from eight.
+    /// </summary>
+    private static EnergyFlow Energy
     {
-        HasGrid = true,
-        HasSolar = true,
-        HasBattery = true,
-        HasLive = true,
-        HasToday = true,
-        Now = EnergyDashboard.Split(3.4, 0, 1.8, 0, 0.4),
-        Today = EnergyDashboard.Sum([EnergyDashboard.Split(0, 2.1, 0, 1.4, 0), EnergyDashboard.Split(11.2, 0.4, 4.6, 0, 3.1), EnergyDashboard.Split(2.4, 1.2, 0.3, 0.2, 0.1)]),
-        BatteryLevel = 76,
-        GasToday = 2.41,
-        GasUnit = "m³",
-        Devices = [new("Wärmepumpe", 0.62, 5.8), new("Waschmaschine", 0.31, 0.9), new("Kühlschrank", 0.08, 1.1), new("Server", 0.05, 1.2)],
-    };
+        get
+        {
+            var day = SunnyDay();
+            return new EnergyFlow
+            {
+                HasGrid = true,
+                HasSolar = true,
+                HasBattery = true,
+                HasLive = true,
+                HasToday = true,
+                Now = EnergyDashboard.Split(3.4, 0, 1.8, 0, 0.4),
+                Today = EnergyDashboard.Sum(day.Hours.Select(hour => hour.Figures)),
+                BatteryLevel = 76,
+                GasToday = 2.41,
+                GasUnit = "m³",
+                Devices = [new("Wärmepumpe", 0.62, 5.8), new("Waschmaschine", 0.31, 0.9), new("Kühlschrank", 0.08, 1.1), new("Server", 0.05, 1.2)],
+                Day = day,
+            };
+        }
+    }
+
+    /// <summary>
+    /// A sunny day until 14:25 every five minutes (the same every time): the sun from eight to four (5,4 kW at most), the home with its base load,
+    /// breakfast, the heat pump, lunch and the washing machine; a battery of 10 kWh feeds the home until 10 % and charges with up to 1,3 kW
+    /// (0,4 kW from half past one); the grid takes and gives the rest. The hours are added up from the curve.
+    /// </summary>
+    private static EnergyDay SunnyDay()
+    {
+        var start = new DateTimeOffset(AppClock.Today);
+        var curve = new List<EnergyPoint>();
+        var level = 55.0;
+        for (var step = 0; step < 174; step++)
+        {
+            var hour = step / 12.0;
+            var solar = hour is > 8 and < 16.4 ? 5.4 * Math.Pow(Math.Sin(Math.PI * (hour - 8) / 8.4), 1.15) * (1 + 0.03 * Math.Sin(hour * 9)) : 0;
+            var home = 0.32 + 0.04 * Math.Sin(hour * 5)
+                       + (hour is >= 6.5 and < 8 ? 1.3 : 0)
+                       + (hour is >= 5 and < 7 or >= 13 and < 14 ? 0.8 : 0)
+                       + (hour is >= 12 and < 12.75 ? 1.6 : 0)
+                       + (hour is >= 14 and < 15.5 ? 0.8 : 0);
+            var need = home - solar;
+            double battery, grid;
+            if (need > 0)
+            {
+                battery = Math.Min(need, Math.Min(3, Math.Max(0, (level - 10) / 100 * 10 * 12)));
+                grid = need - battery;
+            }
+            else
+            {
+                battery = -Math.Min(-need, hour < 13.5 ? 1.3 : 0.4);
+                grid = need - battery;
+            }
+
+            curve.Add(new EnergyPoint
+            {
+                Time = start.AddMinutes(step * 5),
+                Solar = Math.Round(solar, 3),
+                Grid = Math.Round(grid, 3),
+                Battery = Math.Round(battery, 3),
+                Home = Math.Round(home, 3),
+                BatteryLevel = Math.Round(level, 1),
+            });
+            level -= battery / 12 / 10 * 100;
+        }
+
+        var hours = curve.GroupBy(point => (int)(point.Time - start).TotalHours).Select(group =>
+        {
+            double Kwh(Func<EnergyPoint, double> power) => group.Sum(power) / 12;
+            var figures = EnergyDashboard.Split(
+                Kwh(point => point.Solar ?? 0), Kwh(point => Math.Max(0, point.Grid ?? 0)), Kwh(point => Math.Max(0, -(point.Grid ?? 0))),
+                Kwh(point => Math.Max(0, point.Battery ?? 0)), Kwh(point => Math.Max(0, -(point.Battery ?? 0))));
+            return new EnergyHour(start.AddHours(group.Key), figures);
+        }).ToList();
+        return new EnergyDay { Start = start, End = new DateTimeOffset(AppClock.Today.AddDays(1)), Curve = curve, Hours = hours };
+    }
 
     /// <summary>The curves of the energy widget: the home, the sun, the grid (into it is below zero), the battery's charge.</summary>
     private static IReadOnlyList<HistoryPoint> EnergyCurve()

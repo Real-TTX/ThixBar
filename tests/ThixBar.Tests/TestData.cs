@@ -198,15 +198,29 @@ internal sealed class FakeServer : HttpMessageHandler
          "device_consumption_water":[]}
         """;
 
-    /// <summary>The statistics of today, two hours (recorder/statistics_during_period, kWh and m³).</summary>
+    /// <summary>
+    /// The statistics of today, two hours from 9 and 10 o'clock (recorder/statistics_during_period, period "hour", kWh and m³); "@n" is the start of
+    /// the asked day + n hours in milliseconds.
+    /// </summary>
     public string EnergyStatistics { get; set; } = """
-        {"sensor.solar_energie":[{"start":1000,"end":2000,"change":1.0},{"start":2000,"end":3000,"change":2.0}],
-         "sensor.netz_bezug":[{"start":1000,"end":2000,"change":0.5},{"start":2000,"end":3000,"change":0}],
-         "sensor.netz_einspeisung":[{"start":1000,"end":2000,"change":0.2},{"start":2000,"end":3000,"change":1.5}],
-         "sensor.akku_entladen":[{"start":1000,"end":2000,"change":0},{"start":2000,"end":3000,"change":0.2}],
-         "sensor.akku_geladen":[{"start":1000,"end":2000,"change":0.3},{"start":2000,"end":3000,"change":0}],
-         "sensor.waschmaschine_energie":[{"start":1000,"end":2000,"change":0.4},{"start":2000,"end":3000,"change":0.5}],
-         "sensor.gas_zaehler":[{"start":1000,"end":2000,"change":0.8}]}
+        {"sensor.solar_energie":[{"start":@9,"end":@10,"change":1.0},{"start":@10,"end":@11,"change":2.0}],
+         "sensor.netz_bezug":[{"start":@9,"end":@10,"change":0.5},{"start":@10,"end":@11,"change":0}],
+         "sensor.netz_einspeisung":[{"start":@9,"end":@10,"change":0.2},{"start":@10,"end":@11,"change":1.5}],
+         "sensor.akku_entladen":[{"start":@9,"end":@10,"change":0},{"start":@10,"end":@11,"change":0.2}],
+         "sensor.akku_geladen":[{"start":@9,"end":@10,"change":0.3},{"start":@10,"end":@11,"change":0}],
+         "sensor.waschmaschine_energie":[{"start":@9,"end":@10,"change":0.4},{"start":@10,"end":@11,"change":0.5}],
+         "sensor.gas_zaehler":[{"start":@9,"end":@10,"change":0.8}]}
+        """;
+
+    /// <summary>
+    /// The power curve of today (period "5minute", the means in kW and %): six points from 10 o'clock – the sun 3,0 … 3,5 kW, the grid taking
+    /// 1,5 … 1,9 kW, the battery charging with 0,4 kW from 70 to 75 %.
+    /// </summary>
+    public string PowerStatistics { get; set; } = """
+        {"sensor.solar_leistung":[{"start":@10:00,"mean":3.0},{"start":@10:05,"mean":3.2},{"start":@10:10,"mean":3.4},{"start":@10:15,"mean":3.5},{"start":@10:20,"mean":3.4},{"start":@10:25,"mean":3.3}],
+         "sensor.netz_leistung":[{"start":@10:00,"mean":-1.5},{"start":@10:05,"mean":-1.6},{"start":@10:10,"mean":-1.8},{"start":@10:15,"mean":-1.9},{"start":@10:20,"mean":-1.8},{"start":@10:25,"mean":-1.7}],
+         "sensor.akku_leistung":[{"start":@10:00,"mean":-0.4},{"start":@10:05,"mean":-0.4},{"start":@10:10,"mean":-0.4},{"start":@10:15,"mean":-0.4},{"start":@10:20,"mean":-0.4},{"start":@10:25,"mean":-0.4}],
+         "sensor.akku_ladung":[{"start":@10:00,"mean":70},{"start":@10:05,"mean":71},{"start":@10:10,"mean":72},{"start":@10:15,"mean":73},{"start":@10:20,"mean":74},{"start":@10:25,"mean":75}]}
         """;
 
     /// <summary>The energy dashboard is not set up: get_prefs answers "not_found".</summary>
@@ -214,6 +228,9 @@ internal sealed class FakeServer : HttpMessageHandler
 
     /// <summary>The statistics cannot be read (the recorder is busy).</summary>
     public bool StatisticsFail { get; set; }
+
+    /// <summary>The power curve is refused (an older Home Assistant), the energy of the hours is not.</summary>
+    public bool CurveFail { get; set; }
 
     /// <summary>The token is not an administrator's: /api/template answers 401.</summary>
     public bool TemplatesForbidden { get; set; }
@@ -235,9 +252,20 @@ internal sealed class FakeServer : HttpMessageHandler
             "energy/get_prefs" when EnergyMissing => (null, "not_found", "No prefs"),
             "energy/get_prefs" => (System.Text.Json.Nodes.JsonNode.Parse(EnergyPrefs), null, null),
             "recorder/statistics_during_period" when StatisticsFail => (null, "home_assistant_error", "Recorder is busy"),
-            "recorder/statistics_during_period" => (System.Text.Json.Nodes.JsonNode.Parse(EnergyStatistics), null, null),
+            "recorder/statistics_during_period" when command["period"]?.GetValue<string>() == "5minute" && CurveFail => (null, "invalid_format", "Unknown period"),
+            "recorder/statistics_during_period" => (System.Text.Json.Nodes.JsonNode.Parse(AtDay(command["period"]?.GetValue<string>() == "5minute" ? PowerStatistics : EnergyStatistics, command)), null, null),
             _ => (null, "unknown_command", "Unknown command."),
         };
+    }
+
+    /// <summary>The times of an answer of statistics: "@9" (9 hours) or "@10:05" after the asked start, in milliseconds.</summary>
+    private static string AtDay(string statistics, System.Text.Json.Nodes.JsonObject command)
+    {
+        var start = DateTimeOffset.Parse(command["start_time"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
+        return System.Text.RegularExpressions.Regex.Replace(statistics, @"@(\d+)(?::(\d+))?", match =>
+            start.AddHours(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+                .AddMinutes(match.Groups[2].Success ? int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 0)
+                .ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>The rooms (areas) of Home Assistant and their entities.</summary>

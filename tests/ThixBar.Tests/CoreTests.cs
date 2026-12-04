@@ -489,14 +489,18 @@ public sealed class CoreTests : IDisposable
         var washer = flow.Devices.Single();
         Assert.Equal(("Waschmaschine", 0.31, 0.9), (washer.Name, Round(washer.Power!.Value), Round(washer.Today!.Value)));
 
-        // the dashboard and its statistics over the WebSocket API, once; the sensors in one template call
-        Assert.Equal(["energy/get_prefs", "recorder/statistics_during_period"], _data.Server.Commands.Select(command => command["type"]!.GetValue<string>()));
+        // the dashboard and its statistics over the WebSocket API, once – the hours and the power curve together; the sensors in one template call
+        Assert.Equal(["energy/get_prefs", "recorder/statistics_during_period", "recorder/statistics_during_period"], _data.Server.Commands.Select(command => command["type"]!.GetValue<string>()));
         var statistics = _data.Server.Commands[1];
         Assert.Equal(("hour", "kWh"), (statistics["period"]!.GetValue<string>(), statistics["units"]!["energy"]!.GetValue<string>()));
         Assert.Contains("sensor.waschmaschine_energie", statistics["statistic_ids"]!.AsArray().Select(id => id!.GetValue<string>()));
+        var curve = _data.Server.Commands[2];
+        Assert.Equal(("5minute", "mean", "kW"), (curve["period"]!.GetValue<string>(), curve["types"]![0]!.GetValue<string>(), curve["units"]!["power"]!.GetValue<string>()));
+        Assert.Equal(["sensor.netz_leistung", "sensor.solar_leistung", "sensor.akku_leistung", "sensor.akku_ladung"], curve["statistic_ids"]!.AsArray().Select(id => id!.GetValue<string>()));
+        Assert.Equal((statistics["start_time"]!.GetValue<string>(), statistics["end_time"]!.GetValue<string>()), (curve["start_time"]!.GetValue<string>(), curve["end_time"]!.GetValue<string>()));
         _data.Server.Requests.Clear();
         await WidgetEngine.ReadOnceAsync(widget);
-        Assert.Equal(2, _data.Server.Commands.Count);
+        Assert.Equal(3, _data.Server.Commands.Count);
         Assert.Equal(["/api/template"], _data.Server.Requests.Select(request => request.Path));
     }
 
@@ -596,6 +600,102 @@ public sealed class CoreTests : IDisposable
 
         // the look "Energiefluss" needs a value of the energy dashboard
         Assert.Equal("Visual", Assert.Throws<BusinessException>(() => WidgetService.Create(Widget("CPU") with { Look = new() { Visual = WidgetVisual.Flow } })).Field);
+    }
+
+    [Fact]
+    public async Task The_course_of_the_day_is_a_power_curve_every_five_minutes_and_the_energy_of_every_hour_with_its_key_figures()
+    {
+        var prefs = EnergyDashboard.ParsePrefs(JsonDocument.Parse("""
+            {"energy_sources":[
+              {"type":"grid","stat_energy_from":"sensor.bezug","stat_energy_to":"sensor.einspeisung","stat_rate":"sensor.netz"},
+              {"type":"solar","stat_energy_from":"sensor.pv","stat_rate":"sensor.pv_leistung"},
+              {"type":"solar","stat_energy_from":"sensor.pv2","stat_rate":"sensor.pv2_leistung"},
+              {"type":"battery","stat_energy_from":"sensor.entladen","stat_energy_to":"sensor.geladen","stat_rate":"sensor.akku","stat_soc":"sensor.soc"}]}
+            """).RootElement);
+        Assert.Equal(["sensor.netz", "sensor.pv_leistung", "sensor.pv2_leistung", "sensor.akku", "sensor.soc"], EnergyDashboard.CurveSensors(prefs));
+
+        // the curve: milliseconds and (older Home Assistant) text, a mean that is null, a sensor without a row, a time with nothing known, a row
+        // without a start, a statistic that is no list – in time order, whatever the order of the answer
+        var at = new DateTimeOffset(new DateTime(2026, 6, 1, 14, 35, 0, DateTimeKind.Local));
+        long Ms(int minutes) => at.AddMinutes(minutes).ToUnixTimeMilliseconds();
+        var asText = at.AddMinutes(5).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "+00:00";
+        var curve = EnergyDashboard.ParseCurve(prefs, JsonDocument.Parse($$"""
+            {"sensor.pv_leistung":[{"start":{{Ms(10)}},"mean":null},{"start":{{Ms(0)}},"mean":3.0},{"start":"{{asText}}","mean":2.5}],
+             "sensor.pv2_leistung":[{"start":{{Ms(0)}},"mean":0.41},{"start":{{Ms(10)}},"mean":-0.01}],
+             "sensor.netz":[{"start":{{Ms(0)}},"mean":-2.2},{"start":{{Ms(5)}},"mean":0.6},{"start":{{Ms(10)}},"mean":0.8},{"start":{{Ms(20)}},"mean":-1.0}],
+             "sensor.akku":[{"start":{{Ms(0)}},"mean":-0.39},{"start":{{Ms(5)}},"mean":0.5},{"mean":1}],
+             "sensor.soc":[{"start":{{Ms(0)}},"mean":76},{"start":{{Ms(5)}},"mean":76.4}],
+             "sensor.anderes":[{"start":{{Ms(15)}},"mean":5}],
+             "sensor.kaputt":"none"}
+            """).RootElement);
+        Assert.Equal([at, at.AddMinutes(5), at.AddMinutes(10), at.AddMinutes(20)], curve.Select(point => point.Time));
+        double? Round(double? value) => value is { } number ? Math.Round(number, 2) : null;
+        // the home: what the sun, the grid and the battery give (never below zero); the sun never below zero; the charge where it is known
+        Assert.Equal([0.82, 3.6, 0.8, 0.0], curve.Select(point => Round(point.Home)));
+        Assert.Equal([3.41, 2.5, 0.0, null], curve.Select(point => Round(point.Solar)));
+        Assert.Equal([-2.2, 0.6, 0.8, -1.0], curve.Select(point => Round(point.Grid)));
+        Assert.Equal([-0.39, 0.5, null, null], curve.Select(point => Round(point.Battery)));
+        Assert.Equal([76, 76.4, null, null], curve.Select(point => point.BatteryLevel));
+        Assert.Equal("14:35 · Solar 3,41 kW · Haus 0,82 kW · Einspeisung 2,20 kW · Akku lädt 0,39 kW · Ladestand 76 %", EnergyDashboard.PointText(curve[0]));
+        Assert.Equal("14:40 · Solar 2,50 kW · Haus 3,60 kW · Bezug 0,60 kW · Akku entlädt 0,50 kW · Ladestand 76 %", EnergyDashboard.PointText(curve[1]));
+        Assert.Empty(EnergyDashboard.ParseCurve(prefs, default));
+
+        // a home measured by its own power sensor is taken as it is
+        var measured = EnergyDashboard.ParsePrefs(JsonDocument.Parse("""
+            {"energy_sources":[{"type":"solar","stat_energy_from":"sensor.pv","stat_rate":"sensor.pv_leistung"},{"type":"home","stat_rate":"sensor.haus"}]}
+            """).RootElement);
+        var home = EnergyDashboard.ParseCurve(measured, JsonDocument.Parse($$"""
+            {"sensor.pv_leistung":[{"start":{{Ms(0)}},"mean":3.0},{"start":{{Ms(5)}},"mean":2.0}],"sensor.haus":[{"start":{{Ms(0)}},"mean":0.7}]}
+            """).RootElement);
+        Assert.Equal([0.7, 2.0], home.Select(point => point.Home));
+
+        // the hours: kept one by one in time order (also given as text), added up for today
+        var thirteen = new DateTimeOffset(new DateTime(2026, 6, 1, 13, 0, 0, DateTimeKind.Local));
+        var fourteen = thirteen.AddHours(1).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "+00:00";
+        var start = thirteen.ToUnixTimeMilliseconds();
+        var today = EnergyDashboard.ParseToday(prefs, JsonDocument.Parse($$"""
+            {"sensor.pv":[{"start":"{{fourteen}}","change":1.0},{"start":{{start}},"change":2.0}],
+             "sensor.bezug":[{"start":{{start}},"change":0.1},{"start":"{{fourteen}}","change":0.3}],
+             "sensor.einspeisung":[{"start":{{start}},"change":1.2},{"start":"{{fourteen}}","change":0}],
+             "sensor.geladen":[{"start":{{start}},"change":0.5},{"start":"{{fourteen}}","change":null}],
+             "sensor.entladen":[{"start":{{start}},"change":0},{"start":"{{fourteen}}","change":0.2}]}
+            """).RootElement);
+        Assert.Equal([thirteen, thirteen.AddHours(1)], today.Hours.Select(hour => hour.Start));
+        var first = today.Hours[0].Figures;
+        Assert.Equal((0.4, 0.3, 0.1, 1.2, 0.5), (Math.Round(first.Home, 2), Math.Round(first.SolarToHome, 2), Math.Round(first.GridToHome, 2), first.SolarToGrid, first.SolarToBattery));
+        Assert.Equal((3.0, 1.9), (today.Figures.Solar, Math.Round(today.Figures.Home, 2)));
+        Assert.Equal("13–14 Uhr · Verbrauch 0,40 kWh · aus Solar 0,30 kWh · aus dem Netz 0,10 kWh · Einspeisung 1,20 kWh · in den Akku 0,50 kWh", EnergyDashboard.HourText(today.Hours[0]));
+        Assert.Equal("14–15 Uhr · Verbrauch 1,50 kWh · aus Solar 1,00 kWh · aus dem Akku 0,20 kWh · aus dem Netz 0,30 kWh", EnergyDashboard.HourText(today.Hours[1]));
+        Assert.Null(EnergyDashboard.StartOf(JsonDocument.Parse("""{"start":"gestern"}""").RootElement));
+        Assert.Null(EnergyDashboard.StartOf(JsonDocument.Parse("""{"end":1000}""").RootElement));
+
+        // the key figures of today: only those that apply
+        Assert.Equal(0.6, Math.Round(EnergyDashboard.SelfConsumption(today.Figures)!.Value, 2));
+        Assert.Null(EnergyDashboard.SelfConsumption(new EnergyFigures()));
+        var flow = new EnergyFlow { HasGrid = true, HasSolar = true, HasBattery = true, HasToday = true, Today = today.Figures };
+        Assert.Equal(["Autarkie 79 %", "Eigenverbrauch 60 %", "Ertrag 3,00 kWh", "Bezug 0,40 kWh", "Einspeisung 1,20 kWh"], EnergyDashboard.TodayKpis(flow).Select(kpi => $"{kpi.Label} {kpi.Value}"));
+        Assert.Equal(["Autarkie", "Bezug", "Einspeisung"], EnergyDashboard.TodayKpis(flow with { HasSolar = false }).Select(kpi => kpi.Label));
+        Assert.Equal(["Eigenverbrauch", "Ertrag"], EnergyDashboard.TodayKpis(flow with { HasGrid = false }).Select(kpi => kpi.Label));
+        Assert.Empty(EnergyDashboard.TodayKpis(flow with { HasToday = false }));
+
+        // from Home Assistant: the curve and the hours of today with the widget's reading, from local midnight to the next
+        _data.AddHomeAssistant();
+        var widget = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        var day = (await WidgetEngine.ReadOnceAsync(widget)).Energy!.Day!;
+        Assert.Equal((new DateTimeOffset(AppClock.Today), new DateTimeOffset(AppClock.Today.AddDays(1))), (day.Start, day.End));
+        Assert.Equal(6, day.Curve.Count);
+        Assert.Equal([1.1, 1.2, 1.2, 1.2, 1.2, 1.2], day.Curve.Select(point => Math.Round(point.Home!.Value, 2)));
+        Assert.Equal([day.Start.AddHours(9), day.Start.AddHours(10)], day.Hours.Select(hour => hour.Start));
+
+        // a Home Assistant that refuses the curve still gives the hours
+        EnergyDashboard.ResetForTests();
+        _data.Server.CurveFail = true;
+        var refused = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(WidgetStatus.Ok, refused.Status);
+        Assert.True(refused.Energy!.HasToday);
+        Assert.Empty(refused.Energy.Day!.Curve);
+        Assert.Equal(2, refused.Energy.Day.Hours.Count);
+        Assert.Equal("hour", _data.Server.Commands[^1]["period"]!.GetValue<string>());
     }
 
     [Fact]

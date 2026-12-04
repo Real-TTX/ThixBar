@@ -38,7 +38,49 @@ public sealed record EnergyFlow
 
     /// <summary>The devices of the dashboard, the ones using most first: their power now (kW) and energy today (kWh).</summary>
     public IReadOnlyList<EnergyDevice> Devices { get; init; } = [];
+
+    /// <summary>The course of today (the charts of the window): the power every five minutes and the energy of every hour; null: not read.</summary>
+    public EnergyDay? Day { get; init; }
 }
+
+/// <summary>
+/// The course of one day from local midnight to the next (23 or 25 hours when the clocks change): the power curve every five minutes (the power
+/// sensors' means) and the figures of every hour (the energy statistics), each in time order.
+/// </summary>
+public sealed record EnergyDay
+{
+    /// <summary>Local midnight at the start of the day.</summary>
+    public DateTimeOffset Start { get; init; }
+
+    /// <summary>Local midnight at its end.</summary>
+    public DateTimeOffset End { get; init; }
+
+    public IReadOnlyList<EnergyPoint> Curve { get; init; } = [];
+
+    public IReadOnlyList<EnergyHour> Hours { get; init; } = [];
+}
+
+/// <summary>
+/// The power of five minutes (kW, their mean; null: not measured): the sun, the grid (+ draws, − feeds in), the battery (+ discharges, − charges)
+/// – the signs of Home Assistant –, the home (measured, else what the others give) and the battery's charge (%).
+/// </summary>
+public sealed record EnergyPoint
+{
+    public DateTimeOffset Time { get; init; }
+
+    public double? Solar { get; init; }
+
+    public double? Grid { get; init; }
+
+    public double? Battery { get; init; }
+
+    public double? Home { get; init; }
+
+    public double? BatteryLevel { get; init; }
+}
+
+/// <summary>The energy of one hour (kWh) with its flows, from its start.</summary>
+public sealed record EnergyHour(DateTimeOffset Start, EnergyFigures Figures);
 
 /// <summary>
 /// The figures of one moment (kW) or of a time (kWh): what each source gives and takes, what the home uses, and the flows between them.
