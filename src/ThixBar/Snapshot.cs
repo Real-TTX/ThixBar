@@ -43,7 +43,8 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-widgets", "main-widget", "main-widget-values", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-bar",
-        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-energy", "widget-menu", "toast",
+        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-energy", "widget-energy-hours", "widget-menu",
+        "toast",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -320,6 +321,9 @@ internal static class Snapshot
         energyWindow.Show();
         Settle(energyWindow, waitLonger: true);
         Save(energyWindow, folder, $"widget-energy-{theme}.png", report);
+        energyWindow.EnergyDay?.Choose(Bar.EnergyChartView.Hours);
+        Settle(energyWindow, waitLonger: true);
+        Save(energyWindow, folder, $"widget-energy-hours-{theme}.png", report);
         energyWindow.CloseOnce();
 
         var menu = new Bar.WidgetMenuWindow(wan.Id, () => { });

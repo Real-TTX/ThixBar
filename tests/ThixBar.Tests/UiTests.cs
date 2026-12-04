@@ -345,6 +345,45 @@ public sealed class UiTests
         Settle(popup);
         Assert.Contains("Haus 1,70 kWh", flow.NodeTexts);
         Assert.Equal(["Waschmaschine 0,90 kWh"], flow.DeviceTexts);
+
+        // under it the course of today: the power curve with the key figures, the curve of the last readings gives way to it
+        var day = popup.EnergyDay!;
+        Assert.False(popup.Chart.IsEffectivelyVisible);
+        Assert.True(day.OffersPower && day.OffersHours);
+        Assert.Equal(Bar.EnergyChartView.Power, day.View);
+        Assert.Equal(6, day.Chart.Count);
+        Assert.Equal(["Solar", "Haus", "Einspeisung", "Akku", "Ladestand"], day.LegendTexts);
+        Assert.Equal(["Autarkie 71 %", "Eigenverbrauch 43 %", "Ertrag 3,00 kWh", "Bezug 0,50 kWh", "Einspeisung 1,70 kWh"], day.KpiTexts);
+
+        // the pointer on the curve: a line and every value of that moment
+        var start = new DateTimeOffset(Core.Infrastructure.AppClock.Today);
+        var ten = start.AddHours(10).AddMinutes(10);
+        var pointer = day.Chart.TranslatePoint(new Point(day.Chart.XOf(ten), 60), popup)!.Value;
+        popup.MouseMove(pointer);
+        Settle(popup);
+        Assert.Equal($"{ten.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)} · Solar 3,40 kW · Haus 1,20 kW · Einspeisung 1,80 kW · Akku lädt 0,40 kW · Ladestand 72 %", day.Chart.HoverText);
+        Save(popup, "widget-energy-hover");
+        day.Chart.HoverAt(day.Chart.XOf(start.AddHours(20)));
+        Assert.Equal("", day.Chart.HoverText);
+
+        // the energy of every hour: what the home used from where, where the rest went
+        day.HoursButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Settle(popup);
+        Assert.Equal(Bar.EnergyChartView.Hours, day.View);
+        Assert.True(day.HoursButton.IsChecked == true && day.PowerButton.IsChecked == false);
+        Assert.Equal(2, day.Chart.Count);
+        Assert.Equal(["Solar", "Akku", "Netz", "Einspeisung", "In den Akku"], day.LegendTexts);
+        day.Chart.HoverAt(day.Chart.XOf(start.AddHours(9.5)));
+        Assert.StartsWith($"{start.AddHours(9).ToLocalTime().ToString("HH", System.Globalization.CultureInfo.InvariantCulture)}–", day.Chart.HoverText);
+        Assert.Contains(" · Verbrauch ", day.Chart.HoverText);
+        Save(popup, "widget-energy-hours");
+
+        // a new reading keeps the view the person chose
+        WidgetEngine.RefreshAsync(energy.Id).GetAwaiter().GetResult();
+        Settle(popup);
+        Assert.Equal(Bar.EnergyChartView.Hours, popup.EnergyDay!.View);
+        day.PowerButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Bar.EnergyChartView.Power, day.View);
         popup.CloseOnce();
     }
 

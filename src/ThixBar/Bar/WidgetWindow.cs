@@ -27,6 +27,8 @@ internal sealed class WidgetWindow : BarPopup
     private readonly WrapPanel _tiles = new() { Orientation = Orientation.Horizontal };
     private readonly EnergyFlowView _energy = new();
     private readonly Border _energyCard = Card();
+    private readonly EnergyDayView _energyDay = new();
+    private readonly Border _energyDayCard = Card();
     private readonly StackPanel _entities = new() { Spacing = 0 };
     private readonly Border _entitiesCard = Card();
     private readonly HistoryChart _chart = new() { Height = 150 };
@@ -62,6 +64,8 @@ internal sealed class WidgetWindow : BarPopup
         _chartCard.Child = new StackPanel { Children = { _chart, _legend } };
         _energyCard.Child = _energy;
         _energyCard.IsVisible = false;
+        _energyDayCard.Child = _energyDay;
+        _energyDayCard.IsVisible = false;
         _entitiesCard.Child = _entities;
         _entitiesCard.Padding = new Thickness(12, 4);
         _detailsCard.Child = _details;
@@ -89,7 +93,7 @@ internal sealed class WidgetWindow : BarPopup
             Width = 440,
             Margin = new Thickness(18, 16),
             Spacing = 12,
-            Children = { header, _message, _trustButton, _energyCard, _tiles, _entitiesCard, _chartCard, _detailsCard, _quickActions, actions, _footer },
+            Children = { header, _message, _trustButton, _energyCard, _energyDayCard, _tiles, _entitiesCard, _chartCard, _detailsCard, _quickActions, actions, _footer },
         };
         Opened += (_, _) => WidgetEngine.ReadingChanged += OnReading;
         Closed += (_, _) => WidgetEngine.ReadingChanged -= OnReading;
@@ -109,6 +113,9 @@ internal sealed class WidgetWindow : BarPopup
 
     /// <summary>The flow of the energy dashboard (an energy widget), or null.</summary>
     public EnergyFlowView? Energy => _energyCard.IsVisible ? _energy : null;
+
+    /// <summary>The course of today under the flow (power curve, hours, key figures), or null.</summary>
+    public EnergyDayView? EnergyDay => _energyDayCard.IsVisible ? _energyDay : null;
 
     public InfoBar Message => _message;
 
@@ -151,11 +158,19 @@ internal sealed class WidgetWindow : BarPopup
         {
             _energy.Show(flow);
         }
+
+        // under it the course of today (power curve and hours) – it says more than the curve of the last readings, which it replaces
+        _energyDayCard.IsVisible = reading?.Energy is { } day && EnergyDayView.CanShow(day);
+        if (_energyDayCard.IsVisible)
+        {
+            _energyDay.Show(reading!.Energy!);
+        }
+
         var values = reading?.Values ?? [];
         var series = values.Select((value, index) => new ChartSeries(value.Key, WidgetFormat.SeriesColor(value, index), value.Max is null ? null : value.Min, value.Max)).ToList();
         var shared = widget.Look.SharedScale && values.Select(value => value.Unit).Distinct().Count() <= 1;
         _chart.Show(history, series, reading?.Unit ?? "", widget.Look.GraphStyle == GraphStyle.Columns ? GraphStyle.Columns : GraphStyle.Area, 2, shared);
-        _chartCard.IsVisible = _chart.HasCurve;
+        _chartCard.IsVisible = _chart.HasCurve && !_energyDayCard.IsVisible;
         _legend.Children.Clear();
         _legend.Margin = new Thickness(shared ? 58 : 8, 6, 0, 0);
         for (var index = 0; index < values.Count && values.Count > 1; index++)
