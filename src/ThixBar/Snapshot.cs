@@ -42,9 +42,8 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-widgets", "main-widget", "main-widget-values", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-bar",
-        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-energy", "widget-energy-hours", "widget-menu",
-        "toast",
+        "main-widgets", "main-widget", "main-widget-values", "main-widget-entity", "main-entity-picker", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-bar",
+        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-energy", "widget-energy-hours", "widget-menu", "toast",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -123,6 +122,7 @@ internal static class Snapshot
                 Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
                 RenderSetup(folder, theme, report);
                 RenderMainWindow(folder, theme, report);
+                RenderEntityPicker(folder, theme, report);
                 RenderBar(folder, theme, report);
                 RenderToast(folder, theme, report);
             }
@@ -204,6 +204,7 @@ internal static class Snapshot
         var wan = widgets.First(widget => widget.TemplateId == "unifi-wan");
         var script = widgets.First(widget => widget.PrimarySource == WidgetSource.Script);
         var cpu = widgets.First(widget => widget.TemplateId == "cpu-load");
+        var thermostat = widgets.First(widget => widget.TemplateId == "ha-thermostat");
         foreach (var (name, show) in new (string, Action)[]
                  {
                      ("widgets", () =>
@@ -215,6 +216,11 @@ internal static class Snapshot
                      ("widget-values", () =>
                      {
                          window.ShowWidget(wan.Id);
+                         window.WidgetsPage.Form.Tabs.SelectedIndex = 1;
+                     }),
+                     ("widget-entity", () =>
+                     {
+                         window.ShowWidget(thermostat.Id);
                          window.WidgetsPage.Form.Tabs.SelectedIndex = 1;
                      }),
                      ("widget-look", () =>
@@ -242,6 +248,13 @@ internal static class Snapshot
             Settle(window, waitLonger: true);
             SampleData.UseReadings();
             Settle(window, waitLonger: true);
+            if (name == "widget-entity")
+            {
+                // the fields of Home Assistant: the kind, the entity as a row, the attribute
+                ScrollTo(window.WidgetsPage.Form.ValueEditors[0].ModeBox);
+                Settle(window, waitLonger: true);
+            }
+
             Save(window, folder, $"main-{name}-{theme}.png", report);
         }
 
@@ -284,6 +297,28 @@ internal static class Snapshot
 
         window.IsExiting = true;
         window.Close();
+    }
+
+    /// <summary>Scrolls the page so that the control is near the top of what shows.</summary>
+    private static void ScrollTo(Control control)
+    {
+        var viewer = Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<ScrollViewer>(control);
+        if (viewer?.Content is Visual content && control.TranslatePoint(new Point(0, 0), content) is { } point)
+        {
+            viewer.Offset = new Vector(viewer.Offset.X, Math.Max(0, point.Y - 40));
+        }
+    }
+
+    /// <summary>The picker of the entities of Home Assistant over the value form: the rooms of the sample home, the kinds with their counts.</summary>
+    private static void RenderEntityPicker(string folder, string theme, SnapshotReport report)
+    {
+        var home = ConnectionService.OfKind(ConnectionKind.HomeAssistant).First(connection => connection.Name == SampleData.HomeAssistantName);
+        var picker = new Dialogs.EntityPickerDialog(home.Id, SampleData.Catalog(), Dialogs.EntityPickerMode.One, ["light.bad_spiegel"]);
+        picker.Show();
+        Settle(picker, waitLonger: true);
+        Save(picker, folder, $"main-entity-picker-{theme}.png", report);
+        picker.Close();
+        Settle(picker);
     }
 
     /// <summary>

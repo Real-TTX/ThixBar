@@ -8,7 +8,8 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 **control with its values bound to it**: up to eight **values** (`WidgetValue`), each with its own source – **this computer** (processor load and
 temperature, memory, network download and upload, a drive used % / free GB – the system drive, one, or **every drive** (target "*": one value per
 drive), battery, uptime), **Home Assistant** (an entity – a light knows its brightness, a thermostat its temperatures and modes –, how many of a
-domain are "on", the sum of several, a **room** = area via the template API, the **energy dashboard** with nothing to set up: `EnergyDashboard`
+domain are "on", the sum of several, a **room** = area via the template API – the form picks entities and rooms in a **picker** with search, kinds and
+rooms –, the **energy dashboard** with nothing to set up: `EnergyDashboard`
 reads `energy/get_prefs` and today's statistics over the WebSocket API (`HomeAssistantSocket`: the hours and the power curve of 5 minutes in one call) and the power sensors in one template call, and
 works out the flows with Home Assistant's own formulas – the home, the sun, the grid, the battery as values, the whole `EnergyFlow` with them), **UniFi** (WAN download / upload, clients, internet status – UniFi OS
 or classic, local account or API key), **web / REST** (JSON path or first line; a secret header), **scripts** (PowerShell, pwsh, zsh / cmd: text, a
@@ -57,18 +58,20 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
   address or program the system would open with `FileSystemActions.ForTests`. `CoreTests` (rules of widgets, values and data sources, order, hide, trust,
   templates, readings of several values with colours, thresholds and widths, colours of the theme and own, the upgrade of 0.1 widgets, numbers,
   JSON paths, the free places of the task bar and where the bar goes, script output with several values, every source – several values sharing one request, every drive, a room –, the controls and the
-  dashboard of Home Assistant, the energy dashboard (prefs of every version, flows, now and today, the power curve and the hours of today with missing / null values and times as numbers or text, the key figures), actions, policies, settings, pmset, the engine with a curve per value),
+  dashboard of Home Assistant, the catalog of the entity picker (rooms by one template, kinds and counts, domains and states, words in any order, no rooms without the
+  template API), the energy dashboard (prefs of every version, flows, now and today, the power curve and the hours of today with missing / null values and times as numbers or text, the key figures), actions, policies, settings, pmset, the engine with a curve per value),
   `SyncTests` (two computers against `FakeCloud`: widgets with their values, looks and own colours and data sources shared; tokens, secret headers,
   trust and hidden widgets never),
   `UiTests` (a widget from a template with its live preview, every template saved through the form, the cards of the values with their fields, errors and order, the controls and
-  colours of the look (bars, rings, curve, the colour picker), a script tested and allowed, a data source made and tested, the window and menu of a
+  colours of the look (bars, rings, curve, the colour picker), the entity picker (search, kinds, room, keys, double click, several for a sum as chips, a room
+  from its cards, without rooms) and the choices of the form (attributes, domains, states), a script tested and allowed, a data source made and tested, the window and menu of a
   widget, the window of a room switching, dimming and setting the thermostat, the energy flow in the bar and its window with the course of today (both views, the pointer, the key figures), the bar with every control, one height, the width numbers keep and its clicks, too little room ("+n" and its window), the page Darstellung with the place, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.
 - **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) with
   `SampleData` (data sources Zuhause, UDM Pro, Status-API; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
   other), Laufwerke (every drive), Build-Status, Licht Wohnzimmer (switch), Wohnzimmer (room), Energie (the energy flow), Thermostat, New York
-  (paused), with readings, entities and curves – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
-  `main-{widgets,widget,widget-values,widget-look,widget-script,templates,connections,connection,bar,settings,cloud,cloud-code,about,folded}`,
+  (paused), with readings, entities and curves, the catalog of the picker – six rooms, 36 entities, `SampleData.Catalog` – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
+  `main-{widgets,widget,widget-values,widget-entity,entity-picker,widget-look,widget-script,templates,connections,connection,bar,settings,cloud,cloud-code,about,folded}`,
   `bar-preview`, `widget-window`, `widget-room`, `widget-energy` (the power curve of a sunny day with battery), `widget-energy-hours` (the same window with the hours), `widget-menu`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the
   pictures. (The exe is a WinExe: its output shows only when redirected to a file.)
 - `ThixBar.exe --self-test <report>` checks the published (trimmed) program: JSON, SQLite, templates, the values of this computer (asking only), the
@@ -92,7 +95,8 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
   MatCloud/            COPY of MatCloud's contract 1.19.0 (CloudApps.Bar, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
   Models/              BarEntity (+ Widget with Values, WidgetInput, Connection, ConnectionInput), Widgets (WidgetSource and the options of each source,
                        WidgetValue + ValueLook, WidgetLook (WidgetVisual, GraphStyle, TextPlacement), WidgetAction, WidgetStatus, EntityState,
-                       ValueReading, WidgetReading + ReadingSegment/ReadingDetail, EntityChoice, WidgetTemplate, BarPlacement, WidgetStyle), WidgetColor
+                       ValueReading, WidgetReading + ReadingSegment/ReadingDetail, the picker's HomeAssistantCatalog – EntityChoice (state, unit, room,
+                       attributes), RoomChoice, EntityGroup, EntityType, DomainChoice, StateChoice –, WidgetTemplate, BarPlacement, WidgetStyle), WidgetColor
                        (theme key or hex, JSON also the numbers of 0.1), Energy (EnergyFlow, EnergyFigures, EnergyDevice, EnergyDay with EnergyPoint (5 minutes) and EnergyHour: the energy dashboard now and today),
                        AppSettings (+ CloudSettings: the bar, HiddenWidgets, TrustedScripts, secrets),
                        BusinessException
@@ -100,7 +104,10 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
                        "Value{n}.{Field}" –, UsesConnection, HomeAssistantOf), EnergyDashboard (the energy dashboard of Home Assistant: prefs,
                        sensors, statistics – the hours and the power curve of today –, flows, key figures, the words of the chart – kept 10 / 5 minutes), HomeAssistantSocket (the WebSocket API: commands, frames, errors; ForTests),
                        HomeAssistantEntities (entities from states, switch / dim / thermostat /
-                       cover / scene / player, the form's entities and rooms, the dashboard address and its sign-in script), ConnectionService
+                       cover / scene / player, the form's catalog – CatalogAsync: the states and ONE template for every room with its entities
+                       (area_entities includes device entities), kept a minute per data source, "Neu laden"; without the template API (admin token
+                       only) no rooms and RoomsProblem says why –, KindOf/KindCounts, Matches (words in any order, umlauts either way), Filter, Group
+                       (by room, "Ohne Raum" last), Domains, States, StateText, RoomSummary; the dashboard address and its sign-in script), ConnectionService
                        (CRUD, secret in SecretService, TestAsync, refuses delete while used), TemplateService (the templates, InputFor), ScriptTrust
                        (widget id + SHA-256 of the code, trusted when written here, else "Skript erlauben"), WidgetEngine (one loop per shown widget,
                        readings, curves of 120 points, Start/Stop/SetPaused/RefreshAsync, ReadOnceAsync, TestAsync for the form, events
@@ -138,15 +145,19 @@ src/ThixBar            (Avalonia app)
   Browser/             IBrowser + Browsers (the engine of this platform), WebView2Browser (Windows; package Microsoft.Web.WebView2, core only,
                        BuiltInComInteropSupport), WebKitBrowser (macOS, WKWebView through the Objective-C runtime, a user script) – from ThixGate
   Pages/               WidgetsPage (+ WidgetForm: Allgemein | Werte | Darstellung | Aktionen, live preview – values of this computer every 2 s –,
-                       Jetzt testen, Skript erlauben; ValueEditor: ONE code base per value, a card that folds, up / down / remove, the entities and
-                       rooms of Home Assistant to choose),
+                       Jetzt testen, Skript erlauben; ValueEditor: ONE code base per value, a card that folds, up / down / remove; Home Assistant:
+                       the entity as a row – icon, name, id, state, room – under its id field (typing still works) with "Auswählen …", a sum as
+                       removable chips ("Als Text bearbeiten" shows the lines), Count: the domains present with their counts and the states seen,
+                       State: the attributes with their values, Area: the room as a card with "Auswählen …"; the catalog loads when the fields show),
                        TemplatesPage (tiles, Anlegen, Leeres Widget), ConnectionsPage (+ ConnectionForm: Verbindung | Anmeldung, Verbindung testen),
                        BarPage (Darstellung: live preview – Start, programs and the widgets on their side – and the settings of the bar: the place as four choices, the distance), SettingsPage (Allgemein | Cloud | Updates | Erweitert), AboutPage
   Controls/            WidgetEditors (IconChoice, ColorChoice – theme swatches + "Eigene Farbe" with Avalonia's ColorView –, ActionEditor – one code
-                       base for click and quick actions), ListToolbar, DataTable (+ Pager),
+                       base for click and quick actions), EntityViews (an entity / a room of Home Assistant as a row, a chip – the form and the picker),
+                       ListToolbar, DataTable (+ Pager),
                        PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors, StatTile, TilePanel, ChartPaint, DataColors
   Tray/ Setup/ Dialogs/  TrayIcon (the widgets with their values, Widgets anzeigen/ausblenden, Alle aktualisieren, Pausieren, Neues Widget), ThixBarSetup,
-                       ConfirmDialog, ProblemReportDialog
+                       ConfirmDialog, ProblemReportDialog, EntityPickerDialog (the entities / rooms of Home Assistant: search, chips by kind with
+                       counts, a room, grouped by room, live state, Neu laden; arrows, Enter, Esc, double click; ticks for a sum, cards for rooms)
   Texts                the German words of the model values
 tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests; TestData (+ FakeServer), FakeCloud = MatCloud's general sync in memory
 ```
