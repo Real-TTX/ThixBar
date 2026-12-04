@@ -1043,6 +1043,12 @@ public sealed class CoreTests : IDisposable
         // a window on the other screen only
         Assert.False(TaskbarSpace.IsFullScreen("VLC", framed: false, new(1920, 4480), 0, 1440, screen, 0, 1080));
 
+        // overlays over the whole screen (click-through or never activated) are no program in full screen
+        Assert.True(TaskbarSpace.IsOverlay(0x08280028));
+        Assert.True(TaskbarSpace.IsOverlay(0x20));
+        Assert.False(TaskbarSpace.IsOverlay(0x00000110));
+        Assert.False(TaskbarSpace.IsOverlay(0x8));
+
         // dropped after dragging: the nearer end and the distance from it
         Assert.Equal((true, 92), TaskbarSpace.SideOf(bar, 100, 200, 1));
         Assert.Equal((false, 119), TaskbarSpace.SideOf(bar, 1000, 200, 1));

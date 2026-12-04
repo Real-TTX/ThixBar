@@ -151,6 +151,12 @@ public static partial class Taskbar
             return false;
         }
 
+        // an overlay over the whole screen (click-through, never activated) is no program in full screen
+        if (TaskbarSpace.IsOverlay(GetWindowLongPtrW(window, GwlExStyle).ToInt64()))
+        {
+            return false;
+        }
+
         // the screen the task bar is on: a video in full screen on the second screen leaves the bar alone (a window over several screens counts)
         var tray = FindWindowW("Shell_TrayWnd", null);
         var screen = MonitorFromWindow(tray != IntPtr.Zero ? tray : window, MonitorDefaultToPrimary);

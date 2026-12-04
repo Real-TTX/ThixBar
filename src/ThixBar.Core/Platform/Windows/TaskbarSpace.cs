@@ -130,6 +130,12 @@ public static class TaskbarSpace
         !framed && !NotFullScreen.Contains(windowClass)
         && window.Left <= screen.Left && window.Right >= screen.Right && windowTop <= screenTop && windowBottom >= screenBottom;
 
+    /// <summary>
+    /// The window in front is an overlay, never "a program in full screen" although it may cover the screen: clicks go through it
+    /// (WS_EX_TRANSPARENT) or it cannot be activated (WS_EX_NOACTIVATE) – the frames of screen recorders, the Game Bar, remote control.
+    /// </summary>
+    public static bool IsOverlay(long extendedStyle) => (extendedStyle & (0x20L | 0x08000000L)) != 0;
+
     /// <summary>Stretches that touch or overlap become one, left to right.</summary>
     public static IReadOnlyList<TaskbarSpan> Merge(IEnumerable<TaskbarSpan> spans)
     {
