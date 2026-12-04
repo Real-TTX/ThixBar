@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -10,6 +11,7 @@ using MatDesktop;
 using ThixBar.Controls;
 using ThixBar.Core.Business;
 using ThixBar.Core.Models;
+using ThixBar.Dialogs;
 
 namespace ThixBar.Pages;
 
@@ -24,8 +26,6 @@ internal sealed class ValueEditor : Border
 {
     private static readonly WidgetSource[] Sources = Enum.GetValues<WidgetSource>();
     private static readonly string[] DecimalChoices = ["Automatisch", "0", "1", "2", "3", "4"];
-    private static readonly Dictionary<Guid, IReadOnlyList<EntityChoice>> EntityCache = [];
-    private static readonly Dictionary<Guid, IReadOnlyList<string>> AreaCache = [];
     private static (IReadOnlyList<string> Drives, DateTime When)? _drives;
 
     private readonly List<(MatFormField Field, string Name)> _fields = [];
@@ -46,11 +46,21 @@ internal sealed class ValueEditor : Border
     private readonly ComboBox _haConnection = new() { MinWidth = 300 };
     private readonly ComboBox _haMode = new() { ItemsSource = Enum.GetValues<HomeAssistantMode>().Select(Texts.HomeAssistantModeName).ToList(), MinWidth = 300 };
     private readonly AutoCompleteBox _entity = new() { MinWidth = 300, FilterMode = AutoCompleteFilterMode.Custom, MinimumPrefixLength = 0, MaxDropDownHeight = 320 };
-    private readonly TextBox _entities = new() { AcceptsReturn = true, MinHeight = 64, Watermark = "sensor.steckdose_buero_leistung (eine Entität pro Zeile)", FontFamily = MatTheme.MonoFont() };
-    private readonly TextBox _domain = FormFields.TextBox("light");
-    private readonly TextBox _countedState = FormFields.TextBox("on");
-    private readonly TextBox _attribute = FormFields.TextBox("leer: der Zustand (z. B. current_temperature)");
+    private readonly Button _pickEntity = PickButton("Entität auswählen");
+    private readonly Border _entityRow = ChosenRow();
+    private readonly TextBox _entities = new()
+    {
+        AcceptsReturn = true, MinHeight = 64, Watermark = "sensor.steckdose_buero_leistung (eine Entität pro Zeile)", FontFamily = MatTheme.MonoFont(), IsVisible = false,
+    };
+    private readonly WrapPanel _entityChips = new() { Orientation = Orientation.Horizontal };
+    private readonly Button _pickEntities = PickButton("Entitäten auswählen");
+    private readonly CheckBox _entitiesAsText = new() { Content = "Als Text bearbeiten", VerticalAlignment = VerticalAlignment.Center };
+    private readonly ComboBox _domain = new() { MinWidth = 300 };
+    private readonly ComboBox _countedState = new() { IsEditable = true, MinWidth = 300, PlaceholderText = "on" };
+    private readonly ComboBox _attribute = new() { IsEditable = true, MinWidth = 300, PlaceholderText = "leer: der Zustand (z. B. current_temperature)" };
     private readonly AutoCompleteBox _area = new() { MinWidth = 300, FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 0, Watermark = "Wohnzimmer" };
+    private readonly Button _pickArea = PickButton("Raum auswählen");
+    private readonly Border _areaRow = ChosenRow();
     private readonly TextBlock _entityState = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _energyHint = new()
     {
@@ -101,6 +111,12 @@ internal sealed class ValueEditor : Border
 
     private int _index;
     private bool _loading;
+    private bool _filling;
+    private HomeAssistantCatalog? _catalog;
+    private Guid _catalogConnection;
+
+    /// <summary>The domain counted (Count) while its choice does not list it yet.</summary>
+    private string _domainValue = "light";
     private bool _expanded = true;
     private WidgetValue _loaded = new();
     private string _sourceKey = "";
@@ -123,11 +139,17 @@ internal sealed class ValueEditor : Border
         AutomationProperties.SetName(_entity, "Entität");
         AutomationProperties.SetName(_area, "Raum");
         AutomationProperties.SetName(_minWidth, "Mindestbreite");
-        _entity.ItemFilter = (search, item) => item is EntityChoice choice && (search is null || search.Length == 0
-            || choice.EntityId.Contains(search, StringComparison.OrdinalIgnoreCase) || choice.Name.Contains(search, StringComparison.CurrentCultureIgnoreCase));
+        AutomationProperties.SetName(_entities, "Entitäten als Text");
+        AutomationProperties.SetName(_domain, "Domäne");
+        AutomationProperties.SetName(_countedState, "Gezählter Zustand");
+        AutomationProperties.SetName(_attribute, "Attribut");
+        _entity.ItemFilter = (search, item) => item is EntityChoice choice && HomeAssistantEntities.Matches(choice, search);
         _entity.ItemSelector = (_, item) => item is EntityChoice choice ? choice.EntityId : "";
-        _entity.Watermark = "Name oder ID tippen – z. B. light.kueche";
+        _entity.Watermark = "ID tippen – z. B. light.kueche – oder auswählen";
         _entity.FontFamily = MatTheme.MonoFont();
+        _domain.ItemTemplate = new FuncDataTemplate<DomainChoice>((choice, _) => new TextBlock { Text = choice is null ? "" : Texts.DomainLine(choice) });
+        _countedState.ItemTemplate = new FuncDataTemplate<StateChoice>((choice, _) => choice is null ? new Panel() : ChoiceLine(choice.State, $"{WidgetSources.StateWord(choice.State)} · {choice.Count}"));
+        _attribute.ItemTemplate = new FuncDataTemplate<EntityAttribute>((attribute, _) => attribute is null ? new Panel() : ChoiceLine(attribute.Name, attribute.Value));
 
         // the head: number, name and source, the buttons; a click folds the card
         var titles = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { _number, _summary } };
@@ -155,12 +177,20 @@ internal sealed class ValueEditor : Border
 
         _driveField = Field("Laufwerk", _drive, "Target", "„Alle Laufwerke“ zeigt jedes Laufwerk des Computers, auf dem das Widget läuft, als eigenen Wert.");
         _adapterField = Field("Netzwerkadapter", _adapter, "Adapter");
-        _entityField = Field("Entität", _entity, "Entities", "Wie in Home Assistant unter Einstellungen › Entitäten. Ein Licht lässt sich im Fenster schalten und dimmen, ein Thermostat einstellen.");
-        _entitiesField = Field("Entitäten", _entities, "Entities");
-        _domainField = Field("Bereich", _domain, "Domain", "light, switch, binary_sensor, media_player …");
-        _countedStateField = Field("Gezählter Zustand", _countedState, "CountedState");
-        _attributeField = Field("Attribut", _attribute, "Attribute", "Optional: ein Attribut statt des Zustands.");
-        _areaField = Field("Raum", _area, "Area", "Ein Bereich von Home Assistant: in der Leiste Temperatur und Lichter, im Fenster alles darin zum Schalten.");
+        var entityBox = new StackPanel { Spacing = 8, Children = { PickRow(_entity, _pickEntity), _entityRow } };
+        _entityField = Field("Entität", entityBox, "Entities",
+            "Auswählen – oder die ID tippen (Einstellungen › Entitäten in Home Assistant). Ein Licht lässt sich im Fenster schalten und dimmen, ein Thermostat einstellen.");
+        var entitiesBox = new StackPanel
+        {
+            Spacing = 8,
+            Children = { _entityChips, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children = { _pickEntities, _entitiesAsText } }, _entities },
+        };
+        _entitiesField = Field("Entitäten", entitiesBox, "Entities", "Ihre Zustände werden addiert – z. B. die Leistung mehrerer Steckdosen.");
+        _domainField = Field("Domäne", _domain, "Domain", "Die Art der Entitäten, die gezählt werden – mit ihrer Anzahl in Home Assistant.");
+        _countedStateField = Field("Gezählter Zustand", _countedState, "CountedState", "Die Zustände, die es in dieser Domäne gerade gibt – oder ein eigener (on, home, playing …).");
+        _attributeField = Field("Attribut", _attribute, "Attribute", "Optional: ein Attribut statt des Zustands – daneben sein Wert jetzt.");
+        var areaBox = new StackPanel { Spacing = 8, Children = { PickRow(_area, _pickArea), _areaRow } };
+        _areaField = Field("Raum", areaBox, "Area", "Ein Bereich von Home Assistant: in der Leiste Temperatur und Lichter, im Fenster alles darin zum Schalten.");
         _headerNameField = Field("Header für den Schlüssel", _headerName, "HeaderName", "Optional. Den Wert gibst du unter den Werten ein; er bleibt auf diesem Computer.");
 
         _sourcePanels[WidgetSource.System] = Column(Field("Messwert", _metric, "Metric"), _driveField, _adapterField);
@@ -216,11 +246,54 @@ internal sealed class ValueEditor : Border
         _haConnection.SelectionChanged += (_, _) => OnSourceChanged();
         _webConnection.SelectionChanged += (_, _) => OnSourceChanged();
         _headerName.TextChanged += (_, _) => OnSourceChanged();
-        _entity.GotFocus += async (_, _) => await LoadEntitiesAsync();
-        _area.GotFocus += async (_, _) => await LoadAreasAsync();
-        _entity.TextChanged += (_, _) => OnSourceEdited();
-        _area.TextChanged += (_, _) => OnSourceEdited();
-        foreach (var box in new[] { _entities, _domain, _countedState, _attribute, _adapter, _webUrl, _jsonPath, _pingHost, _clockFormat, _timeZone, _script })
+        _entity.GotFocus += async (_, _) => await LoadCatalogAsync();
+        _area.GotFocus += async (_, _) => await LoadCatalogAsync();
+        _entity.TextChanged += (_, _) =>
+        {
+            ShowEntity();
+            FillAttributes();
+            OnSourceEdited();
+        };
+        _area.TextChanged += (_, _) =>
+        {
+            ShowArea();
+            OnSourceEdited();
+        };
+        _entities.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty)
+            {
+                ShowChips();
+            }
+        };
+        _entitiesAsText.IsCheckedChanged += (_, _) => _entities.IsVisible = _entitiesAsText.IsChecked == true;
+        _pickEntity.Click += async (_, _) => await PickAsync(EntityPickerMode.One);
+        _pickEntities.Click += async (_, _) => await PickAsync(EntityPickerMode.Several);
+        _pickArea.Click += async (_, _) => await PickAsync(EntityPickerMode.Room);
+        _domain.SelectionChanged += (_, _) =>
+        {
+            if (_filling || _domain.SelectedItem is not DomainChoice choice)
+            {
+                return;
+            }
+
+            _domainValue = choice.Domain;
+            FillStates();
+            OnSourceEdited();
+        };
+        foreach (var box in new[] { _countedState, _attribute })
+        {
+            box.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ComboBox.TextProperty && !_filling)
+                {
+                    OnSourceEdited();
+                }
+            };
+        }
+
+        AttachedToVisualTree += async (_, _) => await LoadCatalogAsync();
+        foreach (var box in new[] { _entities, _adapter, _webUrl, _jsonPath, _pingHost, _clockFormat, _timeZone, _script })
         {
             box.TextChanged += (_, _) => OnSourceEdited();
         }
@@ -309,6 +382,39 @@ internal sealed class ValueEditor : Border
 
     public AutoCompleteBox AreaBox => _area;
 
+    public Button PickEntityButton => _pickEntity;
+
+    public Button PickEntitiesButton => _pickEntities;
+
+    public Button PickAreaButton => _pickArea;
+
+    /// <summary>The chosen entity (or room) as a row under its field – null while none is known.</summary>
+    public Control? ChosenEntityRow => _entityRow.IsVisible ? _entityRow.Child : null;
+
+    public Control? ChosenAreaRow => _areaRow.IsVisible ? _areaRow.Child : null;
+
+    /// <summary>The entities of a sum as chips (named by their ids).</summary>
+    public IReadOnlyList<Control> EntityChips => _entityChips.Children.Where(child => child is Border).ToList();
+
+    public TextBox EntitiesBox => _entities;
+
+    public CheckBox EntitiesAsTextBox => _entitiesAsText;
+
+    public ComboBox DomainBox => _domain;
+
+    public ComboBox CountedStateBox => _countedState;
+
+    public ComboBox AttributeBox => _attribute;
+
+    /// <summary>The picker while it is open.</summary>
+    public EntityPickerDialog? OpenPicker { get; private set; }
+
+    /// <summary>What the form knows of the chosen Home Assistant (null: not loaded yet).</summary>
+    public HomeAssistantCatalog? Catalog => _catalog is not null && _catalogConnection == ConnectionOf(_haConnection) ? _catalog : null;
+
+    /// <summary>The line under the fields of Home Assistant (loading, an error).</summary>
+    public string StateLine => _entityState.Text ?? "";
+
     public ComboBox ConnectionBox => _haConnection;
 
     public ComboBox ModeBox => _haMode;
@@ -356,10 +462,11 @@ internal sealed class ValueEditor : Border
         _haMode.SelectedIndex = (int)value.HomeAssistant.Mode;
         _entity.Text = value.HomeAssistant.Mode == HomeAssistantMode.State ? value.HomeAssistant.Entities.FirstOrDefault() ?? "" : "";
         _entities.Text = value.HomeAssistant.Mode == HomeAssistantMode.Sum ? string.Join(Environment.NewLine, value.HomeAssistant.Entities) : "";
-        _domain.Text = value.HomeAssistant.Domain;
+        _domainValue = value.HomeAssistant.Domain;
         _countedState.Text = value.HomeAssistant.CountedState;
         _attribute.Text = value.HomeAssistant.Attribute;
         _area.Text = value.HomeAssistant.Area;
+        RefreshChoices();
         SelectConnection(_unifiConnection, value.UniFi.ConnectionId);
         _unifiMetric.SelectedIndex = (int)value.UniFi.Metric;
         SelectConnection(_webConnection, value.Web.ConnectionId);
@@ -435,7 +542,7 @@ internal sealed class ValueEditor : Border
                 Mode = mode,
                 Entities = mode == HomeAssistantMode.State ? [(_entity.Text ?? "").Trim()]
                     : (_entities.Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList(),
-                Domain = _domain.Text ?? "",
+                Domain = _domain.SelectedItem is DomainChoice domain ? domain.Domain : _domainValue,
                 CountedState = _countedState.Text ?? "",
                 Attribute = _attribute.Text ?? "",
                 Area = _area.Text ?? "",
@@ -474,7 +581,13 @@ internal sealed class ValueEditor : Border
     private void OnSourceChanged()
     {
         ApplyVisibility();
+        if (!_loading)
+        {
+            RefreshChoices();
+        }
+
         OnSourceEdited();
+        _ = LoadCatalogAsync();
     }
 
     private void OnSourceEdited()
@@ -536,67 +649,197 @@ internal sealed class ValueEditor : Border
         _energyHint.IsVisible = mode == HomeAssistantMode.Energy;
         _headerNameField.IsVisible = ConnectionOf(_webConnection) == Guid.Empty;
         _entityState.IsVisible = _entityState.Text is { Length: > 0 };
+        var hasConnection = ConnectionOf(_haConnection) != Guid.Empty;
+        _pickEntity.IsEnabled = _pickEntities.IsEnabled = _pickArea.IsEnabled = hasConnection;
     }
 
-    /// <summary>The entities of the chosen Home Assistant, asked for once when the field gets the focus.</summary>
-    private async Task LoadEntitiesAsync()
+    /// <summary>
+    /// The catalog of the chosen Home Assistant (entities with state and room, the rooms) – asked for when the fields of Home Assistant show, kept
+    /// a minute by the business layer: the choices, the row of the chosen entity, the chips of a sum follow it.
+    /// </summary>
+    private async Task<HomeAssistantCatalog?> LoadCatalogAsync()
     {
         var connection = ConnectionOf(_haConnection);
-        if (connection == Guid.Empty)
+        var mode = (HomeAssistantMode)Math.Max(0, _haMode.SelectedIndex);
+        if (connection == Guid.Empty || Source != WidgetSource.HomeAssistant || mode == HomeAssistantMode.Energy || VisualRoot is null)
         {
-            return;
+            return null;
         }
 
-        if (!EntityCache.TryGetValue(connection, out var entities))
+        try
         {
-            try
+            if (Catalog is null)
             {
                 _entityState.Text = "Entitäten werden geladen …";
                 ApplyVisibility();
-                entities = await HomeAssistantEntities.ListAsync(connection);
-                EntityCache[connection] = entities;
-                _entityState.Text = $"{entities.Count} Entitäten – tippe einen Teil des Namens oder der ID.";
             }
-            catch (BusinessException exception)
-            {
-                _entityState.Text = $"Die Entitäten ließen sich nicht laden: {exception.Message}";
-                ApplyVisibility();
-                return;
-            }
-        }
 
-        _entity.ItemsSource = entities;
-        ApplyVisibility();
+            var catalog = await HomeAssistantEntities.CatalogAsync(connection);
+            if (ConnectionOf(_haConnection) != connection)
+            {
+                return null;
+            }
+
+            var changed = !ReferenceEquals(catalog, Catalog);
+            (_catalog, _catalogConnection) = (catalog, connection);
+            if (_entityState.Text == "Entitäten werden geladen …" || _entityState.Text?.StartsWith("Die Entitäten ließen sich nicht laden", StringComparison.Ordinal) == true)
+            {
+                _entityState.Text = "";
+            }
+
+            if (changed)
+            {
+                RefreshChoices();
+            }
+
+            ApplyVisibility();
+            return catalog;
+        }
+        catch (BusinessException exception)
+        {
+            _entityState.Text = $"Die Entitäten ließen sich nicht laden: {exception.Message}";
+            ApplyVisibility();
+            return null;
+        }
     }
 
-    /// <summary>The rooms of the chosen Home Assistant, asked for once when the field gets the focus.</summary>
-    private async Task LoadAreasAsync()
+    /// <summary>Opens the picker (one entity, several, a room) and puts what was taken into the field.</summary>
+    private async Task PickAsync(EntityPickerMode mode)
     {
-        var connection = ConnectionOf(_haConnection);
-        if (connection == Guid.Empty)
+        var catalog = await LoadCatalogAsync();
+        if (catalog is null || OpenPicker is not null)
         {
             return;
         }
 
-        if (!AreaCache.TryGetValue(connection, out var areas))
+        IEnumerable<string> chosen = mode switch
         {
-            try
+            EntityPickerMode.Several => SumEntities(),
+            EntityPickerMode.Room => [_area.Text ?? ""],
+            _ => [_entity.Text ?? ""],
+        };
+        var picker = new EntityPickerDialog(ConnectionOf(_haConnection), catalog, mode, chosen);
+        OpenPicker = picker;
+        try
+        {
+            var taken = await picker.PickAsync(Ui.WindowOf(this));
+            switch (mode)
             {
-                areas = await HomeAssistantEntities.AreasAsync(connection);
-                AreaCache[connection] = areas;
-                _entityState.Text = areas.Count == 0 ? "In Home Assistant gibt es noch keine Bereiche." : $"Räume: {string.Join(", ", areas.Take(12))}{(areas.Count > 12 ? " …" : "")}";
+                case EntityPickerMode.Several when taken is { Count: > 0 }:
+                    _entities.Text = string.Join(Environment.NewLine, taken);
+                    break;
+                case EntityPickerMode.Room when taken is { Count: > 0 }:
+                    _area.Text = taken[0];
+                    break;
+                case EntityPickerMode.One when taken is { Count: > 0 }:
+                    _entity.Text = taken[0];
+                    break;
             }
-            catch (BusinessException exception)
-            {
-                _entityState.Text = $"Die Räume ließen sich nicht laden: {exception.Message}";
-                ApplyVisibility();
-                return;
-            }
+
+            // "Neu laden" in the picker: the form shows the new states too
+            await LoadCatalogAsync();
+        }
+        finally
+        {
+            OpenPicker = null;
+        }
+    }
+
+    /// <summary>The choices that come from the catalog: the entities and rooms to type, the domains, states and attributes, the rows and chips.</summary>
+    private void RefreshChoices()
+    {
+        var catalog = Catalog;
+        _entity.ItemsSource = catalog?.Entities;
+        _area.ItemsSource = catalog?.Rooms.Select(room => room.Name).ToList();
+        FillDomains();
+        FillStates();
+        FillAttributes();
+        ShowEntity();
+        ShowArea();
+        ShowChips();
+    }
+
+    /// <summary>The domains present with their counts (Count); the one of the value stays even when Home Assistant has none of it.</summary>
+    private void FillDomains()
+    {
+        var catalog = Catalog;
+        var domains = catalog is null ? [] : HomeAssistantEntities.Domains(catalog.Entities).ToList();
+        if (_domainValue.Trim().Length > 0 && domains.All(choice => choice.Domain != _domainValue))
+        {
+            domains.Insert(0, new DomainChoice(_domainValue, catalog is null ? -1 : 0));
         }
 
-        _area.ItemsSource = areas;
-        ApplyVisibility();
+        _filling = true;
+        _domain.ItemsSource = domains;
+        _domain.SelectedItem = domains.FirstOrDefault(choice => choice.Domain == _domainValue);
+        _filling = false;
     }
+
+    /// <summary>The states seen in the domain (Count) – the text typed stays.</summary>
+    private void FillStates()
+    {
+        var text = _countedState.Text ?? "";
+        var catalog = Catalog;
+        _filling = true;
+        _countedState.ItemsSource = catalog is null ? [] : HomeAssistantEntities.States(catalog.Entities, _domainValue);
+        _countedState.Text = text;
+        _filling = false;
+    }
+
+    /// <summary>The attributes of the chosen entity with their values now (State) – the text typed stays.</summary>
+    private void FillAttributes()
+    {
+        var text = _attribute.Text ?? "";
+        var entity = Catalog?.Find(_entity.Text ?? "");
+        _filling = true;
+        _attribute.ItemsSource = entity?.Attributes ?? [];
+        _attribute.Text = text;
+        _filling = false;
+    }
+
+    /// <summary>The chosen entity as a row under its field (icon, name, id, state, room) – or why it is not known.</summary>
+    private void ShowEntity()
+    {
+        var id = (_entity.Text ?? "").Trim();
+        var catalog = Catalog;
+        var entity = id.Length > 0 ? catalog?.Find(id) : null;
+        _entityRow.Child = entity is not null ? EntityViews.Row(entity)
+            : catalog is not null && id.Length > 0 ? Hint($"„{id}“ kennt Home Assistant nicht – oder noch nicht: „Auswählen …“ › Neu laden.")
+            : null;
+        _entityRow.IsVisible = _entityRow.Child is not null;
+    }
+
+    /// <summary>The chosen room as a row under its field (what is in it, how many entities) – or why the rooms are not known.</summary>
+    private void ShowArea()
+    {
+        var name = (_area.Text ?? "").Trim();
+        var catalog = Catalog;
+        var room = name.Length > 0 ? catalog?.FindRoom(name) : null;
+        _areaRow.Child = room is not null ? EntityViews.RoomRow(room)
+            : catalog is { RoomsProblem.Length: > 0 } ? Hint(catalog.RoomsProblem)
+            : catalog is not null && name.Length > 0 ? Hint($"Den Raum „{name}“ kennt Home Assistant nicht.")
+            : null;
+        _areaRow.IsVisible = _areaRow.Child is not null;
+    }
+
+    /// <summary>The entities of a sum as chips, each with a button that takes it out.</summary>
+    private void ShowChips()
+    {
+        _entityChips.Children.Clear();
+        var ids = SumEntities();
+        foreach (var id in ids)
+        {
+            _entityChips.Children.Add(EntityViews.Chip(id, Catalog?.Find(id), () =>
+                _entities.Text = string.Join(Environment.NewLine, SumEntities().Where(other => other != id))));
+        }
+
+        if (ids.Count == 0)
+        {
+            _entityChips.Children.Add(Hint("Noch keine Entität gewählt."));
+        }
+    }
+
+    private List<string> SumEntities() => (_entities.Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     /// <summary>The drives to choose: the system drive, every drive, the drives of this computer, and the one the value names.</summary>
     private void LoadDrives(string target)
@@ -695,6 +938,41 @@ internal sealed class ValueEditor : Border
             Children = { new TextBlock { Text = label, FontSize = MatTokens.Type.FsSm }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted"), control },
         };
     }
+
+    /// <summary>"Auswählen …": opens the picker (its name says what it picks).</summary>
+    private static Button PickButton(string name) => PageLayout.Named(new Button { Content = new IconLabel { Icon = "search", Text = "Auswählen …" } }, name);
+
+    /// <summary>The field to type in with "Auswählen …" beside it.</summary>
+    private static Grid PickRow(Control box, Button pick)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), ColumnSpacing = 8 };
+        row.Children.Add(box);
+        Grid.SetColumn(pick, 1);
+        row.Children.Add(pick);
+        return row;
+    }
+
+    /// <summary>The card under a field that shows what is chosen.</summary>
+    private static Border ChosenRow()
+    {
+        var row = new Border { BorderThickness = new Thickness(1), Padding = new Thickness(10, 8), MaxWidth = 640, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 420, IsVisible = false };
+        return row.Use(BorderBrushProperty, "Mat.Border").Use(BackgroundProperty, "Mat.Surface").Use(CornerRadiusProperty, "Mat.Radius");
+    }
+
+    /// <summary>A choice of a list: its value in mono, what it means or is now muted beside it.</summary>
+    private static Control ChoiceLine(string value, string meaning) => new StackPanel
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 10,
+        Children =
+        {
+            new TextBlock { Text = value, FontFamily = MatTheme.MonoFont() },
+            new TextBlock { Text = meaning.Length > 60 ? meaning[..60] + " …" : meaning, MaxWidth = 360, TextTrimming = TextTrimming.CharacterEllipsis }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted"),
+        },
+    };
+
+    private static TextBlock Hint(string text) =>
+        new TextBlock { Text = text, FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap }.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
 
     private static TextBlock SectionTitle(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 6) };
 

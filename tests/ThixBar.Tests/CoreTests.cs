@@ -451,13 +451,97 @@ public sealed class CoreTests : IDisposable
         Assert.Contains(new ReadingDetail("Luftfeuchte", "48 %"), room.Details);
         Assert.Equal("Den Raum „Keller“ gibt es in Home Assistant nicht – oder ihm ist nichts zugeordnet.",
             (await Read(null, HomeAssistant(home.Id, new() { Mode = HomeAssistantMode.Area, Area = "Keller" }))).Error);
-        Assert.Equal(["Küche", "Wohnzimmer"], await HomeAssistantEntities.AreasAsync(home.Id));
-        Assert.Contains(new EntityChoice("light.wohnzimmer", "Wohnzimmer Licht"), await HomeAssistantEntities.ListAsync(home.Id));
+        Assert.Equal(["Küche", "Wohnzimmer"], (await HomeAssistantEntities.CatalogAsync(home.Id)).Rooms.Select(room => room.Name));
+        Assert.Contains(await HomeAssistantEntities.ListAsync(home.Id), choice => choice is { EntityId: "light.wohnzimmer", Name: "Wohnzimmer Licht" });
         Assert.All(_data.Server.Requests, request => Assert.Equal($"Bearer {FakeServer.HomeAssistantToken}", request.Authorization));
 
         // the token went from this computer: the widget says so
         ConnectionService.Update(home.Id, ConnectionService.ToInput(home) with { Secret = "falsch" });
         Assert.Equal("Home Assistant lehnt das Zugriffstoken ab (abgelaufen oder gelöscht?).", (await Read(null, Entity(home.Id, "light.bad"))).Error);
+    }
+
+    [Fact]
+    public async Task The_picker_of_home_assistant_knows_every_entity_with_state_room_and_attributes_and_finds_them_by_words()
+    {
+        var home = _data.AddHomeAssistant();
+        _data.Server.Requests.Clear();
+        var catalog = await HomeAssistantEntities.CatalogAsync(home.Id);
+
+        // one call for the states, one template for every room with its entities
+        Assert.Equal(["/api/states", "/api/template"], _data.Server.Requests.Select(request => request.Path));
+        Assert.Equal("", catalog.RoomsProblem);
+        Assert.Equal(_data.Server.States.Count, catalog.Entities.Count);
+        var temperature = catalog.Find("sensor.wohnzimmer_temperatur")!;
+        Assert.Equal(("Wohnzimmer Temperatur", "sensor", "21.5", "°C", "wohnzimmer", "Wohnzimmer"),
+            (temperature.Name, temperature.Domain, temperature.State, temperature.Unit, temperature.AreaId, temperature.Area));
+        Assert.Equal("21,5 °C", HomeAssistantEntities.StateText(temperature));
+        Assert.Equal("an", HomeAssistantEntities.StateText(catalog.Find("light.kueche")!));
+        Assert.Equal("nicht verfügbar", HomeAssistantEntities.StateText(catalog.Find("switch.kaffee")!));
+        Assert.Equal("heizt · 21,5 °C", HomeAssistantEntities.StateText(catalog.Find("climate.wohnzimmer")!));
+        Assert.Equal(("Küche", "kueche"), (catalog.Find("light.kueche")!.Area, catalog.Find("light.kueche")!.AreaId));
+        Assert.Equal("", catalog.Find("light.flur")!.Area);
+        Assert.Contains(new EntityAttribute("current_temperature", "21.5"), catalog.Find("climate.wohnzimmer")!.Attributes);
+        Assert.DoesNotContain(catalog.Find("climate.wohnzimmer")!.Attributes, attribute => attribute.Name == "friendly_name");
+
+        // the rooms: by name, what one switches first, with a summary of what is in them
+        Assert.Equal(["Küche", "Wohnzimmer"], catalog.Rooms.Select(room => room.Name));
+        var living = catalog.FindRoom("wohnzimmer")!;
+        Assert.Equal(["light.wohnzimmer", "climate.wohnzimmer", "sensor.wohnzimmer_luftfeuchte", "sensor.wohnzimmer_temperatur"], living.Entities.Select(entity => entity.EntityId));
+        Assert.Equal("1 Licht, an · 21,5 °C", HomeAssistantEntities.RoomSummary(living));
+        Assert.Equal("1 Licht, an", HomeAssistantEntities.RoomSummary(catalog.FindRoom("Küche")!));
+
+        // kept: asked again only with "Neu laden"
+        _data.Server.Requests.Clear();
+        Assert.Same(catalog, await HomeAssistantEntities.CatalogAsync(home.Id));
+        Assert.Empty(_data.Server.Requests);
+        Assert.NotSame(catalog, await HomeAssistantEntities.CatalogAsync(home.Id, reload: true));
+        Assert.Equal(2, _data.Server.Requests.Count);
+
+        // kinds and their counts, the domains and the states seen in them (Count)
+        var kinds = HomeAssistantEntities.KindCounts(catalog.Entities);
+        Assert.Equal((4, 1, 4, 1, 0), (kinds[EntityType.Light], kinds[EntityType.Switch], kinds[EntityType.Sensor], kinds[EntityType.Climate], kinds[EntityType.Cover]));
+        Assert.Equal(catalog.Entities.Count, kinds.Values.Sum());
+        Assert.Equal(EntityType.Media, HomeAssistantEntities.KindOf("media_player"));
+        Assert.Equal(EntityType.Other, HomeAssistantEntities.KindOf("weather"));
+        Assert.Equal([new DomainChoice("light", 4), new DomainChoice("sensor", 4), new DomainChoice("climate", 1), new DomainChoice("switch", 1)], HomeAssistantEntities.Domains(catalog.Entities));
+        Assert.Equal([new StateChoice("on", 3), new StateChoice("off", 1)], HomeAssistantEntities.States(catalog.Entities, "light"));
+
+        // the search: every word, in any order, in the name, the id or the room; umlauts either way
+        Assert.Equal(["light.wohnzimmer"], HomeAssistantEntities.Filter(catalog.Entities, "licht wohn").Select(entity => entity.EntityId));
+        Assert.Equal(["light.kueche"], HomeAssistantEntities.Filter(catalog.Entities, "KÜCHE").Select(entity => entity.EntityId));
+        Assert.Equal(["light.kueche"], HomeAssistantEntities.Filter(catalog.Entities, "kueche light").Select(entity => entity.EntityId));
+        Assert.Equal(["Heizung"], HomeAssistantEntities.Filter(catalog.Entities, "wohnzimmer heiz").Select(entity => entity.Name));
+        Assert.Empty(HomeAssistantEntities.Filter(catalog.Entities, "wohnzimmer bad"));
+        Assert.Equal(2, HomeAssistantEntities.Filter(catalog.Entities, "wohnzimmer", EntityType.Sensor).Count);
+        Assert.Equal(["light.bad", "light.flur"], HomeAssistantEntities.Filter(catalog.Entities, "", EntityType.Light, areaId: "").Select(entity => entity.EntityId).Order());
+        Assert.True(HomeAssistantEntities.Matches(living, "heizung"));
+        Assert.False(HomeAssistantEntities.Matches(living, "küche"));
+
+        // grouped by room, those in no room last
+        var groups = HomeAssistantEntities.Group(catalog.Entities);
+        Assert.Equal(["Küche", "Wohnzimmer", "Ohne Raum"], groups.Select(group => group.Name));
+        Assert.Equal(catalog.Entities.Count, groups.Sum(group => group.Entities.Count));
+        Assert.Equal("light.bad", groups[^1].Entities[0].EntityId);
+    }
+
+    [Fact]
+    public async Task Without_the_template_api_the_picker_has_every_entity_and_says_why_it_has_no_rooms()
+    {
+        var home = _data.AddHomeAssistant();
+        _data.Server.TemplatesForbidden = true;
+        var catalog = await HomeAssistantEntities.CatalogAsync(home.Id);
+        Assert.Equal(_data.Server.States.Count, catalog.Entities.Count);
+        Assert.Empty(catalog.Rooms);
+        Assert.All(catalog.Entities, entity => Assert.Equal("", entity.Area));
+        Assert.StartsWith("Ohne Räume: ", catalog.RoomsProblem);
+        Assert.Contains("Administrator", catalog.RoomsProblem);
+        Assert.Equal(["Ohne Raum"], HomeAssistantEntities.Group(catalog.Entities).Select(group => group.Name));
+        Assert.Equal("leer", HomeAssistantEntities.RoomSummary(new RoomChoice("keller", "Keller", [])));
+
+        // the states themselves failing is an error at the data source
+        ConnectionService.Update(home.Id, ConnectionService.ToInput(home) with { Secret = "falsch" });
+        var error = await Assert.ThrowsAsync<BusinessException>(() => HomeAssistantEntities.CatalogAsync(home.Id, reload: true));
+        Assert.Equal("Connection", error.Field);
     }
 
     [Fact]

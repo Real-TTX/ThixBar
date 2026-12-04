@@ -54,6 +54,7 @@ public static class WidgetSources
     internal static void ResetForTests()
     {
         AreaCache.Clear();
+        HomeAssistantEntities.ResetForTests();
         EnergyDashboard.ResetForTests();
     }
 

@@ -645,10 +645,92 @@ public sealed record WidgetReading
     public string Text => string.Join(" ", Segments.Select(segment => segment.Text).Where(text => text.Length > 0));
 }
 
-/// <summary>An entity of Home Assistant to choose in the form ("light.kueche – Küche").</summary>
+/// <summary>
+/// An entity of Home Assistant to choose in the form ("light.kueche – Küche"): its id and friendly name, its state with unit when it was read,
+/// the room (area) it is in – empty when it is in none or the rooms could not be read – and its attributes with their current values.
+/// </summary>
 public sealed record EntityChoice(string EntityId, string Name)
 {
+    /// <summary>"light" of "light.kueche".</summary>
+    public string Domain => EntityId.Split('.')[0];
+
+    public string State { get; init; } = "";
+
+    public string Unit { get; init; } = "";
+
+    /// <summary>The id of its area ("wohnzimmer"), empty: none.</summary>
+    public string AreaId { get; init; } = "";
+
+    /// <summary>The name of its area ("Wohnzimmer"), empty: none.</summary>
+    public string Area { get; init; } = "";
+
+    /// <summary>Its attributes by name with their values as text (friendly_name left out).</summary>
+    public IReadOnlyList<EntityAttribute> Attributes { get; init; } = [];
+
     public override string ToString() => Name.Length > 0 && Name != EntityId ? $"{Name} ({EntityId})" : EntityId;
+}
+
+/// <summary>An attribute of an entity with its current value as text ("current_temperature", "21.5"); as a choice it reads as its name.</summary>
+public sealed record EntityAttribute(string Name, string Value)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>What kind of thing an entity is – the filter of the picker (by its domain).</summary>
+public enum EntityType
+{
+    Light = 0,
+    Switch = 1,
+    Sensor = 2,
+    Climate = 3,
+    Cover = 4,
+    Media = 5,
+    Person = 6,
+    Other = 7,
+}
+
+/// <summary>A room (area) of Home Assistant with the entities in it (those of its devices included).</summary>
+public sealed record RoomChoice(string Id, string Name, IReadOnlyList<EntityChoice> Entities)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>Entities shown under one room (empty id: those in no room, last).</summary>
+public sealed record EntityGroup(string AreaId, string Name, IReadOnlyList<EntityChoice> Entities);
+
+/// <summary>A domain of the entities present ("light") and how many there are.</summary>
+public sealed record DomainChoice(string Domain, int Count)
+{
+    public override string ToString() => Domain;
+}
+
+/// <summary>A state seen in a domain ("on") and how many entities have it now; as a choice it reads as the state.</summary>
+public sealed record StateChoice(string State, int Count)
+{
+    public override string ToString() => State;
+}
+
+/// <summary>
+/// What the form knows of one Home Assistant: every entity with its state and room, the rooms with what is in them, and – when the rooms could
+/// not be read (the template API is for administrators) – why not. Kept a while per data source.
+/// </summary>
+public sealed record HomeAssistantCatalog
+{
+    public IReadOnlyList<EntityChoice> Entities { get; init; } = [];
+
+    public IReadOnlyList<RoomChoice> Rooms { get; init; } = [];
+
+    /// <summary>Empty when the rooms are known; else why the picker works without them.</summary>
+    public string RoomsProblem { get; init; } = "";
+
+    public DateTimeOffset Loaded { get; init; }
+
+    /// <summary>The entity with that id, or null.</summary>
+    public EntityChoice? Find(string entityId) => Entities.FirstOrDefault(entity => string.Equals(entity.EntityId, entityId.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The room with that name or id, or null.</summary>
+    public RoomChoice? FindRoom(string area) => Rooms.FirstOrDefault(room => string.Equals(room.Name, area.Trim(), StringComparison.CurrentCultureIgnoreCase))
+                                                ?? Rooms.FirstOrDefault(room => string.Equals(room.Id, area.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>A template for a new widget (built in): name, words, its category and the widget it becomes.</summary>

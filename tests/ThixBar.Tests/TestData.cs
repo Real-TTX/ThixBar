@@ -331,6 +331,18 @@ internal sealed class FakeServer : HttpMessageHandler
                 return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(rows), "text/plain");
             }
 
+            if (template.Contains("ns.rooms", StringComparison.Ordinal))
+            {
+                // every room with its id, name and entities (those of its devices included)
+                var rooms = Areas.Select(area => new Dictionary<string, object>
+                {
+                    ["id"] = area.Key.ToLowerInvariant().Replace("ü", "ue", StringComparison.Ordinal).Replace("ä", "ae", StringComparison.Ordinal),
+                    ["name"] = area.Key,
+                    ["entities"] = area.Value,
+                });
+                return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(rooms), "text/plain");
+            }
+
             if (template.Contains("areas()", StringComparison.Ordinal))
             {
                 return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(Areas.Keys), "text/plain");

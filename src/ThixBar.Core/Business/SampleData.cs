@@ -21,7 +21,74 @@ public static class SampleData
             CreateWidgets();
         }
 
+        if (ConnectionService.OfKind(ConnectionKind.HomeAssistant).FirstOrDefault(connection => connection.Name == HomeAssistantName) is { } home)
+        {
+            HomeAssistantEntities.Remember(home.Id, Catalog());
+        }
+
         UseReadings();
+    }
+
+    /// <summary>The home of the pictures as the entity picker knows it: six rooms with lights, heating, blinds, sensors, players – and a few in no room.</summary>
+    public static HomeAssistantCatalog Catalog()
+    {
+        static EntityChoice Entity(string id, string name, string state, string unit = "", params (string Name, string Value)[] attributes) =>
+            new(id, name) { State = state, Unit = unit, Attributes = attributes.Select(attribute => new EntityAttribute(attribute.Name, attribute.Value)).ToList() };
+        (string, string)[] Temperature() => [("device_class", "temperature"), ("state_class", "measurement"), ("unit_of_measurement", "°C")];
+        (string, string)[] Thermostat(string current, string target) =>
+            [("current_temperature", current), ("hvac_modes", "[\"off\",\"heat\",\"auto\"]"), ("max_temp", "30"), ("min_temp", "7"), ("target_temp_step", "0.5"), ("temperature", target)];
+        (string, string)[] Light(int brightness) => brightness > 0 ? [("brightness", $"{brightness}"), ("color_mode", "brightness"), ("supported_color_modes", "[\"brightness\"]")] : [("supported_color_modes", "[\"brightness\"]")];
+
+        var rooms = new (string Id, string Name, EntityChoice[] Entities)[]
+        {
+            ("wohnzimmer", "Wohnzimmer",
+            [
+                Entity("light.wohnzimmer_decke", "Deckenlicht", "on", "", Light(153)), Entity("light.wohnzimmer_stehlampe", "Stehlampe", "on", "", Light(89)),
+                Entity("light.wohnzimmer_regal", "Regal", "off", "", Light(0)), Entity("switch.wohnzimmer_tv", "Fernseher", "on"),
+                Entity("climate.wohnzimmer", "Heizung", "heat", "", Thermostat("21.5", "22")), Entity("cover.wohnzimmer_rollo", "Rollo", "open", "", ("current_position", "80")),
+                Entity("media_player.wohnzimmer_sonos", "Sonos Wohnzimmer", "playing", "", ("media_title", "Clair de Lune"), ("volume_level", "0.32")),
+                Entity("sensor.wohnzimmer_temperatur", "Temperatur Wohnzimmer", "21.5", "°C", Temperature()),
+                Entity("sensor.wohnzimmer_luftfeuchte", "Luftfeuchte Wohnzimmer", "48", "%", ("device_class", "humidity"), ("unit_of_measurement", "%")),
+                Entity("scene.wohnzimmer_kino", "Kinoabend", "2026-11-29T20:15:00+00:00"),
+            ]),
+            ("kueche", "Küche",
+            [
+                Entity("light.kueche_decke", "Küche Decke", "off", "", Light(0)), Entity("light.kueche_arbeitsplatte", "Arbeitsplatte", "on", "", Light(255)),
+                Entity("switch.kaffeemaschine", "Kaffeemaschine", "off"), Entity("sensor.kueche_temperatur", "Temperatur Küche", "20.8", "°C", Temperature()),
+                Entity("sensor.kuehlschrank_temperatur", "Kühlschrank", "4.2", "°C", ("unit_of_measurement", "°C")),
+            ]),
+            ("schlafzimmer", "Schlafzimmer",
+            [
+                Entity("light.schlafzimmer_nachttisch", "Nachttisch", "off", "", Light(0)), Entity("climate.schlafzimmer", "Heizung Schlafzimmer", "heat", "", Thermostat("18.5", "18")),
+                Entity("cover.schlafzimmer_rollo", "Rollo Schlafzimmer", "closed", "", ("current_position", "0")),
+                Entity("sensor.schlafzimmer_temperatur", "Temperatur Schlafzimmer", "18.5", "°C", Temperature()),
+            ]),
+            ("bad", "Bad",
+            [
+                Entity("light.bad_spiegel", "Spiegel", "off", "", Light(0)), Entity("fan.bad_luefter", "Lüfter", "off"),
+                Entity("sensor.bad_luftfeuchte", "Luftfeuchte Bad", "61", "%", ("device_class", "humidity"), ("unit_of_measurement", "%")),
+            ]),
+            ("buero", "Büro",
+            [
+                Entity("light.buero_schreibtisch", "Schreibtisch", "on", "", Light(204)), Entity("switch.steckdose_buero", "Steckdose Büro", "on"),
+                Entity("sensor.steckdose_buero_leistung", "Leistung Büro", "142.6", "W", ("device_class", "power"), ("unit_of_measurement", "W")),
+                Entity("sensor.buero_co2", "CO₂ Büro", "640", "ppm", ("device_class", "carbon_dioxide"), ("unit_of_measurement", "ppm")),
+                Entity("media_player.buero", "Lautsprecher Büro", "idle"), Entity("sensor.buero_temperatur", "Temperatur Büro", "22.1", "°C", Temperature()),
+            ]),
+            ("flur", "Flur",
+            [
+                Entity("light.flur", "Flur", "off", "", Light(0)), Entity("binary_sensor.haustuer", "Haustür", "off", "", ("device_class", "door")),
+                Entity("lock.haustuer", "Haustürschloss", "locked"),
+            ]),
+        };
+        EntityChoice[] elsewhere =
+        [
+            Entity("person.anna", "Anna", "home"), Entity("person.ben", "Ben", "not_home"), Entity("sun.sun", "Sonne", "above_horizon"),
+            Entity("weather.forecast_home", "Wetter", "cloudy", "", ("temperature", "6.5")), Entity("sensor.strompreis", "Strompreis", "0.31", "€/kWh", ("unit_of_measurement", "€/kWh")),
+        ];
+        return HomeAssistantEntities.CatalogOf(
+            rooms.SelectMany(room => room.Entities).Concat(elsewhere),
+            rooms.Select(room => (room.Id, room.Name, (IReadOnlyList<string>)room.Entities.Select(entity => entity.EntityId).ToList())).ToList());
     }
 
     /// <summary>The readings of the sample widgets (with a curve of 40 points), as if every source had answered.</summary>

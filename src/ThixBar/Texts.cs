@@ -64,6 +64,69 @@ internal static class Texts
         _ => "Summe mehrerer Entitäten (z. B. Leistung)",
     };
 
+    /// <summary>The filter chips of the entity picker.</summary>
+    public static string EntityTypeName(EntityType type) => type switch
+    {
+        EntityType.Light => "Lichter",
+        EntityType.Switch => "Schalter",
+        EntityType.Sensor => "Sensoren",
+        EntityType.Climate => "Klima",
+        EntityType.Cover => "Abdeckungen",
+        EntityType.Media => "Medien",
+        EntityType.Person => "Personen",
+        _ => "Sonstige",
+    };
+
+    public static string EntityTypeIcon(EntityType type) => type switch
+    {
+        EntityType.Light => "lightbulb",
+        EntityType.Switch => "power",
+        EntityType.Sensor => "activity",
+        EntityType.Climate => "thermometer",
+        EntityType.Cover => "layers",
+        EntityType.Media => "play",
+        EntityType.Person => "user",
+        _ => "more-horizontal",
+    };
+
+    /// <summary>A domain of Home Assistant in words, many of them ("light" → "Lichter"); an unknown one stays as it is.</summary>
+    public static string DomainName(string domain) => domain switch
+    {
+        "light" => "Lichter",
+        "switch" => "Schalter",
+        "sensor" => "Sensoren",
+        "binary_sensor" => "Binärsensoren",
+        "climate" => "Thermostate",
+        "cover" => "Abdeckungen",
+        "media_player" => "Mediaplayer",
+        "person" => "Personen",
+        "device_tracker" => "Geräte-Tracker",
+        "fan" => "Ventilatoren",
+        "lock" => "Schlösser",
+        "scene" => "Szenen",
+        "script" => "Skripte",
+        "automation" => "Automationen",
+        "input_boolean" => "Schalter (Helfer)",
+        "input_number" => "Zahlen (Helfer)",
+        "input_select" => "Auswahlen (Helfer)",
+        "button" or "input_button" => "Tasten",
+        "update" => "Updates",
+        "weather" => "Wetter",
+        "vacuum" => "Staubsauger",
+        "camera" => "Kameras",
+        "zone" => "Zonen",
+        "sun" => "Sonne",
+        _ => domain,
+    };
+
+    /// <summary>"Lichter (light) – 14" (a count below zero: not known yet).</summary>
+    public static string DomainLine(DomainChoice choice)
+    {
+        var name = DomainName(choice.Domain);
+        var head = name == choice.Domain ? name : $"{name} ({choice.Domain})";
+        return choice.Count >= 0 ? $"{head} – {choice.Count}" : head;
+    }
+
     public static string UniFiMetricName(UniFiMetric metric) => metric switch
     {
         UniFiMetric.WanThroughput => "WAN – Download",

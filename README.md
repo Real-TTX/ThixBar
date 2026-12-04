@@ -53,9 +53,9 @@ Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC un
 |---|---|
 | ![Licht schalten und dimmen, Thermostat, Rollo, Szene](docs/images/widget-room-dark.png) | ![Solar, Haus, Netz und Akku – jetzt und heute, ohne Einrichtung](docs/images/widget-energy-dark.png) |
 
-| Die Werte eines Widgets | |
+| Die Werte eines Widgets | Entitäten von Home Assistant auswählen |
 |---|---|
-| ![Jeder Wert mit seiner Quelle und seinem Aussehen](docs/images/main-widget-values-light.png) | |
+| ![Jeder Wert mit seiner Quelle und seinem Aussehen](docs/images/main-widget-values-light.png) | ![Suche, Arten mit Anzahl, nach Räumen, mit dem Zustand jetzt](docs/images/main-entity-picker-light.png) |
 
 | Ein Widget | Darstellung eines Widgets |
 |---|---|
