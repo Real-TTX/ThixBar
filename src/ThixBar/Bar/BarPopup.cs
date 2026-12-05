@@ -11,11 +11,17 @@ internal sealed record BarAnchor(PixelRect Widget, bool BarAtTop);
 
 /// <summary>
 /// A popup of the bar (the window of a widget, the menu of a widget): a rounded panel with a soft shadow in the theme, opened next to its widget –
-/// above a bar at the bottom of the screen, below a bar at the top –, kept on the screen, closed by Esc or a click elsewhere.
+/// above a bar at the bottom of the screen, below a bar at the top –, kept on the screen (no higher than it: on a small screen its content
+/// scrolls), closed by Esc or a click elsewhere.
 /// </summary>
 internal abstract class BarPopup : Window
 {
     private readonly Border _panel = new() { Margin = new Thickness(16), ClipToBounds = false };
+    private readonly ScrollViewer _scroll = new()
+    {
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+    };
     private BarAnchor? _anchor;
     private bool _closing;
 
@@ -34,6 +40,7 @@ internal abstract class BarPopup : Window
         _panel.CornerRadius = new CornerRadius(14);
         var shade = MatTheme.ToColor(MatTheme.ColorOf("--mat-overlay"));
         _panel.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 12, Blur = 32, Color = new Color(72, shade.R, shade.G, shade.B) });
+        _panel.Child = _scroll;
         base.Content = _panel;
         Deactivated += (_, _) => CloseOnce();
         KeyDown += (_, e) =>
@@ -55,8 +62,8 @@ internal abstract class BarPopup : Window
     /// <summary>What the panel shows.</summary>
     protected Control? Body
     {
-        get => _panel.Child;
-        set => _panel.Child = value;
+        get => _scroll.Content as Control;
+        set => _scroll.Content = value;
     }
 
     /// <summary>Opens the popup at its widget.</summary>
@@ -87,6 +94,13 @@ internal abstract class BarPopup : Window
         }
 
         var scaling = RenderScaling > 0 ? RenderScaling : 1;
+        // never higher than the screen: the shadow's margin above and below, a little air
+        var most = Math.Max(160, screen.WorkingArea.Height / scaling - 2 * 16 - 8);
+        if (Math.Abs(_scroll.MaxHeight - most) > 0.5)
+        {
+            _scroll.MaxHeight = most;
+        }
+
         var width = (int)Math.Ceiling(Bounds.Width * scaling);
         var height = (int)Math.Ceiling(Bounds.Height * scaling);
         var area = screen.WorkingArea;

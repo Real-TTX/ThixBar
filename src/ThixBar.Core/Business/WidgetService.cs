@@ -565,8 +565,16 @@ public static class WidgetService
             throw new BusinessException("Ein Schalter braucht einen Wert von Home Assistant mit einer schaltbaren Entität (light., switch., fan., input_boolean. …).", "Visual");
         }
 
+        if (look.Visual == WidgetVisual.Flow && !values.Any(IsEnergy))
+        {
+            throw new BusinessException("Der Energiefluss braucht einen Wert von Home Assistant „Energie-Dashboard“.", "Visual");
+        }
+
         return look with { Icon = look.Icon.Trim(), Label = look.Label.Trim() };
     }
+
+    /// <summary>A value of the energy dashboard of Home Assistant.</summary>
+    public static bool IsEnergy(WidgetValue value) => value is { Source: WidgetSource.HomeAssistant, HomeAssistant.Mode: HomeAssistantMode.Energy };
 
     /// <summary>A value of one entity of Home Assistant that switches (a light, a socket, a fan …).</summary>
     public static bool IsSwitchable(WidgetValue value) =>

@@ -8,12 +8,15 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 **control with its values bound to it**: up to eight **values** (`WidgetValue`), each with its own source – **this computer** (processor load and
 temperature, memory, network download and upload, a drive used % / free GB – the system drive, one, or **every drive** (target "*": one value per
 drive), battery, uptime), **Home Assistant** (an entity – a light knows its brightness, a thermostat its temperatures and modes –, how many of a
-domain are "on", the sum of several, a **room** = area via the template API), **UniFi** (WAN download / upload, clients, internet status – UniFi OS
+domain are "on", the sum of several, a **room** = area via the template API – the form picks entities and rooms in a **picker** with search, kinds and
+rooms –, the **energy dashboard** with nothing to set up: `EnergyDashboard`
+reads `energy/get_prefs` and today's statistics over the WebSocket API (`HomeAssistantSocket`: the hours and the power curve of 5 minutes in one call) and the power sensors in one template call, and
+works out the flows with Home Assistant's own formulas – the home, the sun, the grid, the battery as values, the whole `EnergyFlow` with them), **UniFi** (WAN download / upload, clients, internet status – UniFi OS
 or classic, local account or API key), **web / REST** (JSON path or first line; a secret header), **scripts** (PowerShell, pwsh, zsh / cmd: text, a
 number with unit, JSON, or several values `{"values": […]}`), **ping**, **clocks** – and its own look (name, icon, format, unit, decimals, colour,
 scale, thresholds, the width it keeps, in the bar or only in the window). The widget's **look** (`WidgetLook`) is the control: Text, Stacked
 (on top of each other), Graph (area / line / columns, width, points, thickness, shared scale), Bars (one per value), Gauge (rings), Switch (an
-entity of Home Assistant) – the text beside, inside or hidden – with icon, label and **colours of the theme or the person's own** (`WidgetColor`:
+entity of Home Assistant), Flow (the energy dashboard: sun → home → grid with running dots; the window draws the flow like Home Assistant and under it the course of today like the monitors of solar systems: "Leistung heute" – the power curve 0–24 h with the battery's charge – or "Energie je Stunde" – stacked bars like Home Assistant's "Energieverbrauch" –, a line and every value under the pointer, and Autarkie, Eigenverbrauch, Ertrag, Bezug, Einspeisung) – the text beside, inside or hidden – with icon, label and **colours of the theme or the person's own** (`WidgetColor`:
 theme key or hex, icon, label, text, background, ground). An interval, a **click** (its window, a web address, a script, a program, a service of
 Home Assistant, **switch** an entity, open a **dashboard** of Home Assistant in a WebView window signed in with the data source's token, refresh)
 and up to six **quick actions** in its **window** (a tile per value, the **controls of Home Assistant**: switch, dim, thermostat − / + and modes,
@@ -24,10 +27,20 @@ apps, sibling repository `../MatCloud`, app id `bar`, contract 1.19.0, the **gen
 same on every device. UI language German; code, comments and identifiers English.
 
 Where the widgets sit:
-- **Windows:** a tool window that never takes the focus (`BarWindow`), in the task bar left of the notification area or at its left end (Shell_TrayWnd
-  / TrayNotifyWnd via SHAppBarMessage, kept above the task bar after every foreground change, light/dark like the task bar), or floating (bottom right
-  above the task bar, or at the top). It steps aside in full screen (SHQueryUserNotificationState) and with a task bar that hides itself (then only
-  floating). No deskband (gone in Windows 11), no injection into Explorer.
+- **Windows:** a tool window that never takes the focus (`BarWindow`), in the task bar on its right (before the notification area) or its left
+  (the windows Shell_TrayWnd / TrayNotifyWnd and their screen, kept above the task bar, light/dark like the task bar), or
+  floating (bottom right above the task bar, or at the top). In the task bar it **never covers Start, the search, the programs or the widgets of
+  Windows**: `TaskbarItems` reads their buttons through UI Automation (a thread of its own, every 3 s and soon after a foreground change; source-
+  generated COM, `IUIAutomation`) and `TaskbarSpace` (pure arithmetic, tested) puts the bar into the free place nearest to the side and distance
+  the person set – it stays on its side as long as that place shows one widget and "+n"; widgets that do not fit go behind the chip "+n"
+  (`BarStrip.Fit`, `MoreWindow`); with no room at all it floats just above the task bar. Dragging the bar with the mouse sets side and
+  distance. Every chip of a row is as high as the tallest. **It stays visible:** a guard (120 ms, local window-manager calls only) raises it when
+  Explorer put the task bar over it again (after Win+D, a click on the task bar, Start or search closing) and shows it again when the system
+  minimized or hid it; it is excluded from Aero Peek and cannot be minimized; every placing is guarded (an exception would stop an Avalonia
+  timer for good); `Taskbar.Find` never sends a message to Explorer on the UI thread (a hanging Explorer would freeze the bar). It steps aside
+  in full screen on its screen (`Taskbar.IsFullScreenAppRunning`: Direct3D / presentation, or a window in front covering the whole screen – not
+  the desktop after Win+D, not the shell; `TaskbarSpace.IsFullScreen` is the tested rule) and with a task bar that hides itself (then only
+  floating). No deskband (gone in Windows 11), no injection into Explorer, no SetParent into the task bar.
 - **macOS:** one NSStatusItem per widget (`MacStatusItems`, Objective-C runtime: a target class of ThixBar's own receives the clicks), the icon as a
   template image, the text as an attributed title in the widget's colours; or the floating bar.
 
@@ -44,20 +57,22 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
   every program with `ProcessRunner.ForTests`, the values of the computer with `SystemStatsFake`, pings with `WidgetSources.PingForTests`, every
   address or program the system would open with `FileSystemActions.ForTests`. `CoreTests` (rules of widgets, values and data sources, order, hide, trust,
   templates, readings of several values with colours, thresholds and widths, colours of the theme and own, the upgrade of 0.1 widgets, numbers,
-  JSON paths, script output with several values, every source – several values sharing one request, every drive, a room –, the controls and the
-  dashboard of Home Assistant, actions, policies, settings, pmset, the engine with a curve per value),
+  JSON paths, the free places of the task bar and where the bar goes, script output with several values, every source – several values sharing one request, every drive, a room –, the controls and the
+  dashboard of Home Assistant, the catalog of the entity picker (rooms by one template, kinds and counts, domains and states, words in any order, no rooms without the
+  template API), the energy dashboard (prefs of every version, flows, now and today, the power curve and the hours of today with missing / null values and times as numbers or text, the key figures), actions, policies, settings, pmset, the engine with a curve per value),
   `SyncTests` (two computers against `FakeCloud`: widgets with their values, looks and own colours and data sources shared; tokens, secret headers,
   trust and hidden widgets never),
   `UiTests` (a widget from a template with its live preview, every template saved through the form, the cards of the values with their fields, errors and order, the controls and
-  colours of the look (bars, rings, curve, the colour picker), a script tested and allowed, a data source made and tested, the window and menu of a
-  widget, the window of a room switching, dimming and setting the thermostat, the bar with every control and the width numbers keep and its clicks, the page Darstellung, every page light/dark with the keys, snapshot, word mark,
+  colours of the look (bars, rings, curve, the colour picker), the entity picker (search, kinds, room, keys, double click, several for a sum as chips, a room
+  from its cards, without rooms) and the choices of the form (attributes, domains, states), a script tested and allowed, a data source made and tested, the window and menu of a
+  widget, the window of a room switching, dimming and setting the thermostat, the energy flow in the bar and its window with the course of today (both views, the pointer, the key figures), the bar with every control, one height, the width numbers keep and its clicks, too little room ("+n" and its window), the page Darstellung with the place, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.
 - **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) with
   `SampleData` (data sources Zuhause, UDM Pro, Status-API; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
-  other), Laufwerke (every drive), Build-Status, Licht Wohnzimmer (switch), Wohnzimmer (room), Home Assistant Energie (curve), Thermostat, New York
-  (paused), with readings, entities and curves – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
-  `main-{widgets,widget,widget-values,widget-look,widget-script,templates,connections,connection,bar,settings,cloud,cloud-code,about,folded}`,
-  `bar-preview`, `widget-window`, `widget-room`, `widget-menu`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the
+  other), Laufwerke (every drive), Build-Status, Licht Wohnzimmer (switch), Wohnzimmer (room), Energie (the energy flow), Thermostat, New York
+  (paused), with readings, entities and curves, the catalog of the picker – six rooms, 36 entities, `SampleData.Catalog` – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
+  `main-{widgets,widget,widget-values,widget-entity,entity-picker,widget-look,widget-script,templates,connections,connection,bar,settings,cloud,cloud-code,about,folded}`,
+  `bar-preview`, `widget-window`, `widget-room`, `widget-energy` (the power curve of a sunny day with battery), `widget-energy-hours` (the same window with the hours), `widget-menu`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the
   pictures. (The exe is a WinExe: its output shows only when redirected to a file.)
 - `ThixBar.exe --self-test <report>` checks the published (trimmed) program: JSON, SQLite, templates, the values of this computer (asking only), the
   sources against answers in memory (HttpClient, cookies, JSON), a real PowerShell script (zsh on macOS), the regular expressions, the token store,
@@ -80,13 +95,20 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
   MatCloud/            COPY of MatCloud's contract 1.19.0 (CloudApps.Bar, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
   Models/              BarEntity (+ Widget with Values, WidgetInput, Connection, ConnectionInput), Widgets (WidgetSource and the options of each source,
                        WidgetValue + ValueLook, WidgetLook (WidgetVisual, GraphStyle, TextPlacement), WidgetAction, WidgetStatus, EntityState,
-                       ValueReading, WidgetReading + ReadingSegment/ReadingDetail, EntityChoice, WidgetTemplate, BarPlacement, WidgetStyle), WidgetColor
-                       (theme key or hex, JSON also the numbers of 0.1), AppSettings (+ CloudSettings: the bar, HiddenWidgets, TrustedScripts, secrets, the main window
+                       ValueReading, WidgetReading + ReadingSegment/ReadingDetail, the picker's HomeAssistantCatalog – EntityChoice (state, unit, room,
+                       attributes), RoomChoice, EntityGroup, EntityType, DomainChoice, StateChoice –, WidgetTemplate, BarPlacement, WidgetStyle), WidgetColor
+                       (theme key or hex, JSON also the numbers of 0.1), Energy (EnergyFlow, EnergyFigures, EnergyDevice, EnergyDay with EnergyPoint (5 minutes) and EnergyHour: the energy dashboard now and today),
+                       AppSettings (+ CloudSettings: the bar, HiddenWidgets, TrustedScripts, secrets, the main window
                        WindowX / WindowY / WindowWidth / WindowHeight / WindowMode – MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it),
                        BusinessException
   Business/            WidgetService (CRUD, order, duplicate, pause, hide here, Preview = checked but unsaved, all rules per value – errors name
-                       "Value{n}.{Field}" –, UsesConnection, HomeAssistantOf), HomeAssistantEntities (entities from states, switch / dim / thermostat /
-                       cover / scene / player, the form's entities and rooms, the dashboard address and its sign-in script), ConnectionService
+                       "Value{n}.{Field}" –, UsesConnection, HomeAssistantOf), EnergyDashboard (the energy dashboard of Home Assistant: prefs,
+                       sensors, statistics – the hours and the power curve of today –, flows, key figures, the words of the chart – kept 10 / 5 minutes), HomeAssistantSocket (the WebSocket API: commands, frames, errors; ForTests),
+                       HomeAssistantEntities (entities from states, switch / dim / thermostat /
+                       cover / scene / player, the form's catalog – CatalogAsync: the states and ONE template for every room with its entities
+                       (area_entities includes device entities), kept a minute per data source, "Neu laden"; without the template API (admin token
+                       only) no rooms and RoomsProblem says why –, KindOf/KindCounts, Matches (words in any order, umlauts either way), Filter, Group
+                       (by room, "Ohne Raum" last), Domains, States, StateText, RoomSummary; the dashboard address and its sign-in script), ConnectionService
                        (CRUD, secret in SecretService, TestAsync, refuses delete while used), TemplateService (the templates, InputFor), ScriptTrust
                        (widget id + SHA-256 of the code, trusted when written here, else "Skript erlauben"), WidgetEngine (one loop per shown widget,
                        readings, curves of 120 points, Start/Stop/SetPaused/RefreshAsync, ReadOnceAsync, TestAsync for the form, events
@@ -105,7 +127,9 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
                        HandlerForTests), BarStore (SQLite bar.db: Connection, Widget), WidgetUpgrade (a widget of 0.1 – one source – becomes values on
                        every read from the store or the cloud), ProcessRunner, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, AppPaths, AppInfo, AppClock, Log, ProblemReports
   Platform/            FileSystemActions (open, start), WindowActivation, Windows/Taskbar (position, notification area, auto hide, full screen, light task
-                       bar, tool window, keep on top, foreground hook), Windows/ShellLink, Mac/ObjC, Mac/MacStatusItems (NSStatusItem per widget)
+                       bar, tool window, keep on top, foreground hook), Windows/TaskbarItems (the buttons of the task bar via UI Automation),
+                       Windows/TaskbarSpace (free places, where the bar goes, the side of a drop), Windows/ShellLink, Mac/ObjC, Mac/MacStatusItems
+                       (NSStatusItem per widget)
 src/ThixBar            (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine and the bar host, a notification when a widget turns red
   MainWindow           starts where it was (MatWindow.RestorePlacement: off the screens connected now centred in its default size, maximised
@@ -113,25 +137,30 @@ src/ThixBar            (Avalonia app)
                        SettingsService.Remember); MatTitleBar (in the middle "n Widgets aktiv" = pause / resume), MatNav: Widgets, Vorlagen, Datenquellen, Darstellung, Einstellungen;
                        foot: cloud state, version = About; IBarPage.Refresh (F5); Ctrl/Cmd+1…4, +N new widget, +, settings, +B fold
   Bar/                 BarHost (Windows: BarWindow; macOS: MenuBarHost or the floating BarWindow; clicks, one popup at a time, the dashboard window),
-                       BarWindow, MenuBarHost (a text widget as attributed title, the others as a picture of the chip), BarStrip (a row of chips, live),
+                       BarWindow (place, fit, drag), MenuBarHost (a text widget as attributed title, the others as a picture of the chip), BarStrip (a row
+                       of chips of one height, live; Fit: the first that fit and "+n" – MoreChip), MoreWindow (the widgets behind "+n"),
                        WidgetChip (ONE code base for the bar, previews, the menu bar picture and the list: every visual, widths kept), ValueVisuals
-                       (ValueScale, ValueBars, ValueGauge, SwitchPill), HistoryChart (curves per value: area / line / columns, compact and chart),
-                       BarPopup (+ WidgetWindow: tiles per value, EntityRow controls, chart with legend; WidgetMenuWindow: its menu), EntityControls
+                       (ValueScale, ValueBars, ValueGauge, SwitchPill), EnergyVisuals (FlowClock, FlowDots in the bar, EnergyFlowView in the window), EnergyChart (EnergyDayView + EnergyDayChart: the course of today under the flow – power curve or hours, pointer, key figures; it replaces the curve of the last readings there), HistoryChart (curves per value: area / line / columns, compact and chart),
+                       BarPopup (no higher than the screen: its content scrolls; + WidgetWindow: tiles per value, EntityRow controls, chart with legend; WidgetMenuWindow: its menu), EntityControls
                        (EntityRow: ONE code base per entity – switch, dimmer, thermostat, cover, scene, player, sensor), DashboardWindow (WebView of a
                        dashboard), BarPreview (Windows task bar + macOS menu bar), WidgetPalette (WidgetColor → tokens / data palette light and dark,
                        or the picked colour), WidgetIcons
   Browser/             IBrowser + Browsers (the engine of this platform), WebView2Browser (Windows; package Microsoft.Web.WebView2, core only,
                        BuiltInComInteropSupport), WebKitBrowser (macOS, WKWebView through the Objective-C runtime, a user script) – from ThixGate
   Pages/               WidgetsPage (+ WidgetForm: Allgemein | Werte | Darstellung | Aktionen, live preview – values of this computer every 2 s –,
-                       Jetzt testen, Skript erlauben; ValueEditor: ONE code base per value, a card that folds, up / down / remove, the entities and
-                       rooms of Home Assistant to choose),
+                       Jetzt testen, Skript erlauben; ValueEditor: ONE code base per value, a card that folds, up / down / remove; Home Assistant:
+                       the entity as a row – icon, name, id, state, room – under its id field (typing still works) with "Auswählen …", a sum as
+                       removable chips ("Als Text bearbeiten" shows the lines), Count: the domains present with their counts and the states seen,
+                       State: the attributes with their values, Area: the room as a card with "Auswählen …"; the catalog loads when the fields show),
                        TemplatesPage (tiles, Anlegen, Leeres Widget), ConnectionsPage (+ ConnectionForm: Verbindung | Anmeldung, Verbindung testen),
-                       BarPage (Darstellung: live preview and the settings of the bar), SettingsPage (Allgemein | Cloud | Updates | Erweitert), AboutPage
+                       BarPage (Darstellung: live preview – Start, programs and the widgets on their side – and the settings of the bar: the place as four choices, the distance), SettingsPage (Allgemein | Cloud | Updates | Erweitert), AboutPage
   Controls/            WidgetEditors (IconChoice, ColorChoice – theme swatches + "Eigene Farbe" with Avalonia's ColorView –, ActionEditor – one code
-                       base for click and quick actions), ListToolbar, DataTable (+ Pager),
+                       base for click and quick actions), EntityViews (an entity / a room of Home Assistant as a row, a chip – the form and the picker),
+                       ListToolbar, DataTable (+ Pager),
                        PageLayout + FormFields, ActionBar, IconLabel, InfoBar, FormErrors, StatTile, TilePanel, ChartPaint, DataColors
   Tray/ Setup/ Dialogs/  TrayIcon (the widgets with their values, Widgets anzeigen/ausblenden, Alle aktualisieren, Pausieren, Neues Widget), ThixBarSetup,
-                       ConfirmDialog, ProblemReportDialog
+                       ConfirmDialog, ProblemReportDialog, EntityPickerDialog (the entities / rooms of Home Assistant: search, chips by kind with
+                       counts, a room, grouped by room, live state, Neu laden; arrows, Enter, Esc, double click; ticks for a sum, cards for rooms)
   Texts                the German words of the model values
 tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests; TestData (+ FakeServer), FakeCloud = MatCloud's general sync in memory
 ```

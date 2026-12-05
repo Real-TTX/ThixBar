@@ -13,6 +13,11 @@ Kurven, den Schaltern von Home Assistant, Details und Schnellaktionen:
   alles darin im Fenster); im Fenster **schalten** (Licht, Steckdose, Ventilator), **dimmen**, **Thermostat** (Soll-Temperatur mit − / +, Modus),
   Rollos, Szenen, Player; als Klick **schalten** oder **das Dashboard** von Home Assistant in einem eigenen Fenster öffnen (angemeldet mit dem Token
   der Datenquelle)
+- **Energiefluss – das Energie-Dashboard von Home Assistant ohne Einrichtung:** ThixBar liest, was dort eingetragen ist (Netz, Solar, Akku, Haus,
+  Gas, Wasser, Geräte), die Leistung jetzt aus den Leistungssensoren des Dashboards (ab Home Assistant 2025.12) und die Energie von heute aus seiner
+  Statistik – die Flüsse dazwischen gerechnet wie Home Assistant selbst. In der Leiste Sonne → Haus → Netz mit laufenden Punkten und der Ladung des
+  Akkus; im Fenster der Energiefluss wie im Dashboard (Kreise, Linien mit Punkten je nach Leistung, der Ring des Hauses nach Herkunft), „Jetzt“
+  und „Heute“, Autarkie, Gas, Wasser und die Geräte; ein Klick öffnet das Energie-Dashboard selbst
 - **UniFi:** WAN-Bandbreite, Geräte im Netz, Internet-Status mit Latenz – UniFi-OS-Konsole (UDM, UCG, Cloud Key) oder klassische Network-Anwendung,
   lokales Konto oder API-Schlüssel
 - **Web / REST-API:** ein Wert per JSON-Pfad (`data.items[0].value`) oder die erste Zeile einer Antwort, mit geheimem Header
@@ -44,9 +49,13 @@ Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC un
 |---|---|
 | ![Die Widgets mit Live-Wert, Zustand und Cloud](docs/images/main-widgets-dark.png) | ![Upload und Download, Kurven, Details, Schnellaktionen](docs/images/widget-window-dark.png) |
 
-| Ein Raum von Home Assistant | Die Werte eines Widgets |
+| Ein Raum von Home Assistant | Der Energiefluss von Home Assistant |
 |---|---|
-| ![Licht schalten und dimmen, Thermostat, Rollo, Szene](docs/images/widget-room-dark.png) | ![Jeder Wert mit seiner Quelle und seinem Aussehen](docs/images/main-widget-values-light.png) |
+| ![Licht schalten und dimmen, Thermostat, Rollo, Szene](docs/images/widget-room-dark.png) | ![Solar, Haus, Netz und Akku – jetzt und heute, ohne Einrichtung](docs/images/widget-energy-dark.png) |
+
+| Die Werte eines Widgets | Entitäten von Home Assistant auswählen |
+|---|---|
+| ![Jeder Wert mit seiner Quelle und seinem Aussehen](docs/images/main-widget-values-light.png) | ![Suche, Arten mit Anzahl, nach Räumen, mit dem Zustand jetzt](docs/images/main-entity-picker-light.png) |
 
 | Ein Widget | Darstellung eines Widgets |
 |---|---|
@@ -75,9 +84,12 @@ in der Menüleiste.
 
 ## Wo die Widgets sitzen
 
-- **Windows 10 und 11:** in der Taskleiste links vom Infobereich (oder am linken Rand), hell oder dunkel wie die Taskleiste – oder schwebend über der
-  Taskleiste bzw. oben in der Mitte. Bei Vollbild-Programmen tritt die Leiste zur Seite; blendet sich die Taskleiste selbst aus, zeigt ThixBar die
-  Widgets schwebend. Der Abstand zum Infobereich ist einstellbar (z. B. neben das Wetter-Widget von Windows).
+- **Windows 10 und 11:** in der Taskleiste rechts (vor dem Infobereich) oder links, hell oder dunkel wie die Taskleiste – oder schwebend über der
+  Taskleiste bzw. oben. Die Widgets **weichen Start, der Suche, den Programmen und dem Wetter-Widget von selbst aus** (UI Automation liest, wo
+  die Taskleiste ihre Knöpfe hat); reicht der Platz nicht – ein kleiner Bildschirm, viele Programme –, zeigen sie die ersten Widgets und „+n“ für
+  den Rest (ein Klick öffnet sie). **Verschieben:** die Widgets in der Taskleiste einfach mit der Maus ziehen – links oder rechts, so weit wie
+  gewünscht. Alle Rahmen einer Leiste sind gleich hoch. Bei Vollbild-Programmen tritt die Leiste zur Seite; blendet sich die Taskleiste selbst
+  aus, zeigt ThixBar die Widgets schwebend.
 - **macOS:** jedes Widget ein eigener Eintrag in der Menüleiste (mit Symbol im Stil der Menüleiste) – oder eine schwebende Leiste.
 
 ## Skripte

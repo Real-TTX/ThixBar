@@ -70,6 +70,11 @@ internal sealed class WidgetChip : Border
         get => _dark;
         set
         {
+            if (_dark == value)
+            {
+                return; // the bar is placed again every few seconds: nothing to draw again
+            }
+
             _dark = value;
             Apply();
         }
@@ -83,6 +88,9 @@ internal sealed class WidgetChip : Border
 
     /// <summary>The rings of a widget shown as rings (tests).</summary>
     public IReadOnlyList<ValueGauge> Gauges => _content.GetVisualDescendantsOf<ValueGauge>();
+
+    /// <summary>The flows of an energy widget: the dots between sun, home and grid (tests).</summary>
+    public IReadOnlyList<FlowDots> FlowDots => _content.GetVisualDescendantsOf<FlowDots>();
 
     /// <summary>The switch of a widget shown as a switch (tests).</summary>
     public SwitchPill? Switch => Find<SwitchPill>();
@@ -164,6 +172,9 @@ internal sealed class WidgetChip : Border
                 case WidgetVisual.Switch:
                     AddSwitch(widget, values, dark);
                     break;
+                case WidgetVisual.Flow:
+                    AddFlow(widget, values, dark);
+                    break;
                 default:
                     foreach (var (value, index) in values)
                     {
@@ -176,6 +187,94 @@ internal sealed class WidgetChip : Border
 
         AutomationProperties.SetName(this, $"{widget.Name}: {reading.Text}");
         ApplyFrame();
+    }
+
+    /// <summary>
+    /// The energy dashboard in the bar: the sun, the home and the grid with dots running between them in the colour of what flows (faster for
+    /// more), the charge of the battery – each number keeping its width. Without a flow (no answer yet) the values as text.
+    /// </summary>
+    private void AddFlow(Widget widget, IReadOnlyList<(ValueReading Value, int Index)> values, bool dark)
+    {
+        if (_reading?.Energy is not { } flow)
+        {
+            foreach (var (value, index) in values)
+            {
+                _content.Children.Add(ValueItem(widget, value, index, FontSize, dark));
+            }
+
+            return;
+        }
+
+        var figures = flow.HasLive ? flow.Now : flow.Today;
+        var total = figures.SolarToHome + figures.SolarToGrid + figures.SolarToBattery + figures.GridToHome + figures.GridToBattery + figures.BatteryToHome + figures.BatteryToGrid;
+        var spacing = _content.Spacing;
+        _content.Spacing = 3;
+        // the nodes are the values of the energy dashboard; a value of another source follows them as text
+        var energy = values.Where(item => item.Value.Energy is not null).ToList();
+        Control? Node(string label, string icon)
+        {
+            if (energy.FirstOrDefault(item => item.Value.Label == label) is not { Value: not null } found)
+            {
+                return null;
+            }
+
+            var color = WidgetFormat.SeriesColor(found.Value, found.Index);
+            var node = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            node.Children.Add(new MatIcon { Icon = icon, Size = Math.Round(FontSize * 1.15), Foreground = WidgetPalette.Brush(color, dark), VerticalAlignment = VerticalAlignment.Center });
+            node.Children.Add(ValueItem(widget, found.Value, found.Index, FontSize, dark));
+            return node;
+        }
+
+        Control Dots(double amount, int direction, WidgetColor color)
+        {
+            var dots = new FlowDots { Width = Math.Round(FontSize * 1.6), Height = FontSize, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0) };
+            dots.Show(amount > 0.0005 ? direction : 0, FlowClock.Speed(amount, total), WidgetPalette.ColorOf(color, dark));
+            return dots;
+        }
+
+        var solar = Node("Solar", "sun");
+        var home = Node("Haus", "home");
+        var grid = Node("Netz", "plug");
+        var battery = Node("Akku", figures.BatteryIn > figures.BatteryOut ? "battery-charging" : "battery");
+        if (solar is not null)
+        {
+            _content.Children.Add(solar);
+            if (home is not null)
+            {
+                _content.Children.Add(Dots(figures.SolarToHome, 1, WidgetColor.Amber));
+            }
+        }
+
+        if (home is not null)
+        {
+            _content.Children.Add(home);
+        }
+
+        if (grid is not null)
+        {
+            if (home is not null || solar is not null)
+            {
+                // drawn from the grid (the dots run left, blue), or fed into it (they run right, violet) – the same sign as the value "Netz"
+                var net = figures.GridImport - figures.GridExport;
+                _content.Children.Add(net >= 0 ? Dots(figures.GridImport, -1, WidgetColor.Blue) : Dots(figures.GridExport, 1, WidgetColor.Violet));
+            }
+
+            _content.Children.Add(grid);
+        }
+
+        if (battery is not null)
+        {
+            battery.Margin = new Thickness(6, 0, 0, 0);
+            _content.Children.Add(battery);
+        }
+
+        var others = _content.Children.Count == 0 ? values : values.Where(item => item.Value.Energy is null).ToList();
+        foreach (var (value, index) in others)
+        {
+            var item = ValueItem(widget, value, index, FontSize, dark);
+            item.Margin = new Thickness(spacing, 0, 0, 0);
+            _content.Children.Add(item);
+        }
     }
 
     /// <summary>A value as text: its icon, its label when wanted, the text in its colour keeping its width.</summary>

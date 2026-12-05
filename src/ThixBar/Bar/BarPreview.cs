@@ -12,8 +12,9 @@ namespace ThixBar.Bar;
 
 /// <summary>
 /// "So sieht es aus": the widgets on a Windows task bar and in a macOS menu bar, side by side with the clock of each – live from the engine (the
-/// page "Darstellung") or for one widget as the form has it (the widget form). The task bar is drawn in the light or dark of the system's task
-/// bar, the menu bar in the app's; both in the colours of MatDesktop's tokens.
+/// page "Darstellung") or for one widget as the form has it (the widget form). The task bar shows Start and a few programs in its middle and the
+/// widgets on the side the setting says (right or left). The task bar is drawn in the light or dark of the system's task bar, the menu bar in the
+/// app's; both in the colours of MatDesktop's tokens.
 /// </summary>
 internal sealed class BarPreview : StackPanel
 {
@@ -23,6 +24,9 @@ internal sealed class BarPreview : StackPanel
     private readonly Border _macBand = Band(8);
     private readonly TextBlock _windowsClock = Clock();
     private readonly TextBlock _macClock = Clock();
+    private readonly StackPanel _programs = new() { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Viewbox _windowsFit;
+    private readonly Grid _windowsContent = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,*,Auto"), ColumnSpacing = 14 };
     private readonly bool _isLive;
     private int _rebuildPosted;
 
@@ -30,8 +34,14 @@ internal sealed class BarPreview : StackPanel
     {
         _isLive = live;
         Spacing = 10;
-        Children.Add(Row("monitor", "Windows-Taskleiste", _windowsBand, _windows, _windowsClock, rightAligned: true));
-        Children.Add(Row("apps", "macOS-Menüleiste", _macBand, _mac, _macClock, rightAligned: true));
+        for (var index = 0; index < 5; index++)
+        {
+            _programs.Children.Add(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(index == 0 ? 4 : 5) });
+        }
+
+        _windowsFit = Fit(_windows, rightAligned: true);
+        Children.Add(WindowsRow());
+        Children.Add(Row("apps", "macOS-Menüleiste", _macBand, Fit(_mac, rightAligned: true), _macClock));
         ActualThemeVariantChanged += (_, _) => ApplyBands();
         ApplyBands();
     }
@@ -49,7 +59,22 @@ internal sealed class BarPreview : StackPanel
         var now = AppClock.Now;
         _windowsClock.Text = $"{now.ToString("HH:mm", WidgetFormat.German)}\n{now.ToString("dd.MM.yyyy", WidgetFormat.German)}";
         _macClock.Text = now.ToString("ddd d. MMM  HH:mm", WidgetFormat.German);
+        PlaceWindowsStrip(settings.Placement);
         ApplyBands();
+    }
+
+    /// <summary>Whether the preview shows the widgets on the left of the task bar (the setting "Taskleiste links").</summary>
+    public bool ShowsLeft => Grid.GetColumn(_windowsFit) == 0;
+
+    /// <summary>Left of the programs for "Taskleiste links", else before the clock.</summary>
+    private void PlaceWindowsStrip(BarPlacement placement)
+    {
+        var left = placement == BarPlacement.TaskbarLeft;
+        Grid.SetColumn(_windowsFit, left ? 0 : 2);
+        // the widgets get all the room beside the programs, the other side only what it needs
+        _windowsContent.ColumnDefinitions[0].Width = left ? GridLength.Star : GridLength.Auto;
+        _windowsContent.ColumnDefinitions[2].Width = left ? GridLength.Auto : GridLength.Star;
+        _windowsFit.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -108,6 +133,13 @@ internal sealed class BarPreview : StackPanel
         _macBand.Background = WidgetPalette.Faint(Shade(macDark), 220);
         _macBand.BorderBrush = WidgetPalette.ChipBorder(macDark);
         _windowsClock.Foreground = WidgetPalette.Brush(WidgetColor.Default, windowsDark);
+        for (var index = 0; index < _programs.Children.Count; index++)
+        {
+            // Start in the accent, the programs as soft tiles
+            ((Border)_programs.Children[index]).Background = index == 0
+                ? WidgetPalette.Brush(WidgetColor.Accent, windowsDark)
+                : WidgetPalette.Faint(WidgetPalette.ColorOf(WidgetColor.Muted, windowsDark), 110);
+        }
         _macClock.Foreground = WidgetPalette.Brush(WidgetColor.Default, macDark);
     }
 
@@ -117,23 +149,41 @@ internal sealed class BarPreview : StackPanel
 
     private static TextBlock Clock() => new() { FontSize = 11.5, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
 
-    private static Grid Row(string icon, string label, Border band, BarStrip strip, TextBlock clock, bool rightAligned)
+    /// <summary>The task bar: widgets on the left | Start and programs | widgets on the right | clock.</summary>
+    private Grid WindowsRow()
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("190,*"), ColumnSpacing = 14 };
-        var caption = new IconLabel { Icon = icon, Text = label, VerticalAlignment = VerticalAlignment.Center };
-        grid.Children.Add(caption);
-        // more widgets than the band is wide: the row gets smaller, never cut off
+        var content = _windowsContent;
+        content.Children.Add(_windowsFit);
+        Grid.SetColumn(_programs, 1);
+        content.Children.Add(_programs);
+        Grid.SetColumn(_windowsClock, 3);
+        content.Children.Add(_windowsClock);
+        PlaceWindowsStrip(SettingsService.Get().Placement);
+        return Row("monitor", "Windows-Taskleiste", _windowsBand, content);
+    }
+
+    /// <summary>More widgets than the band is wide: the row gets smaller, never cut off.</summary>
+    private static Viewbox Fit(BarStrip strip, bool rightAligned) => new()
+    {
+        Stretch = Stretch.Uniform,
+        StretchDirection = StretchDirection.DownOnly,
+        HorizontalAlignment = rightAligned ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+        Child = strip,
+    };
+
+    private static Grid Row(string icon, string label, Border band, Viewbox fit, TextBlock clock)
+    {
         var content = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 16 };
-        var fit = new Viewbox
-        {
-            Stretch = Stretch.Uniform,
-            StretchDirection = StretchDirection.DownOnly,
-            HorizontalAlignment = rightAligned ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-            Child = strip,
-        };
         content.Children.Add(fit);
         Grid.SetColumn(clock, 1);
         content.Children.Add(clock);
+        return Row(icon, label, band, content);
+    }
+
+    private static Grid Row(string icon, string label, Border band, Control content)
+    {
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("190,*"), ColumnSpacing = 14 };
+        grid.Children.Add(new IconLabel { Icon = icon, Text = label, VerticalAlignment = VerticalAlignment.Center });
         band.Child = content;
         Grid.SetColumn(band, 1);
         grid.Children.Add(band);

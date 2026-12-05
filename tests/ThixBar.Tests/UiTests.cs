@@ -309,6 +309,85 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void The_energy_widget_draws_the_flow_of_home_assistant_in_the_bar_and_its_window()
+    {
+        using var data = new TestData();
+        data.AddHomeAssistant();
+        var energy = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        var reading = WidgetEngine.ReadOnceAsync(energy).GetAwaiter().GetResult();
+        WidgetEngine.UseReadings([energy], [reading], new Dictionary<Guid, IReadOnlyList<HistoryPoint>>());
+
+        // the bar: sun → home → grid, the dots run from the sun into the home and out of it into the grid (the sun gives more than the home needs)
+        var strip = new Bar.BarStrip { Dark = true };
+        var host = new Window { Content = strip, SizeToContent = SizeToContent.Width, Height = 60 };
+        host.Show();
+        Settle(host, waitLonger: true);
+        var chip = strip.Chips.Single();
+        Assert.Equal([1, 1], chip.FlowDots.Select(dots => dots.Direction));
+        Assert.Equal(["1,20 kW", "3,40 kW", "-1,80 kW", "76 %"], chip.ValueTexts.Select(text => text.Text).OrderBy(text => text != "1,20 kW").ThenBy(text => text != "3,40 kW").ThenBy(text => text != "-1,80 kW"));
+        Save(host, "bar-energy");
+        host.Close();
+
+        // the window: like the energy dashboard of Home Assistant – the nodes with their numbers, the flows, the devices, now and today
+        var popup = new Bar.WidgetWindow(energy.Id);
+        popup.Show();
+        Settle(popup, waitLonger: true);
+        var flow = popup.Energy!;
+        Assert.False(flow.ShowsToday);
+        Assert.Contains("Solar 3,40 kW", flow.NodeTexts);
+        Assert.Contains("Haus 1,20 kW", flow.NodeTexts);
+        Assert.Contains("Netz → 0,00 kW ← 1,80 kW", flow.NodeTexts);
+        Assert.Contains("Akku 76 % ↓ 0,40 kW ↑ 0,00 kW", flow.NodeTexts);
+        Assert.Equal(3, flow.Lines.Flows.Count(amount => amount > 0));
+        Assert.Equal(["Waschmaschine 0,31 kW"], flow.DeviceTexts);
+        Save(popup, "widget-energy");
+        flow.Choose(today: true);
+        Settle(popup);
+        Assert.Contains("Haus 1,70 kWh", flow.NodeTexts);
+        Assert.Equal(["Waschmaschine 0,90 kWh"], flow.DeviceTexts);
+
+        // under it the course of today: the power curve with the key figures, the curve of the last readings gives way to it
+        var day = popup.EnergyDay!;
+        Assert.False(popup.Chart.IsEffectivelyVisible);
+        Assert.True(day.OffersPower && day.OffersHours);
+        Assert.Equal(Bar.EnergyChartView.Power, day.View);
+        Assert.Equal(6, day.Chart.Count);
+        Assert.Equal(["Solar", "Haus", "Einspeisung", "Akku", "Ladestand"], day.LegendTexts);
+        Assert.Equal(["Autarkie 71 %", "Eigenverbrauch 43 %", "Ertrag 3,00 kWh", "Bezug 0,50 kWh", "Einspeisung 1,70 kWh"], day.KpiTexts);
+
+        // the pointer on the curve: a line and every value of that moment
+        var start = new DateTimeOffset(Core.Infrastructure.AppClock.Today);
+        var ten = start.AddHours(10).AddMinutes(10);
+        var pointer = day.Chart.TranslatePoint(new Point(day.Chart.XOf(ten), 60), popup)!.Value;
+        popup.MouseMove(pointer);
+        Settle(popup);
+        Assert.Equal($"{ten.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)} · Solar 3,40 kW · Haus 1,20 kW · Einspeisung 1,80 kW · Akku lädt 0,40 kW · Ladestand 72 %", day.Chart.HoverText);
+        Save(popup, "widget-energy-hover");
+        day.Chart.HoverAt(day.Chart.XOf(start.AddHours(20)));
+        Assert.Equal("", day.Chart.HoverText);
+
+        // the energy of every hour: what the home used from where, where the rest went
+        day.HoursButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Settle(popup);
+        Assert.Equal(Bar.EnergyChartView.Hours, day.View);
+        Assert.True(day.HoursButton.IsChecked == true && day.PowerButton.IsChecked == false);
+        Assert.Equal(2, day.Chart.Count);
+        Assert.Equal(["Solar", "Akku", "Netz", "Einspeisung", "In den Akku"], day.LegendTexts);
+        day.Chart.HoverAt(day.Chart.XOf(start.AddHours(9.5)));
+        Assert.StartsWith($"{start.AddHours(9).ToLocalTime().ToString("HH", System.Globalization.CultureInfo.InvariantCulture)}–", day.Chart.HoverText);
+        Assert.Contains(" · Verbrauch ", day.Chart.HoverText);
+        Save(popup, "widget-energy-hours");
+
+        // a new reading keeps the view the person chose
+        WidgetEngine.RefreshAsync(energy.Id).GetAwaiter().GetResult();
+        Settle(popup);
+        Assert.Equal(Bar.EnergyChartView.Hours, popup.EnergyDay!.View);
+        day.PowerButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Bar.EnergyChartView.Power, day.View);
+        popup.CloseOnce();
+    }
+
+    [AvaloniaFact]
     public void The_window_of_a_room_switches_dims_and_sets_the_thermostat_in_home_assistant()
     {
         using var data = new TestData();
@@ -366,7 +445,7 @@ public sealed class UiTests
         host.Show();
         Settle(host, waitLonger: true);
         Assert.Equal(9, strip.Chips.Count);
-        Assert.Equal(["23 %", "68 %", "↑ 23,8 Mbit/s ↓ 124,6 Mbit/s", "C: 69 % D: 26 %", "Build OK", "Licht an · 60 %", "21,5 °C · 2 Lichter an", "1,42 kW", "21,5 °C"],
+        Assert.Equal(["23 %", "68 %", "↑ 23,8 Mbit/s ↓ 124,6 Mbit/s", "C: 69 % D: 26 %", "Build OK", "Licht an · 60 %", "21,5 °C · 2 Lichter an", "1,20 kW 3,40 kW -1,80 kW 76 %", "21,5 °C"],
             strip.Chips.Select(chip => chip.Text));
         // each its control: a curve, a bar, two values on top of each other, a bar per drive, a switch that is on
         Assert.NotNull(strip.Chips[0].Sparkline);
@@ -374,6 +453,9 @@ public sealed class UiTests
         Assert.Equal(2, strip.Chips[2].ValueTexts.Count);
         Assert.Equal(2, strip.Chips[3].Bars!.Count);
         Assert.True(strip.Chips[5].Switch!.IsOn);
+        // one row of frames: every chip as high as the tallest (the two lines of the WAN), its content in the middle
+        Assert.Single(strip.Chips.Select(chip => Math.Round(chip.Bounds.Height, 1)).Distinct());
+        Assert.True(strip.Chips[0].Bounds.Height >= strip.Chips[2].DesiredSize.Height - 0.5);
         // a number keeps the width of the top of its scale ("100 %"): 68 % is not narrower
         Assert.True(strip.Chips[1].ValueTexts[0].MinWidth > strip.Chips[1].ValueTexts[0].DesiredSize.Width - 1);
         var clicked = new List<string>();
@@ -398,6 +480,55 @@ public sealed class UiTests
     }
 
     [AvaloniaFact]
+    public void A_bar_with_too_little_room_shows_the_first_widgets_and_the_rest_behind_plus_n()
+    {
+        using var data = new TestData();
+        SampleData.Create();
+        var strip = new Bar.BarStrip { Dark = true };
+        var host = new Window { Content = strip, SizeToContent = SizeToContent.Width, Height = 60 };
+        host.Show();
+        Settle(host, waitLonger: true);
+        var natural = strip.NaturalWidth;
+        Assert.True(natural > 500);
+        Assert.False(strip.More.IsVisible);
+
+        // room for about a third: the first widgets in their order, "+n" for the others
+        strip.Fit(natural / 3);
+        Settle(host);
+        var shown = strip.Chips.Where(chip => chip.IsVisible).ToList();
+        Assert.NotEmpty(shown);
+        Assert.Equal(strip.Chips.Take(shown.Count), shown);
+        Assert.True(strip.More.IsVisible);
+        Assert.Equal(9 - shown.Count, strip.Overflow.Count);
+        Assert.Equal(9 - shown.Count, ((Bar.MoreChip)strip.More).Count);
+        Assert.True(host.Bounds.Width <= natural / 3 + 1, $"{host.Bounds.Width} > {natural / 3}");
+        Assert.Equal(natural, strip.NaturalWidth, precision: 3);
+        var more = new List<int>();
+        strip.MoreClicked += (_, _) => more.Add(strip.Overflow.Count);
+        var center = strip.More.TranslatePoint(new Point(strip.More.Bounds.Width / 2, strip.More.Bounds.Height / 2), host)!.Value;
+        host.MouseDown(center, MouseButton.Left);
+        host.MouseUp(center, MouseButton.Left);
+        Assert.Equal([9 - shown.Count], more);
+        Save(host, "bar-more");
+
+        // the window "more": the hidden widgets, live, one below the other
+        var window = new Bar.MoreWindow(strip.Overflow.Select(widget => widget.Id).ToList());
+        window.Show();
+        Settle(window, waitLonger: true);
+        Assert.Equal(strip.Overflow.Select(widget => widget.Name), window.Strip.Chips.Select(chip => chip.Widget!.Name));
+        Save(window, "bar-more-window");
+        window.Close();
+
+        // room again: every widget, no "+n"
+        strip.Fit(double.PositiveInfinity);
+        Settle(host);
+        Assert.All(strip.Chips, chip => Assert.True(chip.IsVisible));
+        Assert.False(strip.More.IsVisible);
+        Assert.Empty(strip.Overflow);
+        host.Close();
+    }
+
+    [AvaloniaFact]
     public void The_page_Darstellung_changes_the_bar_and_its_preview_at_once()
     {
         using var data = new TestData();
@@ -412,6 +543,16 @@ public sealed class UiTests
         Settle(window, waitLonger: true);
         Assert.Equal((WidgetStyle.Plain, 14.0), (SettingsService.Get().Style, SettingsService.Get().FontSize));
         Assert.Equal(new Thickness(0), page.Preview.WindowsStrip.Chips[0].BorderThickness);
+
+        // the place: one click – the preview shows the widgets on that side of the programs
+        Assert.False(page.Preview.ShowsLeft);
+        page.PlacementChoices[(int)BarPlacement.TaskbarLeft].IsChecked = true;
+        Settle(window, waitLonger: true);
+        Assert.Equal(BarPlacement.TaskbarLeft, SettingsService.Get().Placement);
+        Assert.True(page.Preview.ShowsLeft);
+        page.OffsetSlider.Value = 120;
+        Settle(window, waitLonger: true);
+        Assert.Equal(120, SettingsService.Get().PlacementOffset);
         Save(window, "bar-page");
         window.Close();
     }
@@ -459,6 +600,232 @@ public sealed class UiTests
 
         Application.Current!.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Default;
     }
+
+    [AvaloniaFact]
+    public void The_entity_picker_searches_filters_and_takes_an_entity_and_the_form_offers_attributes_domains_and_states()
+    {
+        using var data = new TestData();
+        var home = data.AddHomeAssistant();
+        var window = Open();
+        window.ShowNewWidget(Inputs.Widget("Licht", Inputs.Entity(home.Id, "light.kueche")));
+        Settle(window, waitLonger: true);
+        var form = window.WidgetsPage.Form;
+        form.Tabs.SelectedIndex = 1;
+        Settle(window);
+        var editor = form.ValueEditors[0];
+
+        // the chosen entity as a row: name, id, state, room
+        WaitUntil(window, () => editor.ChosenEntityRow is not null);
+        Assert.Equal(["Küche", "light.kueche", "an", "Küche"], TextsOf(editor.ChosenEntityRow!));
+
+        // the picker: grouped by room, those in none last, the chosen one is the current one
+        var picker = OpenPicker(window, editor, editor.PickEntityButton);
+        Assert.Equal("Entität auswählen", picker.Title);
+        Assert.Equal("light.kueche", picker.Current);
+        Assert.Equal(["Küche", "Wohnzimmer", "Ohne Raum"], picker.Groups);
+        Assert.Equal("", picker.Note);
+        Assert.Equal(data.Server.States.Count, picker.Shown.Count);
+        Save(picker, "entity-picker");
+
+        // a kind: only the lights, the chips count what the search and the room leave
+        Click(picker.TypeChip(EntityType.Light));
+        Settle(picker);
+        Assert.Equal(["light.bad", "light.flur", "light.kueche", "light.wohnzimmer"], picker.Shown.Select(entity => entity.EntityId).Order());
+        Assert.True(picker.TypeChip(EntityType.Light).IsChecked);
+        Assert.False(picker.TypeChip(null).IsChecked);
+        Assert.False(picker.TypeChip(EntityType.Cover).IsVisible);
+
+        // a room
+        picker.RoomBox.SelectedItem = picker.RoomBox.Items.Cast<object>().Single(item => item.ToString() == "Ohne Raum");
+        Settle(picker);
+        Assert.Equal(["light.bad", "light.flur"], picker.Shown.Select(entity => entity.EntityId));
+        picker.RoomBox.SelectedIndex = 0;
+        Click(picker.TypeChip(null));
+
+        // words in any order; the arrows move, Enter takes
+        picker.SearchBox.Text = "sensor wohnzimmer";
+        Settle(picker);
+        Assert.Equal(["Luftfeuchte", "Wohnzimmer Temperatur"], picker.Shown.Select(entity => entity.Name));
+        picker.SearchBox.Text = "licht wohn";
+        Settle(picker);
+        Assert.Equal(["light.wohnzimmer"], picker.Shown.Select(entity => entity.EntityId));
+        picker.SearchBox.Text = "wohnzimmer";
+        Settle(picker);
+        var first = picker.Current;
+        picker.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        Settle(picker);
+        Assert.NotEqual(first, picker.Current);
+        picker.KeyPressQwerty(PhysicalKey.ArrowUp, RawInputModifiers.None);
+        Settle(picker);
+        Assert.Equal(first, picker.Current);
+        picker.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        WaitUntil(window, () => editor.OpenPicker is null);
+        Assert.Equal(first, editor.EntityBox.Text);
+        Assert.Equal([first], form.Read().Values[0].HomeAssistant.Entities);
+
+        // Esc closes without taking anything; a double click takes
+        picker = OpenPicker(window, editor, editor.PickEntityButton);
+        picker.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        WaitUntil(window, () => editor.OpenPicker is null);
+        Assert.Equal(first, editor.EntityBox.Text);
+        picker = OpenPicker(window, editor, editor.PickEntityButton);
+        picker.SearchBox.Text = "heizung";
+        Settle(picker);
+        DoubleClick(picker, Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(picker).OfType<ListBoxItem>().Single(item => item.IsHitTestVisible));
+        WaitUntil(window, () => editor.OpenPicker is null);
+        Assert.Equal("climate.wohnzimmer", editor.EntityBox.Text);
+
+        // typing the id still works; the attributes of the entity with their values now
+        editor.EntityBox.Text = "climate.wohnzimmer";
+        Settle(window);
+        Assert.Equal(["Heizung", "climate.wohnzimmer", "heizt · 21,5 °C", "Wohnzimmer"], TextsOf(editor.ChosenEntityRow!));
+        Assert.Contains(new EntityAttribute("current_temperature", "21.5"), editor.AttributeBox.Items.OfType<EntityAttribute>());
+        editor.AttributeBox.SelectedItem = editor.AttributeBox.Items.OfType<EntityAttribute>().Single(attribute => attribute.Name == "current_temperature");
+        Settle(window);
+        Assert.Equal("current_temperature", form.Read().Values[0].HomeAssistant.Attribute);
+        editor.AttributeBox.Text = "hvac_modes";
+        Assert.Equal("hvac_modes", form.Read().Values[0].HomeAssistant.Attribute);
+        editor.EntityBox.Text = "sensor.gibt_es_nicht";
+        Settle(window);
+        Assert.StartsWith("„sensor.gibt_es_nicht“ kennt Home Assistant nicht", TextsOf(editor.ChosenEntityRow!).Single());
+
+        // Count: the domains present with their counts, the states seen in the domain
+        editor.ModeBox.SelectedIndex = (int)HomeAssistantMode.Count;
+        Settle(window);
+        Assert.Equal(["light", "sensor", "climate", "switch"], editor.DomainBox.Items.OfType<DomainChoice>().Select(choice => choice.Domain));
+        Assert.Equal("Lichter (light) – 4", Texts.DomainLine(Assert.IsType<DomainChoice>(editor.DomainBox.SelectedItem)));
+        Assert.Equal([new StateChoice("on", 3), new StateChoice("off", 1)], editor.CountedStateBox.Items.OfType<StateChoice>());
+        editor.DomainBox.SelectedItem = editor.DomainBox.Items.OfType<DomainChoice>().Single(choice => choice.Domain == "switch");
+        Settle(window);
+        Assert.Equal(["unavailable"], editor.CountedStateBox.Items.OfType<StateChoice>().Select(choice => choice.State));
+        editor.CountedStateBox.Text = "unavailable";
+        var counted = form.Read().Values[0].HomeAssistant;
+        Assert.Equal(("switch", "unavailable"), (counted.Domain, counted.CountedState));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_entity_picker_takes_several_entities_for_a_sum_as_chips_and_a_room_from_its_cards()
+    {
+        using var data = new TestData();
+        var home = data.AddHomeAssistant();
+        var window = Open(1180, 1300);
+        window.ShowNewWidget(Inputs.Widget("Leistung", Inputs.HomeAssistant(home.Id, new() { Mode = HomeAssistantMode.Sum, Entities = ["sensor.buero_leistung"] })));
+        Settle(window, waitLonger: true);
+        var form = window.WidgetsPage.Form;
+        form.Tabs.SelectedIndex = 1;
+        Settle(window);
+        var editor = form.ValueEditors[0];
+        WaitUntil(window, () => editor.Catalog is not null);
+        Assert.Equal(["sensor.buero_leistung"], editor.EntityChips.Select(chip => Avalonia.Automation.AutomationProperties.GetName(chip)));
+        Assert.False(editor.EntitiesBox.IsVisible);
+
+        // several: ticked boxes, the ones of the value already ticked
+        var picker = OpenPicker(window, editor, editor.PickEntitiesButton);
+        Assert.Equal(["sensor.buero_leistung"], picker.Checked);
+        picker.SearchBox.Text = "leistung";
+        Settle(picker);
+        Assert.Equal(2, picker.Shown.Count);
+        picker.Toggle("sensor.tv_leistung");
+        Assert.Equal(2, Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(picker).OfType<CheckBox>().Count(box => box.IsChecked == true));
+        Click(picker.TakeButton);
+        WaitUntil(window, () => editor.OpenPicker is null);
+        Assert.Equal(["sensor.buero_leistung", "sensor.tv_leistung"], form.Read().Values[0].HomeAssistant.Entities);
+        Assert.Equal(2, editor.EntityChips.Count);
+        Save(window, "entity-chips");
+
+        // a chip goes with its button; the text is still there to edit
+        var remove = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(editor.EntityChips[0]).OfType<Button>().Single();
+        Assert.Equal("Büro Leistung entfernen", Avalonia.Automation.AutomationProperties.GetName(remove));
+        Click(remove);
+        Settle(window);
+        Assert.Equal(["sensor.tv_leistung"], form.Read().Values[0].HomeAssistant.Entities);
+        editor.EntitiesAsTextBox.IsChecked = true;
+        Settle(window);
+        Assert.True(editor.EntitiesBox.IsVisible);
+        Assert.Equal("sensor.tv_leistung", editor.EntitiesBox.Text);
+
+        // a room: cards with what is in them, searchable by what is in them
+        editor.ModeBox.SelectedIndex = (int)HomeAssistantMode.Area;
+        Settle(window);
+        picker = OpenPicker(window, editor, editor.PickAreaButton);
+        Assert.Equal(["Küche", "Wohnzimmer"], picker.ShownRooms.Select(room => room.Name));
+        Assert.Contains("1 Licht, an · 21,5 °C", TextsOf(picker));
+        Assert.Contains("4 Entitäten", TextsOf(picker));
+        picker.SearchBox.Text = "heizung";
+        Settle(picker);
+        Assert.Equal(["Wohnzimmer"], picker.ShownRooms.Select(room => room.Name));
+        picker.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        WaitUntil(window, () => editor.OpenPicker is null);
+        Assert.Equal("Wohnzimmer", form.Read().Values[0].HomeAssistant.Area);
+        Assert.Equal(["Wohnzimmer", "1 Licht, an · 21,5 °C", "4 Entitäten"], TextsOf(editor.ChosenAreaRow!));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Without_the_template_api_the_picker_works_without_rooms_and_says_so()
+    {
+        using var data = new TestData();
+        data.Server.TemplatesForbidden = true;
+        var home = data.AddHomeAssistant();
+        var window = Open();
+        window.ShowNewWidget(Inputs.Widget("Licht", Inputs.Entity(home.Id, "light.kueche")));
+        Settle(window, waitLonger: true);
+        var form = window.WidgetsPage.Form;
+        form.Tabs.SelectedIndex = 1;
+        Settle(window);
+        var editor = form.ValueEditors[0];
+        WaitUntil(window, () => editor.ChosenEntityRow is not null);
+        Assert.Equal(["Küche", "light.kueche", "an"], TextsOf(editor.ChosenEntityRow!));
+        var picker = OpenPicker(window, editor, editor.PickEntityButton);
+        Assert.StartsWith("Ohne Räume: ", picker.Note);
+        Assert.Empty(picker.Groups);
+        Assert.False(picker.RoomBox.IsEnabled);
+        Assert.Equal(data.Server.States.Count, picker.Shown.Count);
+        picker.Close();
+        WaitUntil(window, () => editor.OpenPicker is null);
+
+        editor.ModeBox.SelectedIndex = (int)HomeAssistantMode.Area;
+        Settle(window);
+        Assert.StartsWith("Ohne Räume: ", TextsOf(editor.ChosenAreaRow!).Single());
+        window.Close();
+    }
+
+    /// <summary>Clicks "Auswählen …" and waits for the picker to show.</summary>
+    private static Dialogs.EntityPickerDialog OpenPicker(Window window, ValueEditor editor, Button button)
+    {
+        Click(button);
+        WaitUntil(window, () => editor.OpenPicker is { IsVisible: true });
+        var picker = editor.OpenPicker!;
+        Settle(picker, waitLonger: true);
+        return picker;
+    }
+
+    private static void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+    /// <summary>Two clicks of the mouse in the middle of a control, quickly one after the other.</summary>
+    private static void DoubleClick(Window window, Control control)
+    {
+        // the second press is the double click: the picker may close on it (then there is nothing to release)
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+        var middle = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        for (var click = 0; click < 2 && !closed; click++)
+        {
+            window.MouseDown(middle, MouseButton.Left);
+            if (!closed)
+            {
+                window.MouseUp(middle, MouseButton.Left);
+            }
+        }
+    }
+
+    /// <summary>The texts shown in a control, in their order.</summary>
+    private static List<string> TextsOf(Visual root) =>
+        new[] { root }.Concat(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(root)).OfType<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && text.Text is { Length: > 0 })
+            .Select(text => text.Text!)
+            .ToList();
 
     [AvaloniaFact]
     public void The_snapshot_draws_every_window_in_light_and_dark_at_its_natural_size()

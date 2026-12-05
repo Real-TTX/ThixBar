@@ -199,7 +199,14 @@ internal static class SelfTest
             await Check("task bar (only asking)", () =>
             {
                 var taskbar = Core.Platform.Windows.Taskbar.Find();
-                return Task.FromResult(taskbar is null ? "no task bar (no Explorer)" : $"{taskbar.Edge}, {taskbar.Width}×{taskbar.Height}, notification area {(taskbar.NotifyLeft is null ? "not found" : "found")}, light {Core.Platform.Windows.Taskbar.UsesLightTaskbar()}");
+                return Task.FromResult(taskbar is null ? "no task bar (no Explorer)" : $"{taskbar.Edge}, {taskbar.Width}×{taskbar.Height}, notification area {(taskbar.NotifyLeft is null ? "not found" : "found")}, light {Core.Platform.Windows.Taskbar.UsesLightTaskbar()}, full screen {Core.Platform.Windows.Taskbar.IsFullScreenAppRunning()}");
+            });
+
+            await Check("task bar buttons (UI Automation)", async () =>
+            {
+                // source-generated COM in the trimmed program: UI Automation is created and – with Explorer – reads Start and the programs
+                var items = await Task.Run(Core.Platform.Windows.TaskbarItems.ScanOnce);
+                return items is null ? "no task bar (no Explorer)" : $"{items.Count} stretches, {items.Sum(item => item.Width)} px";
             });
         }
 

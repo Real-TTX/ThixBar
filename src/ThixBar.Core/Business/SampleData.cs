@@ -5,7 +5,7 @@ namespace ThixBar.Core.Business;
 
 /// <summary>
 /// Sample data for the snapshots, the self test and the tests: two data sources (Home Assistant "Zuhause", UniFi "UDM Pro"), the widgets of the
-/// pictures (CPU curve, RAM bar, UniFi WAN up/down, every drive, a PowerShell status, a light, a room, energy, a thermostat, a clock) and their readings with a curve –
+/// pictures (CPU curve, RAM bar, UniFi WAN up/down, every drive, a PowerShell status, a light, a room, the energy flow, a thermostat, a clock) and their readings with a curve –
 /// without asking any source. Everything lives in the data folder of the run (never the person's).
 /// </summary>
 public static class SampleData
@@ -21,7 +21,74 @@ public static class SampleData
             CreateWidgets();
         }
 
+        if (ConnectionService.OfKind(ConnectionKind.HomeAssistant).FirstOrDefault(connection => connection.Name == HomeAssistantName) is { } home)
+        {
+            HomeAssistantEntities.Remember(home.Id, Catalog());
+        }
+
         UseReadings();
+    }
+
+    /// <summary>The home of the pictures as the entity picker knows it: six rooms with lights, heating, blinds, sensors, players – and a few in no room.</summary>
+    public static HomeAssistantCatalog Catalog()
+    {
+        static EntityChoice Entity(string id, string name, string state, string unit = "", params (string Name, string Value)[] attributes) =>
+            new(id, name) { State = state, Unit = unit, Attributes = attributes.Select(attribute => new EntityAttribute(attribute.Name, attribute.Value)).ToList() };
+        (string, string)[] Temperature() => [("device_class", "temperature"), ("state_class", "measurement"), ("unit_of_measurement", "°C")];
+        (string, string)[] Thermostat(string current, string target) =>
+            [("current_temperature", current), ("hvac_modes", "[\"off\",\"heat\",\"auto\"]"), ("max_temp", "30"), ("min_temp", "7"), ("target_temp_step", "0.5"), ("temperature", target)];
+        (string, string)[] Light(int brightness) => brightness > 0 ? [("brightness", $"{brightness}"), ("color_mode", "brightness"), ("supported_color_modes", "[\"brightness\"]")] : [("supported_color_modes", "[\"brightness\"]")];
+
+        var rooms = new (string Id, string Name, EntityChoice[] Entities)[]
+        {
+            ("wohnzimmer", "Wohnzimmer",
+            [
+                Entity("light.wohnzimmer_decke", "Deckenlicht", "on", "", Light(153)), Entity("light.wohnzimmer_stehlampe", "Stehlampe", "on", "", Light(89)),
+                Entity("light.wohnzimmer_regal", "Regal", "off", "", Light(0)), Entity("switch.wohnzimmer_tv", "Fernseher", "on"),
+                Entity("climate.wohnzimmer", "Heizung", "heat", "", Thermostat("21.5", "22")), Entity("cover.wohnzimmer_rollo", "Rollo", "open", "", ("current_position", "80")),
+                Entity("media_player.wohnzimmer_sonos", "Sonos Wohnzimmer", "playing", "", ("media_title", "Clair de Lune"), ("volume_level", "0.32")),
+                Entity("sensor.wohnzimmer_temperatur", "Temperatur Wohnzimmer", "21.5", "°C", Temperature()),
+                Entity("sensor.wohnzimmer_luftfeuchte", "Luftfeuchte Wohnzimmer", "48", "%", ("device_class", "humidity"), ("unit_of_measurement", "%")),
+                Entity("scene.wohnzimmer_kino", "Kinoabend", "2026-11-29T20:15:00+00:00"),
+            ]),
+            ("kueche", "Küche",
+            [
+                Entity("light.kueche_decke", "Küche Decke", "off", "", Light(0)), Entity("light.kueche_arbeitsplatte", "Arbeitsplatte", "on", "", Light(255)),
+                Entity("switch.kaffeemaschine", "Kaffeemaschine", "off"), Entity("sensor.kueche_temperatur", "Temperatur Küche", "20.8", "°C", Temperature()),
+                Entity("sensor.kuehlschrank_temperatur", "Kühlschrank", "4.2", "°C", ("unit_of_measurement", "°C")),
+            ]),
+            ("schlafzimmer", "Schlafzimmer",
+            [
+                Entity("light.schlafzimmer_nachttisch", "Nachttisch", "off", "", Light(0)), Entity("climate.schlafzimmer", "Heizung Schlafzimmer", "heat", "", Thermostat("18.5", "18")),
+                Entity("cover.schlafzimmer_rollo", "Rollo Schlafzimmer", "closed", "", ("current_position", "0")),
+                Entity("sensor.schlafzimmer_temperatur", "Temperatur Schlafzimmer", "18.5", "°C", Temperature()),
+            ]),
+            ("bad", "Bad",
+            [
+                Entity("light.bad_spiegel", "Spiegel", "off", "", Light(0)), Entity("fan.bad_luefter", "Lüfter", "off"),
+                Entity("sensor.bad_luftfeuchte", "Luftfeuchte Bad", "61", "%", ("device_class", "humidity"), ("unit_of_measurement", "%")),
+            ]),
+            ("buero", "Büro",
+            [
+                Entity("light.buero_schreibtisch", "Schreibtisch", "on", "", Light(204)), Entity("switch.steckdose_buero", "Steckdose Büro", "on"),
+                Entity("sensor.steckdose_buero_leistung", "Leistung Büro", "142.6", "W", ("device_class", "power"), ("unit_of_measurement", "W")),
+                Entity("sensor.buero_co2", "CO₂ Büro", "640", "ppm", ("device_class", "carbon_dioxide"), ("unit_of_measurement", "ppm")),
+                Entity("media_player.buero", "Lautsprecher Büro", "idle"), Entity("sensor.buero_temperatur", "Temperatur Büro", "22.1", "°C", Temperature()),
+            ]),
+            ("flur", "Flur",
+            [
+                Entity("light.flur", "Flur", "off", "", Light(0)), Entity("binary_sensor.haustuer", "Haustür", "off", "", ("device_class", "door")),
+                Entity("lock.haustuer", "Haustürschloss", "locked"),
+            ]),
+        };
+        EntityChoice[] elsewhere =
+        [
+            Entity("person.anna", "Anna", "home"), Entity("person.ben", "Ben", "not_home"), Entity("sun.sun", "Sonne", "above_horizon"),
+            Entity("weather.forecast_home", "Wetter", "cloudy", "", ("temperature", "6.5")), Entity("sensor.strompreis", "Strompreis", "0.31", "€/kWh", ("unit_of_measurement", "€/kWh")),
+        ];
+        return HomeAssistantEntities.CatalogOf(
+            rooms.SelectMany(room => room.Entities).Concat(elsewhere),
+            rooms.Select(room => (room.Id, room.Name, (IReadOnlyList<string>)room.Entities.Select(entity => entity.EntityId).ToList())).ToList());
     }
 
     /// <summary>The readings of the sample widgets (with a curve of 40 points), as if every source had answered.</summary>
@@ -80,6 +147,7 @@ public static class SampleData
                 Details = [new("Entität", "Heizung"), new("Zustand", "heizt"), new("Soll", "22,0 °C")],
             }]), Curve(21.2, 0.8, 7)),
             "ha-energy" => (Each([new SourceValue { Value = 1.42, Unit = "kW", DefaultDecimals = 2, Details = [new("Büro", "0,38 kW"), new("Wohnzimmer", "1,04 kW")] }]), Curve(1.2, 0.6, 4)),
+            "ha-energy-flow" => (Each([.. EnergyDashboard.Values(Energy)]), EnergyCurve()),
             "world-clock" => (Each([new SourceValue { Text = "04:24", DefaultFormat = "{text}", Details = [new("Zeitzone", "(UTC-05:00) Eastern Time"), new("Datum", "Montag, 30. November 2026")] }]), []),
             _ => (Each(), Curve(20, 10, 5)),
         };
@@ -130,19 +198,110 @@ public static class SampleData
         });
         WidgetService.Create(FromTemplate("ha-light") with { Description = "Home Assistant · Licht schalten und dimmen" });
         WidgetService.Create(FromTemplate("ha-room") with { Description = "Home Assistant · Raum mit allem darin" });
-        WidgetService.Create(FromTemplate("ha-energy") with
-        {
-            Name = "Home Assistant Energie", Description = "Home Assistant · Leistung (kW)",
-            Values = [new WidgetValue
-            {
-                Label = "Leistung", Source = WidgetSource.HomeAssistant,
-                HomeAssistant = new() { ConnectionId = home.Id, Mode = HomeAssistantMode.Sum, Entities = ["sensor.buero_leistung", "sensor.wohnzimmer_leistung"] },
-                Look = new() { Color = WidgetColor.Amber, WarningAbove = 2.5, CriticalAbove = 3.5 },
-            }],
-        });
+        WidgetService.Create(FromTemplate("ha-energy-flow") with { Name = "Energie", Description = "Home Assistant · Energie-Dashboard (Solar, Haus, Netz, Akku)" });
         WidgetService.Create(FromTemplate("ha-thermostat") with { Description = "Home Assistant · Heizung im Wohnzimmer" });
         var clock = WidgetService.Create(FromTemplate("world-clock") with { Description = "Uhr · Zeitzone New York" });
         WidgetService.SetEnabled(clock.Id, false);
+    }
+
+    /// <summary>
+    /// The home of the pictures in the afternoon of a sunny day: the sun gives 3,4 kW, the home uses 1,2 kW, 1,8 kW go into the grid, the battery
+    /// (76 %) takes 0,4 kW – and the day so far: the battery through the night, the grid in the morning, the sun from eight.
+    /// </summary>
+    private static EnergyFlow Energy
+    {
+        get
+        {
+            var day = SunnyDay();
+            return new EnergyFlow
+            {
+                HasGrid = true,
+                HasSolar = true,
+                HasBattery = true,
+                HasLive = true,
+                HasToday = true,
+                Now = EnergyDashboard.Split(3.4, 0, 1.8, 0, 0.4),
+                Today = EnergyDashboard.Sum(day.Hours.Select(hour => hour.Figures)),
+                BatteryLevel = 76,
+                GasToday = 2.41,
+                GasUnit = "m³",
+                Devices = [new("Wärmepumpe", 0.62, 5.8), new("Waschmaschine", 0.31, 0.9), new("Kühlschrank", 0.08, 1.1), new("Server", 0.05, 1.2)],
+                Day = day,
+            };
+        }
+    }
+
+    /// <summary>
+    /// A sunny day until 14:25 every five minutes (the same every time): the sun from eight to four (5,4 kW at most), the home with its base load,
+    /// breakfast, the heat pump, lunch and the washing machine; a battery of 10 kWh feeds the home until 10 % and charges with up to 1,3 kW
+    /// (0,4 kW from half past one); the grid takes and gives the rest. The hours are added up from the curve.
+    /// </summary>
+    private static EnergyDay SunnyDay()
+    {
+        var start = new DateTimeOffset(AppClock.Today);
+        var curve = new List<EnergyPoint>();
+        var level = 55.0;
+        for (var step = 0; step < 174; step++)
+        {
+            var hour = step / 12.0;
+            var solar = hour is > 8 and < 16.4 ? 5.4 * Math.Pow(Math.Sin(Math.PI * (hour - 8) / 8.4), 1.15) * (1 + 0.03 * Math.Sin(hour * 9)) : 0;
+            var home = 0.32 + 0.04 * Math.Sin(hour * 5)
+                       + (hour is >= 6.5 and < 8 ? 1.3 : 0)
+                       + (hour is >= 5 and < 7 or >= 13 and < 14 ? 0.8 : 0)
+                       + (hour is >= 12 and < 12.75 ? 1.6 : 0)
+                       + (hour is >= 14 and < 15.5 ? 0.8 : 0);
+            var need = home - solar;
+            double battery, grid;
+            if (need > 0)
+            {
+                battery = Math.Min(need, Math.Min(3, Math.Max(0, (level - 10) / 100 * 10 * 12)));
+                grid = need - battery;
+            }
+            else
+            {
+                battery = -Math.Min(-need, hour < 13.5 ? 1.3 : 0.4);
+                grid = need - battery;
+            }
+
+            curve.Add(new EnergyPoint
+            {
+                Time = start.AddMinutes(step * 5),
+                Solar = Math.Round(solar, 3),
+                Grid = Math.Round(grid, 3),
+                Battery = Math.Round(battery, 3),
+                Home = Math.Round(home, 3),
+                BatteryLevel = Math.Round(level, 1),
+            });
+            level -= battery / 12 / 10 * 100;
+        }
+
+        var hours = curve.GroupBy(point => (int)(point.Time - start).TotalHours).Select(group =>
+        {
+            double Kwh(Func<EnergyPoint, double> power) => group.Sum(power) / 12;
+            var figures = EnergyDashboard.Split(
+                Kwh(point => point.Solar ?? 0), Kwh(point => Math.Max(0, point.Grid ?? 0)), Kwh(point => Math.Max(0, -(point.Grid ?? 0))),
+                Kwh(point => Math.Max(0, point.Battery ?? 0)), Kwh(point => Math.Max(0, -(point.Battery ?? 0))));
+            return new EnergyHour(start.AddHours(group.Key), figures);
+        }).ToList();
+        return new EnergyDay { Start = start, End = new DateTimeOffset(AppClock.Today.AddDays(1)), Curve = curve, Hours = hours };
+    }
+
+    /// <summary>The curves of the energy widget: the home, the sun, the grid (into it is below zero), the battery's charge.</summary>
+    private static IReadOnlyList<HistoryPoint> EnergyCurve()
+    {
+        var now = AppClock.UtcNow;
+        return Enumerable.Range(0, 40).Select(index =>
+        {
+            var sun = 3.4 + Math.Sin(index / 6.0) * 0.5;
+            var home = 1.2 + Math.Cos(index / 4.0) * 0.3;
+            return new HistoryPoint(now.AddSeconds((index - 39) * 10), new Dictionary<string, double>
+            {
+                ["0:Haus"] = Math.Round(home, 2),
+                ["0:Solar"] = Math.Round(sun, 2),
+                ["0:Netz"] = Math.Round(home + 0.4 - sun, 2),
+                ["0:Akku"] = 70 + index * 0.15,
+            });
+        }).ToList();
     }
 
     /// <summary>A smooth curve of 40 points around a value, and a second one when asked (the same every time: snapshots stay alike).</summary>

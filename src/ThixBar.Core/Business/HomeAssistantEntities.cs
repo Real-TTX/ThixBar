@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using ThixBar.Core.Infrastructure;
 using ThixBar.Core.Models;
 
 namespace ThixBar.Core.Business;
@@ -7,11 +8,16 @@ namespace ThixBar.Core.Business;
 /// <summary>
 /// The entities of Home Assistant as ThixBar knows them, and what the window of a widget does with them: switch a light, a socket, a fan on and
 /// off, dim a light, set the temperature and mode of a thermostat, open and close a cover, run a scene or script, play and pause a player.
-/// The form asks for the entities and rooms of a data source; the dashboard window gets its address and the sign-in with the token of the data
+/// The form asks for the catalog of a data source (entities with state, room and attributes, the rooms – kept a minute), and filters, groups and counts it; the dashboard window gets its address and the sign-in with the token of the data
 /// source. Every call checks the policy (DisableNetwork) and turns a failure into a <see cref="BusinessException"/> in words.
 /// </summary>
 public static class HomeAssistantEntities
 {
+    /// <summary>How long the form's catalog of a data source is kept (the picker has "Neu laden").</summary>
+    private static readonly TimeSpan CatalogTime = TimeSpan.FromMinutes(1);
+    private static readonly Dictionary<Guid, HomeAssistantCatalog> Catalogs = [];
+    private static readonly Dictionary<Guid, Task<HomeAssistantCatalog>> Loading = [];
+
     /// <summary>An entity from its state in the answer of Home Assistant.</summary>
     public static EntityState StateOf(Guid connectionId, JsonElement state)
     {
@@ -173,39 +179,311 @@ public static class HomeAssistantEntities
         _ => throw new BusinessException($"„{entity.Name}“ lässt sich nicht ausführen."),
     };
 
-    /// <summary>Every entity of a data source (the form's choice), sorted by name.</summary>
-    public static async Task<IReadOnlyList<EntityChoice>> ListAsync(Guid connectionId, CancellationToken cancellationToken = default)
+    /// <summary>Every entity of a data source (the form's choice) with state, room and attributes, sorted by name.</summary>
+    public static async Task<IReadOnlyList<EntityChoice>> ListAsync(Guid connectionId, CancellationToken cancellationToken = default) =>
+        (await CatalogAsync(connectionId, cancellationToken: cancellationToken)).Entities;
+
+    /// <summary>
+    /// What the form offers of a data source: every entity (one call for the states) and the rooms with their entities (one template call –
+    /// <c>area_entities</c> includes the entities of the devices in a room). The template API is for administrators only: when it fails the
+    /// catalog has no rooms and says why, the entities are still there. Kept a minute per data source; <paramref name="reload"/> asks again.
+    /// </summary>
+    public static async Task<HomeAssistantCatalog> CatalogAsync(Guid connectionId, bool reload = false, CancellationToken cancellationToken = default)
     {
-        var (connection, token) = Open(connectionId);
+        Task<HomeAssistantCatalog> loading;
+        lock (Catalogs)
+        {
+            if (!reload && Catalogs.TryGetValue(connectionId, out var known) && AppClock.UtcNow - known.Loaded < CatalogTime)
+            {
+                return known;
+            }
+
+            // several values of one form ask at once: one request
+            if (reload || !Loading.TryGetValue(connectionId, out loading!))
+            {
+                loading = LoadCatalogAsync(connectionId, cancellationToken);
+                Loading[connectionId] = loading;
+            }
+        }
+
         try
         {
-            var states = await HomeAssistantClient.StatesAsync(connection, token, cancellationToken);
-            return states.EnumerateArray()
-                .Select(state => new EntityChoice(state.TryGetProperty("entity_id", out var id) ? id.GetString() ?? "" : "", NameOf(state)))
-                .Where(choice => choice.EntityId.Length > 0)
-                .OrderBy(choice => choice.Name, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
+            return await loading;
         }
-        catch (SourceException exception)
+        finally
         {
-            throw new BusinessException(exception.Message, "Connection");
+            lock (Catalogs)
+            {
+                if (Loading.TryGetValue(connectionId, out var current) && current == loading)
+                {
+                    Loading.Remove(connectionId);
+                }
+            }
         }
     }
 
-    /// <summary>The rooms (areas) of a data source, by name.</summary>
-    public static async Task<IReadOnlyList<string>> AreasAsync(Guid connectionId, CancellationToken cancellationToken = default)
+    private static async Task<HomeAssistantCatalog> LoadCatalogAsync(Guid connectionId, CancellationToken cancellationToken)
     {
+        await Task.Yield(); // never under the lock of the caller
         var (connection, token) = Open(connectionId);
+        JsonElement states;
         try
         {
-            var answer = await HomeAssistantClient.RenderTemplateAsync(connection, token, "{{ areas() | map('area_name') | list | tojson }}", cancellationToken);
-            return WidgetSources.ParseList(answer).OrderBy(name => name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            states = await HomeAssistantClient.StatesAsync(connection, token, cancellationToken);
         }
         catch (SourceException exception)
         {
             throw new BusinessException(exception.Message, "Connection");
         }
+
+        IReadOnlyList<(string Id, string Name, IReadOnlyList<string> Entities)>? areas = null;
+        var problem = "";
+        try
+        {
+            areas = ParseAreas(await HomeAssistantClient.RenderTemplateAsync(connection, token, AreasTemplate, cancellationToken));
+        }
+        catch (SourceException exception)
+        {
+            problem = $"Ohne Räume: {exception.Message} Die Räume liest ThixBar über die Template-API von Home Assistant, und die erlaubt nur das Token eines Administrators.";
+        }
+
+        var entities = states.ValueKind == JsonValueKind.Array ? states.EnumerateArray().Select(ChoiceOf).Where(choice => choice.EntityId.Length > 0).ToList() : [];
+        var catalog = CatalogOf(entities, areas, problem);
+        Remember(connectionId, catalog);
+        return catalog;
     }
+
+    /// <summary>
+    /// A catalog from entities and the rooms with the ids of their entities (null: the rooms are unknown, <paramref name="roomsProblem"/> says
+    /// why): every entity learns its room, the rooms are sorted by name and hold the entities that exist.
+    /// </summary>
+    public static HomeAssistantCatalog CatalogOf(IEnumerable<EntityChoice> entities, IReadOnlyList<(string Id, string Name, IReadOnlyList<string> Entities)>? areas, string roomsProblem = "")
+    {
+        var roomOf = new Dictionary<string, (string Id, string Name)>(StringComparer.Ordinal);
+        foreach (var (id, name, members) in areas ?? [])
+        {
+            foreach (var member in members)
+            {
+                roomOf.TryAdd(member, (id, name));
+            }
+        }
+
+        var all = entities
+            .Select(entity => roomOf.TryGetValue(entity.EntityId, out var room) ? entity with { AreaId = room.Id, Area = room.Name } : entity)
+            .OrderBy(entity => entity.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(entity => entity.EntityId, StringComparer.Ordinal)
+            .ToList();
+        var rooms = (areas ?? [])
+            .Select(area => new RoomChoice(area.Id, area.Name, all.Where(entity => entity.AreaId == area.Id).OrderBy(entity => Order(entity.Domain)).ThenBy(entity => entity.Name, StringComparer.CurrentCultureIgnoreCase).ToList()))
+            .OrderBy(room => room.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        return new HomeAssistantCatalog { Entities = all, Rooms = rooms, RoomsProblem = areas is null ? roomsProblem : "", Loaded = AppClock.UtcNow };
+    }
+
+    /// <summary>Keeps a catalog for a data source (the snapshots give theirs, no source is asked).</summary>
+    public static void Remember(Guid connectionId, HomeAssistantCatalog catalog)
+    {
+        lock (Catalogs)
+        {
+            Catalogs[connectionId] = catalog;
+        }
+    }
+
+    /// <summary>The kind of an entity by its domain (the filter chips of the picker).</summary>
+    public static EntityType KindOf(string domain) => domain switch
+    {
+        "light" => EntityType.Light,
+        "switch" or "input_boolean" or "fan" or "lock" or "siren" or "automation" or "button" or "input_button" => EntityType.Switch,
+        "sensor" or "binary_sensor" => EntityType.Sensor,
+        "climate" or "water_heater" or "humidifier" => EntityType.Climate,
+        "cover" or "valve" => EntityType.Cover,
+        "media_player" => EntityType.Media,
+        "person" or "device_tracker" => EntityType.Person,
+        _ => EntityType.Other,
+    };
+
+    /// <summary>How many entities of each kind there are (every kind, zero included).</summary>
+    public static IReadOnlyDictionary<EntityType, int> KindCounts(IEnumerable<EntityChoice> entities)
+    {
+        var counts = Enum.GetValues<EntityType>().ToDictionary(kind => kind, _ => 0);
+        foreach (var entity in entities)
+        {
+            counts[KindOf(entity.Domain)]++;
+        }
+
+        return counts;
+    }
+
+    /// <summary>
+    /// Whether an entity fits the search: every word of it (in any order) is part of its name, its id or its room – "wohn licht" finds
+    /// "Wohnzimmer Licht" and "Deckenlicht" in the room "Wohnzimmer". Case does not matter, nor "ü" against "ue".
+    /// </summary>
+    public static bool Matches(EntityChoice entity, string? search)
+    {
+        var words = (search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (words.Length == 0)
+        {
+            return true;
+        }
+
+        var haystack = Fold($"{entity.Name} {entity.EntityId} {entity.Area}");
+        return words.All(word => haystack.Contains(Fold(word), StringComparison.Ordinal));
+    }
+
+    /// <summary>Whether a room fits the search: every word is part of its name or of the name of something in it.</summary>
+    public static bool Matches(RoomChoice room, string? search)
+    {
+        var words = (search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var haystack = Fold($"{room.Name} {room.Id} {string.Join(' ', room.Entities.Select(entity => entity.Name))}");
+        return words.All(word => haystack.Contains(Fold(word), StringComparison.Ordinal));
+    }
+
+    /// <summary>The entities that fit the search, of a kind (null: every kind) and in a room (null: every room, "": those in none).</summary>
+    public static IReadOnlyList<EntityChoice> Filter(IEnumerable<EntityChoice> entities, string? search, EntityType? kind = null, string? areaId = null) =>
+        entities.Where(entity => (kind is null || KindOf(entity.Domain) == kind) && (areaId is null || entity.AreaId == areaId) && Matches(entity, search)).ToList();
+
+    /// <summary>The entities under their rooms: the rooms by name, within a room what one switches first, the entities in no room last ("Ohne Raum").</summary>
+    public static IReadOnlyList<EntityGroup> Group(IEnumerable<EntityChoice> entities) =>
+        entities
+            .GroupBy(entity => (entity.AreaId, entity.Area))
+            .OrderBy(group => group.Key.AreaId.Length == 0)
+            .ThenBy(group => group.Key.Area, StringComparer.CurrentCultureIgnoreCase)
+            .Select(group => new EntityGroup(group.Key.AreaId, group.Key.AreaId.Length == 0 ? "Ohne Raum" : group.Key.Area,
+                group.OrderBy(entity => Order(entity.Domain)).ThenBy(entity => entity.Name, StringComparer.CurrentCultureIgnoreCase).ToList()))
+            .ToList();
+
+    /// <summary>The domains present with how many entities each has, the most first (Count: the domain to count).</summary>
+    public static IReadOnlyList<DomainChoice> Domains(IEnumerable<EntityChoice> entities) =>
+        entities.GroupBy(entity => entity.Domain)
+            .Select(group => new DomainChoice(group.Key, group.Count()))
+            .OrderByDescending(choice => choice.Count)
+            .ThenBy(choice => choice.Domain, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>The states the entities of a domain have now, the most frequent first (Count: the state to count).</summary>
+    public static IReadOnlyList<StateChoice> States(IEnumerable<EntityChoice> entities, string domain) =>
+        entities.Where(entity => entity.Domain == domain.Trim() && entity.State.Length > 0)
+            .GroupBy(entity => entity.State)
+            .Select(group => new StateChoice(group.Key, group.Count()))
+            .OrderByDescending(choice => choice.Count)
+            .ThenBy(choice => choice.State, StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>The state of an entity in words, with its unit: "21,5 °C", "an", "nicht verfügbar" – a thermostat with the temperature in the room ("heizt · 21,5 °C").</summary>
+    public static string StateText(EntityChoice entity)
+    {
+        if (JsonPath.PlainNumber(entity.State) is { } number)
+        {
+            var dot = entity.State.IndexOf('.', StringComparison.Ordinal);
+            var decimals = dot < 0 ? 0 : Math.Min(2, entity.State.Length - dot - 1);
+            return $"{WidgetFormat.Number(number, decimals)} {entity.Unit}".Trim();
+        }
+
+        var word = $"{WidgetSources.StateWord(entity.State)} {entity.Unit}".Trim();
+        return entity.Domain == "climate" && JsonPath.PlainNumber(AttributeOf(entity, "current_temperature")) is { } current
+            ? $"{word} · {WidgetFormat.Number(current, 1)} °C"
+            : word;
+    }
+
+    /// <summary>Whether an entity is on (a light, a switch, a heating thermostat, a playing player, an open cover).</summary>
+    public static bool IsOn(EntityChoice entity) => new EntityState { EntityId = entity.EntityId, State = entity.State }.IsOn;
+
+    /// <summary>What is in a room in a few words: "4 Lichter, 2 an · 21,5 °C" (lights, the temperature measured there, else how many things).</summary>
+    public static string RoomSummary(RoomChoice room)
+    {
+        var parts = new List<string>();
+        var lights = room.Entities.Where(entity => entity.Domain == "light").ToList();
+        if (lights.Count > 0)
+        {
+            var on = lights.Count(IsOn);
+            parts.Add(lights.Count == 1 ? $"1 Licht, {(on == 1 ? "an" : "aus")}" : $"{lights.Count} Lichter, {on} an");
+        }
+
+        var temperature = room.Entities
+            .Where(entity => entity.Domain == "sensor" && AttributeOf(entity, "device_class") == "temperature")
+            .Select(entity => JsonPath.PlainNumber(entity.State)).FirstOrDefault(number => number is not null)
+            ?? room.Entities.Where(entity => entity.Domain == "climate").Select(entity => JsonPath.PlainNumber(AttributeOf(entity, "current_temperature"))).FirstOrDefault(number => number is not null);
+        if (temperature is { } celsius)
+        {
+            parts.Add($"{WidgetFormat.Number(celsius, 1)} °C");
+        }
+
+        if (parts.Count == 0)
+        {
+            parts.Add(room.Entities.Count == 0 ? "leer" : room.Entities.Count == 1 ? "1 Gerät" : $"{room.Entities.Count} Geräte");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>The value of an attribute of an entity as text, empty when it has none.</summary>
+    public static string AttributeOf(EntityChoice entity, string name) => entity.Attributes.FirstOrDefault(attribute => attribute.Name == name)?.Value ?? "";
+
+    /// <summary>The rooms with the entities in them, in one template call: [{"id": …, "name": …, "entities": […]}, …].</summary>
+    internal const string AreasTemplate =
+        "{% set ns = namespace(rooms=[]) %}{% for area in areas() %}{% set ns.rooms = ns.rooms + [{\"id\": area, \"name\": area_name(area), \"entities\": area_entities(area)}] %}{% endfor %}{{ ns.rooms | tojson }}";
+
+    /// <summary>The answer of <see cref="AreasTemplate"/>; an answer that is no list gives no rooms.</summary>
+    internal static IReadOnlyList<(string Id, string Name, IReadOnlyList<string> Entities)> ParseAreas(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json.Trim().Length > 0 ? json : "[]");
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return [];
+            }
+
+            return document.RootElement.EnumerateArray()
+                .Where(area => area.ValueKind == JsonValueKind.Object)
+                .Select(area =>
+                {
+                    var id = area.TryGetProperty("id", out var found) ? JsonPath.TextOf(found) : "";
+                    var name = area.TryGetProperty("name", out var named) ? JsonPath.TextOf(named) : "";
+                    IReadOnlyList<string> members = area.TryGetProperty("entities", out var list) && list.ValueKind == JsonValueKind.Array
+                        ? list.EnumerateArray().Select(JsonPath.TextOf).Where(text => text.Length > 0).ToList()
+                        : [];
+                    return (id, name.Length > 0 ? name : id, members);
+                })
+                .Where(area => area.id.Length > 0)
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Catalogs)
+        {
+            Catalogs.Clear();
+            Loading.Clear();
+        }
+    }
+
+    /// <summary>An entity of the answer of /api/states as a choice.</summary>
+    private static EntityChoice ChoiceOf(JsonElement state)
+    {
+        var id = state.TryGetProperty("entity_id", out var found) ? found.GetString() ?? "" : "";
+        var attributes = state.TryGetProperty("attributes", out var all) && all.ValueKind == JsonValueKind.Object
+            ? all.EnumerateObject().Where(attribute => attribute.Name != "friendly_name")
+                .Select(attribute => new EntityAttribute(attribute.Name, JsonPath.TextOf(attribute.Value)))
+                .OrderBy(attribute => attribute.Name, StringComparer.Ordinal).ToList()
+            : [];
+        return new EntityChoice(id, NameOf(state))
+        {
+            State = state.TryGetProperty("state", out var raw) && raw.ValueKind == JsonValueKind.String ? raw.GetString() ?? "" : "",
+            Unit = attributes.FirstOrDefault(attribute => attribute.Name == "unit_of_measurement")?.Value ?? "",
+            Attributes = attributes,
+        };
+    }
+
+    /// <summary>Text to search in: lower case, umlauts as two letters ("Küche" → "kueche"), "_" as a space.</summary>
+    private static string Fold(string text) => text.ToLowerInvariant()
+        .Replace("ä", "ae", StringComparison.Ordinal).Replace("ö", "oe", StringComparison.Ordinal).Replace("ü", "ue", StringComparison.Ordinal)
+        .Replace("ß", "ss", StringComparison.Ordinal).Replace('_', ' ');
 
     /// <summary>
     /// A dashboard of Home Assistant in ThixBar's own window: its address ("lovelace/0" below the data source, empty: the overview) and the script

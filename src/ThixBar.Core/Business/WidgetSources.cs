@@ -51,7 +51,12 @@ public static class WidgetSources
     internal static Func<string, long?>? PingForTests { get; set; }
 
     /// <summary>Tests: forget the rooms asked for.</summary>
-    internal static void ResetForTests() => AreaCache.Clear();
+    internal static void ResetForTests()
+    {
+        AreaCache.Clear();
+        HomeAssistantEntities.ResetForTests();
+        EnergyDashboard.ResetForTests();
+    }
 
     private static async Task<ValueResult> ReadValueAsync(ReadContext context, WidgetValue value, CancellationToken cancellationToken)
     {
@@ -245,6 +250,8 @@ public static class WidgetSources
                 return [new SourceValue { Value = sum, Unit = unit, Icon = "zap", DefaultFormat = "{value} {unit}", DefaultDecimals = Math.Abs(sum) < 10 ? 2 : 0, Details = sumDetails, Entities = entities }];
             case HomeAssistantMode.Area:
                 return [await ReadAreaAsync(context, connection, token, options.Area, cancellationToken)];
+            case HomeAssistantMode.Energy:
+                return await context.OnceAsync($"energy:{connection.Id:N}", () => EnergyDashboard.ReadAsync(connection, token, cancellationToken));
             default:
                 var entityState = await EntityAsync(context, connection, token, options.Entities[0], cancellationToken);
                 return [EntityValue(connection.Id, entityState, options.Attribute)];

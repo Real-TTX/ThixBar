@@ -2,6 +2,7 @@ using System.Text.Json;
 using ThixBar.Core.Business;
 using ThixBar.Core.Infrastructure;
 using ThixBar.Core.Models;
+using ThixBar.Core.Platform.Windows;
 using static ThixBar.Tests.Inputs;
 
 namespace ThixBar.Tests;
@@ -450,13 +451,335 @@ public sealed class CoreTests : IDisposable
         Assert.Contains(new ReadingDetail("Luftfeuchte", "48 %"), room.Details);
         Assert.Equal("Den Raum „Keller“ gibt es in Home Assistant nicht – oder ihm ist nichts zugeordnet.",
             (await Read(null, HomeAssistant(home.Id, new() { Mode = HomeAssistantMode.Area, Area = "Keller" }))).Error);
-        Assert.Equal(["Küche", "Wohnzimmer"], await HomeAssistantEntities.AreasAsync(home.Id));
-        Assert.Contains(new EntityChoice("light.wohnzimmer", "Wohnzimmer Licht"), await HomeAssistantEntities.ListAsync(home.Id));
+        Assert.Equal(["Küche", "Wohnzimmer"], (await HomeAssistantEntities.CatalogAsync(home.Id)).Rooms.Select(room => room.Name));
+        Assert.Contains(await HomeAssistantEntities.ListAsync(home.Id), choice => choice is { EntityId: "light.wohnzimmer", Name: "Wohnzimmer Licht" });
         Assert.All(_data.Server.Requests, request => Assert.Equal($"Bearer {FakeServer.HomeAssistantToken}", request.Authorization));
 
         // the token went from this computer: the widget says so
         ConnectionService.Update(home.Id, ConnectionService.ToInput(home) with { Secret = "falsch" });
         Assert.Equal("Home Assistant lehnt das Zugriffstoken ab (abgelaufen oder gelöscht?).", (await Read(null, Entity(home.Id, "light.bad"))).Error);
+    }
+
+    [Fact]
+    public async Task The_picker_of_home_assistant_knows_every_entity_with_state_room_and_attributes_and_finds_them_by_words()
+    {
+        var home = _data.AddHomeAssistant();
+        _data.Server.Requests.Clear();
+        var catalog = await HomeAssistantEntities.CatalogAsync(home.Id);
+
+        // one call for the states, one template for every room with its entities
+        Assert.Equal(["/api/states", "/api/template"], _data.Server.Requests.Select(request => request.Path));
+        Assert.Equal("", catalog.RoomsProblem);
+        Assert.Equal(_data.Server.States.Count, catalog.Entities.Count);
+        var temperature = catalog.Find("sensor.wohnzimmer_temperatur")!;
+        Assert.Equal(("Wohnzimmer Temperatur", "sensor", "21.5", "°C", "wohnzimmer", "Wohnzimmer"),
+            (temperature.Name, temperature.Domain, temperature.State, temperature.Unit, temperature.AreaId, temperature.Area));
+        Assert.Equal("21,5 °C", HomeAssistantEntities.StateText(temperature));
+        Assert.Equal("an", HomeAssistantEntities.StateText(catalog.Find("light.kueche")!));
+        Assert.Equal("nicht verfügbar", HomeAssistantEntities.StateText(catalog.Find("switch.kaffee")!));
+        Assert.Equal("heizt · 21,5 °C", HomeAssistantEntities.StateText(catalog.Find("climate.wohnzimmer")!));
+        Assert.Equal(("Küche", "kueche"), (catalog.Find("light.kueche")!.Area, catalog.Find("light.kueche")!.AreaId));
+        Assert.Equal("", catalog.Find("light.flur")!.Area);
+        Assert.Contains(new EntityAttribute("current_temperature", "21.5"), catalog.Find("climate.wohnzimmer")!.Attributes);
+        Assert.DoesNotContain(catalog.Find("climate.wohnzimmer")!.Attributes, attribute => attribute.Name == "friendly_name");
+
+        // the rooms: by name, what one switches first, with a summary of what is in them
+        Assert.Equal(["Küche", "Wohnzimmer"], catalog.Rooms.Select(room => room.Name));
+        var living = catalog.FindRoom("wohnzimmer")!;
+        Assert.Equal(["light.wohnzimmer", "climate.wohnzimmer", "sensor.wohnzimmer_luftfeuchte", "sensor.wohnzimmer_temperatur"], living.Entities.Select(entity => entity.EntityId));
+        Assert.Equal("1 Licht, an · 21,5 °C", HomeAssistantEntities.RoomSummary(living));
+        Assert.Equal("1 Licht, an", HomeAssistantEntities.RoomSummary(catalog.FindRoom("Küche")!));
+
+        // kept: asked again only with "Neu laden"
+        _data.Server.Requests.Clear();
+        Assert.Same(catalog, await HomeAssistantEntities.CatalogAsync(home.Id));
+        Assert.Empty(_data.Server.Requests);
+        Assert.NotSame(catalog, await HomeAssistantEntities.CatalogAsync(home.Id, reload: true));
+        Assert.Equal(2, _data.Server.Requests.Count);
+
+        // kinds and their counts, the domains and the states seen in them (Count)
+        var kinds = HomeAssistantEntities.KindCounts(catalog.Entities);
+        Assert.Equal((4, 1, 4, 1, 0), (kinds[EntityType.Light], kinds[EntityType.Switch], kinds[EntityType.Sensor], kinds[EntityType.Climate], kinds[EntityType.Cover]));
+        Assert.Equal(catalog.Entities.Count, kinds.Values.Sum());
+        Assert.Equal(EntityType.Media, HomeAssistantEntities.KindOf("media_player"));
+        Assert.Equal(EntityType.Other, HomeAssistantEntities.KindOf("weather"));
+        Assert.Equal([new DomainChoice("light", 4), new DomainChoice("sensor", 4), new DomainChoice("climate", 1), new DomainChoice("switch", 1)], HomeAssistantEntities.Domains(catalog.Entities));
+        Assert.Equal([new StateChoice("on", 3), new StateChoice("off", 1)], HomeAssistantEntities.States(catalog.Entities, "light"));
+
+        // the search: every word, in any order, in the name, the id or the room; umlauts either way
+        Assert.Equal(["light.wohnzimmer"], HomeAssistantEntities.Filter(catalog.Entities, "licht wohn").Select(entity => entity.EntityId));
+        Assert.Equal(["light.kueche"], HomeAssistantEntities.Filter(catalog.Entities, "KÜCHE").Select(entity => entity.EntityId));
+        Assert.Equal(["light.kueche"], HomeAssistantEntities.Filter(catalog.Entities, "kueche light").Select(entity => entity.EntityId));
+        Assert.Equal(["Heizung"], HomeAssistantEntities.Filter(catalog.Entities, "wohnzimmer heiz").Select(entity => entity.Name));
+        Assert.Empty(HomeAssistantEntities.Filter(catalog.Entities, "wohnzimmer bad"));
+        Assert.Equal(2, HomeAssistantEntities.Filter(catalog.Entities, "wohnzimmer", EntityType.Sensor).Count);
+        Assert.Equal(["light.bad", "light.flur"], HomeAssistantEntities.Filter(catalog.Entities, "", EntityType.Light, areaId: "").Select(entity => entity.EntityId).Order());
+        Assert.True(HomeAssistantEntities.Matches(living, "heizung"));
+        Assert.False(HomeAssistantEntities.Matches(living, "küche"));
+
+        // grouped by room, those in no room last
+        var groups = HomeAssistantEntities.Group(catalog.Entities);
+        Assert.Equal(["Küche", "Wohnzimmer", "Ohne Raum"], groups.Select(group => group.Name));
+        Assert.Equal(catalog.Entities.Count, groups.Sum(group => group.Entities.Count));
+        Assert.Equal("light.bad", groups[^1].Entities[0].EntityId);
+    }
+
+    [Fact]
+    public async Task Without_the_template_api_the_picker_has_every_entity_and_says_why_it_has_no_rooms()
+    {
+        var home = _data.AddHomeAssistant();
+        _data.Server.TemplatesForbidden = true;
+        var catalog = await HomeAssistantEntities.CatalogAsync(home.Id);
+        Assert.Equal(_data.Server.States.Count, catalog.Entities.Count);
+        Assert.Empty(catalog.Rooms);
+        Assert.All(catalog.Entities, entity => Assert.Equal("", entity.Area));
+        Assert.StartsWith("Ohne Räume: ", catalog.RoomsProblem);
+        Assert.Contains("Administrator", catalog.RoomsProblem);
+        Assert.Equal(["Ohne Raum"], HomeAssistantEntities.Group(catalog.Entities).Select(group => group.Name));
+        Assert.Equal("leer", HomeAssistantEntities.RoomSummary(new RoomChoice("keller", "Keller", [])));
+
+        // the states themselves failing is an error at the data source
+        ConnectionService.Update(home.Id, ConnectionService.ToInput(home) with { Secret = "falsch" });
+        var error = await Assert.ThrowsAsync<BusinessException>(() => HomeAssistantEntities.CatalogAsync(home.Id, reload: true));
+        Assert.Equal("Connection", error.Field);
+    }
+
+    [Fact]
+    public async Task The_energy_dashboard_of_home_assistant_becomes_a_widget_with_nothing_to_set_up()
+    {
+        _data.AddHomeAssistant();
+        var widget = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        var reading = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(WidgetStatus.Ok, reading.Status);
+
+        // what the dashboard is set up with, nothing chosen here: the home, the sun, the grid (into it is below zero), the battery's charge
+        Assert.Equal(["Haus", "Solar", "Netz", "Akku"], reading.Values.Select(value => value.Label));
+        Assert.Equal([1.2, 3.4, -1.8, 76], reading.Values.Select(value => Math.Round(value.Number!.Value, 2)));
+        Assert.Equal("1,20 kW 3,40 kW -1,80 kW 76 %", reading.Text);
+        Assert.Equal([WidgetColor.Accent, WidgetColor.Amber, WidgetColor.Violet, WidgetColor.Teal], reading.Values.Select(value => value.Color));
+
+        // now: the sun feeds the home (1,2 kW), the battery (0,4 kW) and the grid (1,8 kW)
+        var flow = reading.Energy!;
+        Assert.True(flow is { HasGrid: true, HasSolar: true, HasBattery: true, HasLive: true, HasToday: true });
+        double Round(double value) => Math.Round(value, 2);
+        Assert.Equal((1.2, 0.4, 1.8, 0.0), (Round(flow.Now.SolarToHome), Round(flow.Now.SolarToBattery), Round(flow.Now.SolarToGrid), flow.Now.GridToHome));
+
+        // today: the statistics worked out hour by hour like Home Assistant's dashboard
+        var today = flow.Today;
+        Assert.Equal((3.0, 1.7, 0.5, 1.0, 1.7, 0.3, 0.2), (Round(today.Solar), Round(today.Home), Round(today.GridToHome), Round(today.SolarToHome), Round(today.SolarToGrid), Round(today.SolarToBattery), Round(today.BatteryToHome)));
+        Assert.Contains(new ReadingDetail("Autarkie heute", "71 %"), reading.Details);
+        Assert.Contains(new ReadingDetail("Verbrauch heute", "1,70 kWh"), reading.Details);
+        Assert.Equal((76.0, 0.8, "m³"), (flow.BatteryLevel!.Value, Round(flow.GasToday!.Value), flow.GasUnit));
+        var washer = flow.Devices.Single();
+        Assert.Equal(("Waschmaschine", 0.31, 0.9), (washer.Name, Round(washer.Power!.Value), Round(washer.Today!.Value)));
+
+        // the dashboard and its statistics over the WebSocket API, once – the hours and the power curve together; the sensors in one template call
+        Assert.Equal(["energy/get_prefs", "recorder/statistics_during_period", "recorder/statistics_during_period"], _data.Server.Commands.Select(command => command["type"]!.GetValue<string>()));
+        var statistics = _data.Server.Commands[1];
+        Assert.Equal(("hour", "kWh"), (statistics["period"]!.GetValue<string>(), statistics["units"]!["energy"]!.GetValue<string>()));
+        Assert.Contains("sensor.waschmaschine_energie", statistics["statistic_ids"]!.AsArray().Select(id => id!.GetValue<string>()));
+        var curve = _data.Server.Commands[2];
+        Assert.Equal(("5minute", "mean", "kW"), (curve["period"]!.GetValue<string>(), curve["types"]![0]!.GetValue<string>(), curve["units"]!["power"]!.GetValue<string>()));
+        Assert.Equal(["sensor.netz_leistung", "sensor.solar_leistung", "sensor.akku_leistung", "sensor.akku_ladung"], curve["statistic_ids"]!.AsArray().Select(id => id!.GetValue<string>()));
+        Assert.Equal((statistics["start_time"]!.GetValue<string>(), statistics["end_time"]!.GetValue<string>()), (curve["start_time"]!.GetValue<string>(), curve["end_time"]!.GetValue<string>()));
+        _data.Server.Requests.Clear();
+        await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(3, _data.Server.Commands.Count);
+        Assert.Equal(["/api/template"], _data.Server.Requests.Select(request => request.Path));
+    }
+
+    [Fact]
+    public async Task The_flows_of_energy_are_worked_out_like_home_assistant_does_also_for_older_and_unset_dashboards()
+    {
+        // at night the grid charges the battery: what the home does not need goes into it
+        var night = EnergyDashboard.Split(solar: 0, fromGrid: 3, toGrid: 0, fromBattery: 0, toBattery: 2);
+        Assert.Equal((1.0, 2.0, 1.0), (night.Home, night.GridToBattery, night.GridToHome));
+        // in the evening the battery feeds the home, the rest comes from the grid
+        var evening = EnergyDashboard.Split(0, 0.5, 0, 1.5, 0);
+        Assert.Equal((2.0, 1.5, 0.5), (evening.Home, evening.BatteryToHome, evening.GridToHome));
+        // a measured home wins over what comes in less what goes out
+        var measured = EnergyDashboard.Split(2, 0, 1, 0, 0, home: 0.9);
+        Assert.Equal((0.9, 0.9, 1.0), (measured.Home, measured.SolarToHome, measured.SolarToGrid));
+        Assert.Null(EnergyDashboard.SelfSufficiency(new EnergyFigures()));
+        Assert.Equal(0.75, EnergyDashboard.SelfSufficiency(EnergyDashboard.Split(3, 1, 0, 0, 0)));
+        // self-sufficiency like Home Assistant's gauge: 1 − import / use (the grid charging the battery counts too)
+        Assert.Equal(0.0, EnergyDashboard.SelfSufficiency(EnergyDashboard.Split(0, 3, 0, 0, 2)));
+        // a battery measured per direction keeps its measured flows: 2 from the grid into it, the sun for the home
+        var direct = EnergyDashboard.Split(1, 2, 0, 0, 0, null, new EnergyDashboard.BatteryFlows(FromGrid: 2, FromSolar: 0, ToHome: 0, ToGrid: 0));
+        Assert.Equal((2.0, 1.0, 0.0, 1.0, 2.0), (direct.GridToBattery, direct.SolarToHome, direct.GridToHome, direct.Home, direct.BatteryIn));
+
+        // power in kW whatever the sensor says
+        Assert.Equal(0.83, EnergyDashboard.Kilowatts(new("830", "W", "")));
+        Assert.Equal(1.2, EnergyDashboard.Kilowatts(new("1.2", "kW", "")));
+        Assert.Equal(2000, EnergyDashboard.Kilowatts(new("2", "MW", "")));
+        Assert.Null(EnergyDashboard.Kilowatts(new("unavailable", "W", "")));
+
+        // Home Assistant before 2026.3 (one grid with flow_from / flow_to / power) and a battery measured per direction (2026.12)
+        var older = EnergyDashboard.ParsePrefs(JsonDocument.Parse("""
+            {"energy_sources":[
+              {"type":"grid","flow_from":[{"stat_energy_from":"sensor.a"},{"stat_energy_from":"sensor.b"}],"flow_to":[{"stat_energy_to":"sensor.c"}],"power":[{"stat_rate":"sensor.p"}],"cost_adjustment_day":0},
+              {"type":"battery","stat_energy_to_home":"sensor.out_home","stat_energy_to_grid":"sensor.out_grid","stat_energy_from_grid":"sensor.in_grid","stat_energy_from_solar":"sensor.in_sun","power_config":{"stat_rate_to_home":"sensor.x"}},
+              {"type":"home","stat_energy_to":"sensor.home","stat_rate":"sensor.home_power"}],
+             "device_consumption":[{"stat_consumption":"sensor.d"},{"stat_consumption":"sensor.d"}]}
+            """).RootElement);
+        Assert.Equal(["sensor.a", "sensor.b"], older.GridImport);
+        Assert.Equal(["sensor.c"], older.GridExport);
+        Assert.Equal(["sensor.p"], older.GridPower);
+        Assert.Equal(["sensor.out_home"], older.BatteryToHome);
+        Assert.Equal(["sensor.out_grid"], older.BatteryToGrid);
+        Assert.Equal(["sensor.in_grid"], older.BatteryFromGrid);
+        Assert.Equal(["sensor.in_sun"], older.BatteryFromSolar);
+        Assert.Empty(older.BatteryOut);
+        Assert.True(older.HasBattery);
+        Assert.Equal(["sensor.home"], older.Home);
+        Assert.Equal(["sensor.home_power"], older.HomePower);
+        Assert.Single(older.Devices);
+
+        // without power sensors (before 2025.12): the energy of today
+        _data.AddHomeAssistant();
+        var widget = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        _data.Server.EnergyPrefs = """
+            {"energy_sources":[{"type":"grid","flow_from":[{"stat_energy_from":"sensor.netz_bezug"}],"flow_to":[{"stat_energy_to":"sensor.netz_einspeisung"}],"cost_adjustment_day":0},
+              {"type":"solar","stat_energy_from":"sensor.solar_energie"}],"device_consumption":[]}
+            """;
+        var today = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(["Haus", "Solar", "Netz"], today.Values.Select(value => value.Label));
+        Assert.Equal(["kWh", "kWh", "kWh"], today.Values.Select(value => value.Unit));
+        Assert.Equal([1.8, 3.0, -1.2], today.Values.Select(value => Math.Round(value.Number!.Value, 2)));
+        Assert.False(today.Energy!.HasLive);
+        Assert.Contains(today.Details, detail => detail.Label == "Leistung jetzt");
+
+        // only a device has a power sensor: still the energy of today (a device does not make "now")
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyPrefs = """
+            {"energy_sources":[{"type":"grid","stat_energy_from":"sensor.netz_bezug","stat_energy_to":"sensor.netz_einspeisung"}],
+             "device_consumption":[{"stat_consumption":"sensor.waschmaschine_energie","stat_rate":"sensor.waschmaschine_leistung","name":"Waschmaschine"}]}
+            """;
+        var devices = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.False(devices.Energy!.HasLive);
+        Assert.Equal(["kWh", "kWh"], devices.Values.Select(value => value.Unit));
+        Assert.Equal(0.31, Math.Round(devices.Energy.Devices.Single().Power!.Value, 2));
+
+        // a token that is not an administrator's (no template API): the sensors one by one
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyPrefs = """{"energy_sources":[{"type":"solar","stat_energy_from":"sensor.solar_energie","stat_rate":"sensor.solar_leistung"}]}""";
+        _data.Server.TemplatesForbidden = true;
+        var limited = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(3.4, limited.Values.Single(value => value.Label == "Solar").Number);
+        Assert.True(limited.Energy!.HasLive);
+        _data.Server.TemplatesForbidden = false;
+
+        // no power sensors and the statistics fail: the reason instead of zeros
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyPrefs = """{"energy_sources":[{"type":"solar","stat_energy_from":"sensor.solar_energie"}]}""";
+        _data.Server.StatisticsFail = true;
+        Assert.Equal("Die Statistik des Energie-Dashboards konnte nicht gelesen werden: Home Assistant: Recorder is busy", (await WidgetEngine.ReadOnceAsync(widget)).Error);
+        _data.Server.StatisticsFail = false;
+        Assert.Equal(WidgetStatus.Ok, (await WidgetEngine.ReadOnceAsync(widget)).Status);
+
+        // not set up in Home Assistant: the widget says where to do it
+        EnergyDashboard.ResetForTests();
+        _data.Server.EnergyMissing = true;
+        Assert.Equal("Das Energie-Dashboard ist in Home Assistant noch nicht eingerichtet (Einstellungen › Dashboards › Energie).", (await WidgetEngine.ReadOnceAsync(widget)).Error);
+
+        // the look "Energiefluss" needs a value of the energy dashboard
+        Assert.Equal("Visual", Assert.Throws<BusinessException>(() => WidgetService.Create(Widget("CPU") with { Look = new() { Visual = WidgetVisual.Flow } })).Field);
+    }
+
+    [Fact]
+    public async Task The_course_of_the_day_is_a_power_curve_every_five_minutes_and_the_energy_of_every_hour_with_its_key_figures()
+    {
+        var prefs = EnergyDashboard.ParsePrefs(JsonDocument.Parse("""
+            {"energy_sources":[
+              {"type":"grid","stat_energy_from":"sensor.bezug","stat_energy_to":"sensor.einspeisung","stat_rate":"sensor.netz"},
+              {"type":"solar","stat_energy_from":"sensor.pv","stat_rate":"sensor.pv_leistung"},
+              {"type":"solar","stat_energy_from":"sensor.pv2","stat_rate":"sensor.pv2_leistung"},
+              {"type":"battery","stat_energy_from":"sensor.entladen","stat_energy_to":"sensor.geladen","stat_rate":"sensor.akku","stat_soc":"sensor.soc"}]}
+            """).RootElement);
+        Assert.Equal(["sensor.netz", "sensor.pv_leistung", "sensor.pv2_leistung", "sensor.akku", "sensor.soc"], EnergyDashboard.CurveSensors(prefs));
+
+        // the curve: milliseconds and (older Home Assistant) text, a mean that is null, a sensor without a row, a time with nothing known, a row
+        // without a start, a statistic that is no list – in time order, whatever the order of the answer
+        var at = new DateTimeOffset(new DateTime(2026, 6, 1, 14, 35, 0, DateTimeKind.Local));
+        long Ms(int minutes) => at.AddMinutes(minutes).ToUnixTimeMilliseconds();
+        var asText = at.AddMinutes(5).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "+00:00";
+        var curve = EnergyDashboard.ParseCurve(prefs, JsonDocument.Parse($$"""
+            {"sensor.pv_leistung":[{"start":{{Ms(10)}},"mean":null},{"start":{{Ms(0)}},"mean":3.0},{"start":"{{asText}}","mean":2.5}],
+             "sensor.pv2_leistung":[{"start":{{Ms(0)}},"mean":0.41},{"start":{{Ms(10)}},"mean":-0.01}],
+             "sensor.netz":[{"start":{{Ms(0)}},"mean":-2.2},{"start":{{Ms(5)}},"mean":0.6},{"start":{{Ms(10)}},"mean":0.8},{"start":{{Ms(20)}},"mean":-1.0}],
+             "sensor.akku":[{"start":{{Ms(0)}},"mean":-0.39},{"start":{{Ms(5)}},"mean":0.5},{"mean":1}],
+             "sensor.soc":[{"start":{{Ms(0)}},"mean":76},{"start":{{Ms(5)}},"mean":76.4}],
+             "sensor.anderes":[{"start":{{Ms(15)}},"mean":5}],
+             "sensor.kaputt":"none"}
+            """).RootElement);
+        Assert.Equal([at, at.AddMinutes(5), at.AddMinutes(10), at.AddMinutes(20)], curve.Select(point => point.Time));
+        double? Round(double? value) => value is { } number ? Math.Round(number, 2) : null;
+        // the home: what the sun, the grid and the battery give (never below zero); the sun never below zero; the charge where it is known
+        Assert.Equal([0.82, 3.6, 0.8, 0.0], curve.Select(point => Round(point.Home)));
+        Assert.Equal([3.41, 2.5, 0.0, null], curve.Select(point => Round(point.Solar)));
+        Assert.Equal([-2.2, 0.6, 0.8, -1.0], curve.Select(point => Round(point.Grid)));
+        Assert.Equal([-0.39, 0.5, null, null], curve.Select(point => Round(point.Battery)));
+        Assert.Equal([76, 76.4, null, null], curve.Select(point => point.BatteryLevel));
+        Assert.Equal("14:35 · Solar 3,41 kW · Haus 0,82 kW · Einspeisung 2,20 kW · Akku lädt 0,39 kW · Ladestand 76 %", EnergyDashboard.PointText(curve[0]));
+        Assert.Equal("14:40 · Solar 2,50 kW · Haus 3,60 kW · Bezug 0,60 kW · Akku entlädt 0,50 kW · Ladestand 76 %", EnergyDashboard.PointText(curve[1]));
+        Assert.Empty(EnergyDashboard.ParseCurve(prefs, default));
+
+        // a home measured by its own power sensor is taken as it is
+        var measured = EnergyDashboard.ParsePrefs(JsonDocument.Parse("""
+            {"energy_sources":[{"type":"solar","stat_energy_from":"sensor.pv","stat_rate":"sensor.pv_leistung"},{"type":"home","stat_rate":"sensor.haus"}]}
+            """).RootElement);
+        var home = EnergyDashboard.ParseCurve(measured, JsonDocument.Parse($$"""
+            {"sensor.pv_leistung":[{"start":{{Ms(0)}},"mean":3.0},{"start":{{Ms(5)}},"mean":2.0}],"sensor.haus":[{"start":{{Ms(0)}},"mean":0.7}]}
+            """).RootElement);
+        Assert.Equal([0.7, 2.0], home.Select(point => point.Home));
+
+        // the hours: kept one by one in time order (also given as text), added up for today
+        var thirteen = new DateTimeOffset(new DateTime(2026, 6, 1, 13, 0, 0, DateTimeKind.Local));
+        var fourteen = thirteen.AddHours(1).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + "+00:00";
+        var start = thirteen.ToUnixTimeMilliseconds();
+        var today = EnergyDashboard.ParseToday(prefs, JsonDocument.Parse($$"""
+            {"sensor.pv":[{"start":"{{fourteen}}","change":1.0},{"start":{{start}},"change":2.0}],
+             "sensor.bezug":[{"start":{{start}},"change":0.1},{"start":"{{fourteen}}","change":0.3}],
+             "sensor.einspeisung":[{"start":{{start}},"change":1.2},{"start":"{{fourteen}}","change":0}],
+             "sensor.geladen":[{"start":{{start}},"change":0.5},{"start":"{{fourteen}}","change":null}],
+             "sensor.entladen":[{"start":{{start}},"change":0},{"start":"{{fourteen}}","change":0.2}]}
+            """).RootElement);
+        Assert.Equal([thirteen, thirteen.AddHours(1)], today.Hours.Select(hour => hour.Start));
+        var first = today.Hours[0].Figures;
+        Assert.Equal((0.4, 0.3, 0.1, 1.2, 0.5), (Math.Round(first.Home, 2), Math.Round(first.SolarToHome, 2), Math.Round(first.GridToHome, 2), first.SolarToGrid, first.SolarToBattery));
+        Assert.Equal((3.0, 1.9), (today.Figures.Solar, Math.Round(today.Figures.Home, 2)));
+        Assert.Equal("13–14 Uhr · Verbrauch 0,40 kWh · aus Solar 0,30 kWh · aus dem Netz 0,10 kWh · Einspeisung 1,20 kWh · in den Akku 0,50 kWh", EnergyDashboard.HourText(today.Hours[0]));
+        Assert.Equal("14–15 Uhr · Verbrauch 1,50 kWh · aus Solar 1,00 kWh · aus dem Akku 0,20 kWh · aus dem Netz 0,30 kWh", EnergyDashboard.HourText(today.Hours[1]));
+        Assert.Null(EnergyDashboard.StartOf(JsonDocument.Parse("""{"start":"gestern"}""").RootElement));
+        Assert.Null(EnergyDashboard.StartOf(JsonDocument.Parse("""{"end":1000}""").RootElement));
+
+        // the key figures of today: only those that apply
+        Assert.Equal(0.6, Math.Round(EnergyDashboard.SelfConsumption(today.Figures)!.Value, 2));
+        Assert.Null(EnergyDashboard.SelfConsumption(new EnergyFigures()));
+        var flow = new EnergyFlow { HasGrid = true, HasSolar = true, HasBattery = true, HasToday = true, Today = today.Figures };
+        Assert.Equal(["Autarkie 79 %", "Eigenverbrauch 60 %", "Ertrag 3,00 kWh", "Bezug 0,40 kWh", "Einspeisung 1,20 kWh"], EnergyDashboard.TodayKpis(flow).Select(kpi => $"{kpi.Label} {kpi.Value}"));
+        Assert.Equal(["Autarkie", "Bezug", "Einspeisung"], EnergyDashboard.TodayKpis(flow with { HasSolar = false }).Select(kpi => kpi.Label));
+        Assert.Equal(["Eigenverbrauch", "Ertrag"], EnergyDashboard.TodayKpis(flow with { HasGrid = false }).Select(kpi => kpi.Label));
+        Assert.Empty(EnergyDashboard.TodayKpis(flow with { HasToday = false }));
+
+        // from Home Assistant: the curve and the hours of today with the widget's reading, from local midnight to the next
+        _data.AddHomeAssistant();
+        var widget = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("ha-energy-flow")!));
+        var day = (await WidgetEngine.ReadOnceAsync(widget)).Energy!.Day!;
+        Assert.Equal((new DateTimeOffset(AppClock.Today), new DateTimeOffset(AppClock.Today.AddDays(1))), (day.Start, day.End));
+        Assert.Equal(6, day.Curve.Count);
+        Assert.Equal([1.1, 1.2, 1.2, 1.2, 1.2, 1.2], day.Curve.Select(point => Math.Round(point.Home!.Value, 2)));
+        Assert.Equal([day.Start.AddHours(9), day.Start.AddHours(10)], day.Hours.Select(hour => hour.Start));
+
+        // a Home Assistant that refuses the curve still gives the hours
+        EnergyDashboard.ResetForTests();
+        _data.Server.CurveFail = true;
+        var refused = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal(WidgetStatus.Ok, refused.Status);
+        Assert.True(refused.Energy!.HasToday);
+        Assert.Empty(refused.Energy.Day!.Curve);
+        Assert.Equal(2, refused.Energy.Day.Hours.Count);
+        Assert.Equal("hour", _data.Server.Commands[^1]["period"]!.GetValue<string>());
     }
 
     [Fact]
@@ -846,6 +1169,85 @@ public sealed class CoreTests : IDisposable
         Assert.Equal((-1800, 120, "Maximized"), (SettingsService.Get().WindowX, SettingsService.Get().WindowY, SettingsService.Get().WindowMode));
         SettingsService.Remember(settings => settings with { WindowMode = "Minimized" });
         Assert.Equal("Normal", SettingsService.Get().WindowMode);
+    }
+
+    [Fact]
+    public void The_bar_keeps_clear_of_start_the_search_and_the_programs_in_the_task_bar()
+    {
+        // a task bar 1536 pixels wide, the notification area from 1327 – Windows 11 centred: Start, the search, six programs
+        var bar = new TaskbarInfo(0, 678, 1536, 726, TaskbarEdge.Bottom, 1327, IsAutoHide: false);
+        var items = TaskbarSpace.Merge([new(502, 547), new(549, 769), new(771, 815), new(815, 1035), new(800, 900)]);
+        Assert.Equal([new TaskbarSpan(502, 547), new TaskbarSpan(549, 769), new TaskbarSpan(771, 1035)], items);
+        Assert.Equal([new TaskbarSpan(8, 496), new TaskbarSpan(1041, 1319)], TaskbarSpace.Free(bar, items, 1));
+
+        // right: before the notification area, as far from it as wanted – where it fits
+        BarSpot Place(bool left, int wanted, int offset, IReadOnlyList<TaskbarSpan>? on = null) =>
+            TaskbarSpace.Place(bar, on ?? items, left, wanted, offset, minimum: 30, scaling: 1, useful: 150)!;
+        Assert.Equal(new BarSpot(1041, 1319, AlignRight: true, Anchor: 1319), Place(left: false, wanted: 200, offset: 0));
+        Assert.Equal(1119, Place(left: false, wanted: 200, offset: 0).XFor(200));
+        Assert.Equal(1069, Place(left: false, wanted: 200, offset: 50).XFor(200));
+        // dragged over the programs: the nearest free place instead
+        Assert.Equal(1041, Place(left: false, wanted: 200, offset: 250).XFor(200));
+        // too wide for the right: it stays on its side, the rest goes into "+n" – never jumping to the other side
+        var right = Place(left: false, wanted: 600, offset: 0);
+        Assert.Equal((1041, 1319), (right.Left, right.Right));
+        Assert.Equal(1119, right.XFor(200));
+        Assert.Equal(1041, right.XFor(700));
+        // its side has no room for even one widget (and "+n"): the nearest place that has
+        var crowded = TaskbarSpace.Merge([.. items, new(1060, 1250)]);
+        Assert.Equal((8, 496), (Place(left: false, wanted: 600, offset: 0, crowded).Left, Place(left: false, wanted: 600, offset: 0, crowded).Right));
+        // nowhere room for a widget: the widest place, for "+n" alone
+        var least = TaskbarSpace.Place(bar, items, left: false, wanted: 600, offset: 0, minimum: 30, scaling: 1, useful: 500)!;
+        Assert.Equal((8, 496), (least.Left, least.Right));
+        // the shown part stays where the person put it, as far as the place allows
+        Assert.Equal(238, Place(left: true, wanted: 600, offset: 230).XFor(200));
+        Assert.Equal(296, Place(left: true, wanted: 600, offset: 400).XFor(200));
+        // left: at the left end
+        Assert.Equal(new BarSpot(8, 496, AlignRight: false, Anchor: 8), Place(left: true, wanted: 200, offset: 0));
+        Assert.Equal(8, Place(left: true, wanted: 200, offset: 0).XFor(200));
+
+        // Windows 11 left-aligned (or Windows 10): Start and the programs from the left end – "left" goes right after the programs
+        var leftAligned = TaskbarSpace.Merge([new(12, 57), new(57, 400)]);
+        Assert.Equal(406, Place(left: true, wanted: 200, offset: 0, leftAligned).XFor(200));
+        // the widgets of Windows on the left of a centred task bar: "left" goes after them
+        Assert.Equal(166, Place(left: true, wanted: 200, offset: 0, [new(0, 160), .. items]).XFor(200));
+
+        // what the task bar shows is not known: where the setting says, as before
+        Assert.Equal(1089, TaskbarSpace.Place(bar, null, left: false, wanted: 200, offset: 30, minimum: 30, scaling: 1)!.XFor(200));
+        Assert.Equal(23, TaskbarSpace.Place(bar, null, left: true, wanted: 200, offset: 15, minimum: 30, scaling: 1)!.XFor(200));
+        // a full task bar: no room at all
+        Assert.Null(TaskbarSpace.Place(bar, [new(0, 1327)], left: false, wanted: 200, offset: 0, minimum: 30, scaling: 1));
+
+        // at 150 %: the distances grow with the screen
+        var scaled = new TaskbarInfo(0, 1008, 2304, 1080, TaskbarEdge.Bottom, 1990, IsAutoHide: false);
+        Assert.Equal((12, 1978), TaskbarSpace.Ends(scaled, 1.5));
+
+        // full screen: a window without a title bar covering the whole screen – not the desktop after Win+D, not a maximized window
+        var screen = new TaskbarSpan(0, 1920);
+        Assert.True(TaskbarSpace.IsFullScreen("Chrome_WidgetWin_1", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        Assert.True(TaskbarSpace.IsFullScreen("UnrealWindow", framed: false, new(-8, 1928), -8, 1088, screen, 0, 1080));
+        // a remote desktop over two screens covers the task bar's screen, too
+        Assert.True(TaskbarSpace.IsFullScreen("TscShellContainerClass", framed: false, new(-2560, 1920), 0, 1440, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("WorkerW", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("Progman", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("XamlExplorerHostIslandWindow", framed: false, new(0, 1920), 0, 1080, screen, 0, 1080));
+        // maximized: the task bar stays free – and under a task bar that hides itself the title bar tells it apart
+        Assert.False(TaskbarSpace.IsFullScreen("Chrome_WidgetWin_1", framed: true, new(-8, 1928), -8, 1040, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("Notepad", framed: true, new(-8, 1928), -8, 1088, screen, 0, 1080));
+        Assert.False(TaskbarSpace.IsFullScreen("Notepad", framed: true, new(100, 900), 100, 700, screen, 0, 1080));
+        // a window on the other screen only
+        Assert.False(TaskbarSpace.IsFullScreen("VLC", framed: false, new(1920, 4480), 0, 1440, screen, 0, 1080));
+
+        // overlays over the whole screen (click-through or never activated) are no program in full screen
+        Assert.True(TaskbarSpace.IsOverlay(0x08280028));
+        Assert.True(TaskbarSpace.IsOverlay(0x20));
+        Assert.False(TaskbarSpace.IsOverlay(0x00000110));
+        Assert.False(TaskbarSpace.IsOverlay(0x8));
+
+        // dropped after dragging: the nearer end and the distance from it
+        Assert.Equal((true, 92), TaskbarSpace.SideOf(bar, 100, 200, 1));
+        Assert.Equal((false, 119), TaskbarSpace.SideOf(bar, 1000, 200, 1));
+        Assert.Equal((false, 0), TaskbarSpace.SideOf(bar, 1200, 200, 1));
     }
 
     [Fact]

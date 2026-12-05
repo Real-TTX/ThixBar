@@ -41,6 +41,8 @@ internal sealed class TestData : IDisposable
         SystemStats.ForTests = new SystemStatsFake();
         HttpClients.HandlerForTests = Server;
         WidgetSources.PingForTests = _ => 12;
+        WidgetSources.ResetForTests();
+        HomeAssistantSocket.ForTests = Server.Command;
     }
 
     public string Folder { get; }
@@ -65,6 +67,7 @@ internal sealed class TestData : IDisposable
         SystemStats.ForTests = null;
         HttpClients.HandlerForTests = null;
         WidgetSources.PingForTests = null;
+        HomeAssistantSocket.ForTests = null;
         BarStore.Close();
         CloudClient.HandlerForTests = null;
         Ui.OpenExternalForTests = null;
@@ -172,6 +175,99 @@ internal sealed class FakeServer : HttpMessageHandler
         ["sensor.wohnzimmer_luftfeuchte"] = "\"device_class\":\"humidity\"",
     };
 
+    /// <summary>The sensors of the energy dashboard (the template of the energy widget reads them).</summary>
+    public Dictionary<string, (string State, string Unit, string Name)> EnergyStates { get; } = new()
+    {
+        ["sensor.netz_leistung"] = ("-1800", "W", "Netz Leistung"),
+        ["sensor.solar_leistung"] = ("3.4", "kW", "PV Leistung"),
+        ["sensor.akku_leistung"] = ("-400", "W", "Akku Leistung"),
+        ["sensor.akku_ladung"] = ("76", "%", "Akku Ladung"),
+        ["sensor.waschmaschine_leistung"] = ("310", "W", "Waschmaschine Leistung"),
+        ["sensor.waschmaschine_energie"] = ("12.4", "kWh", "Waschmaschine Energie"),
+        ["sensor.gas_zaehler"] = ("1234.5", "m³", "Gaszähler"),
+    };
+
+    /// <summary>What the energy dashboard of Home Assistant is set up with (energy/get_prefs) – today's format, one grid per connection.</summary>
+    public string EnergyPrefs { get; set; } = """
+        {"energy_sources":[
+          {"type":"grid","stat_energy_from":"sensor.netz_bezug","stat_energy_to":"sensor.netz_einspeisung","stat_rate":"sensor.netz_leistung","name":"Netz"},
+          {"type":"solar","stat_energy_from":"sensor.solar_energie","stat_rate":"sensor.solar_leistung","config_entry_solar_forecast":null},
+          {"type":"battery","stat_energy_from":"sensor.akku_entladen","stat_energy_to":"sensor.akku_geladen","stat_rate":"sensor.akku_leistung","stat_soc":"sensor.akku_ladung"},
+          {"type":"gas","stat_energy_from":"sensor.gas_zaehler","stat_cost":null}],
+         "device_consumption":[{"stat_consumption":"sensor.waschmaschine_energie","stat_rate":"sensor.waschmaschine_leistung","name":"Waschmaschine"}],
+         "device_consumption_water":[]}
+        """;
+
+    /// <summary>
+    /// The statistics of today, two hours from 9 and 10 o'clock (recorder/statistics_during_period, period "hour", kWh and m³); "@n" is the start of
+    /// the asked day + n hours in milliseconds.
+    /// </summary>
+    public string EnergyStatistics { get; set; } = """
+        {"sensor.solar_energie":[{"start":@9,"end":@10,"change":1.0},{"start":@10,"end":@11,"change":2.0}],
+         "sensor.netz_bezug":[{"start":@9,"end":@10,"change":0.5},{"start":@10,"end":@11,"change":0}],
+         "sensor.netz_einspeisung":[{"start":@9,"end":@10,"change":0.2},{"start":@10,"end":@11,"change":1.5}],
+         "sensor.akku_entladen":[{"start":@9,"end":@10,"change":0},{"start":@10,"end":@11,"change":0.2}],
+         "sensor.akku_geladen":[{"start":@9,"end":@10,"change":0.3},{"start":@10,"end":@11,"change":0}],
+         "sensor.waschmaschine_energie":[{"start":@9,"end":@10,"change":0.4},{"start":@10,"end":@11,"change":0.5}],
+         "sensor.gas_zaehler":[{"start":@9,"end":@10,"change":0.8}]}
+        """;
+
+    /// <summary>
+    /// The power curve of today (period "5minute", the means in kW and %): six points from 10 o'clock – the sun 3,0 … 3,5 kW, the grid taking
+    /// 1,5 … 1,9 kW, the battery charging with 0,4 kW from 70 to 75 %.
+    /// </summary>
+    public string PowerStatistics { get; set; } = """
+        {"sensor.solar_leistung":[{"start":@10:00,"mean":3.0},{"start":@10:05,"mean":3.2},{"start":@10:10,"mean":3.4},{"start":@10:15,"mean":3.5},{"start":@10:20,"mean":3.4},{"start":@10:25,"mean":3.3}],
+         "sensor.netz_leistung":[{"start":@10:00,"mean":-1.5},{"start":@10:05,"mean":-1.6},{"start":@10:10,"mean":-1.8},{"start":@10:15,"mean":-1.9},{"start":@10:20,"mean":-1.8},{"start":@10:25,"mean":-1.7}],
+         "sensor.akku_leistung":[{"start":@10:00,"mean":-0.4},{"start":@10:05,"mean":-0.4},{"start":@10:10,"mean":-0.4},{"start":@10:15,"mean":-0.4},{"start":@10:20,"mean":-0.4},{"start":@10:25,"mean":-0.4}],
+         "sensor.akku_ladung":[{"start":@10:00,"mean":70},{"start":@10:05,"mean":71},{"start":@10:10,"mean":72},{"start":@10:15,"mean":73},{"start":@10:20,"mean":74},{"start":@10:25,"mean":75}]}
+        """;
+
+    /// <summary>The energy dashboard is not set up: get_prefs answers "not_found".</summary>
+    public bool EnergyMissing { get; set; }
+
+    /// <summary>The statistics cannot be read (the recorder is busy).</summary>
+    public bool StatisticsFail { get; set; }
+
+    /// <summary>The power curve is refused (an older Home Assistant), the energy of the hours is not.</summary>
+    public bool CurveFail { get; set; }
+
+    /// <summary>The token is not an administrator's: /api/template answers 401.</summary>
+    public bool TemplatesForbidden { get; set; }
+
+    /// <summary>The commands that came over the WebSocket API.</summary>
+    public List<System.Text.Json.Nodes.JsonObject> Commands { get; } = [];
+
+    /// <summary>Answers a command of the WebSocket API of Home Assistant.</summary>
+    public (System.Text.Json.Nodes.JsonNode? Result, string? ErrorCode, string? ErrorMessage) Command(string url, System.Text.Json.Nodes.JsonObject command)
+    {
+        Commands.Add(command);
+        if (url != "http://ha.test:8123")
+        {
+            return (null, "unknown", "Unbekannter Home Assistant");
+        }
+
+        return command["type"]?.GetValue<string>() switch
+        {
+            "energy/get_prefs" when EnergyMissing => (null, "not_found", "No prefs"),
+            "energy/get_prefs" => (System.Text.Json.Nodes.JsonNode.Parse(EnergyPrefs), null, null),
+            "recorder/statistics_during_period" when StatisticsFail => (null, "home_assistant_error", "Recorder is busy"),
+            "recorder/statistics_during_period" when command["period"]?.GetValue<string>() == "5minute" && CurveFail => (null, "invalid_format", "Unknown period"),
+            "recorder/statistics_during_period" => (System.Text.Json.Nodes.JsonNode.Parse(AtDay(command["period"]?.GetValue<string>() == "5minute" ? PowerStatistics : EnergyStatistics, command)), null, null),
+            _ => (null, "unknown_command", "Unknown command."),
+        };
+    }
+
+    /// <summary>The times of an answer of statistics: "@9" (9 hours) or "@10:05" after the asked start, in milliseconds.</summary>
+    private static string AtDay(string statistics, System.Text.Json.Nodes.JsonObject command)
+    {
+        var start = DateTimeOffset.Parse(command["start_time"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
+        return System.Text.RegularExpressions.Regex.Replace(statistics, @"@(\d+)(?::(\d+))?", match =>
+            start.AddHours(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+                .AddMinutes(match.Groups[2].Success ? int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 0)
+                .ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     /// <summary>The rooms (areas) of Home Assistant and their entities.</summary>
     public Dictionary<string, string[]> Areas { get; } = new()
     {
@@ -216,7 +312,7 @@ internal sealed class FakeServer : HttpMessageHandler
 
         string State(string entity)
         {
-            var (state, unit, name) = States[entity];
+            var (state, unit, name) = States.TryGetValue(entity, out var known) ? known : EnergyStates[entity];
             var extra = Attributes.TryGetValue(entity, out var more) ? "," + more : "";
             var attributes = unit.Length > 0 ? $"{{\"unit_of_measurement\":\"{unit}\",\"friendly_name\":\"{name}\"{extra}}}" : $"{{\"friendly_name\":\"{name}\"{extra}}}";
             return $"{{\"entity_id\":\"{entity}\",\"state\":\"{state}\",\"attributes\":{attributes},\"last_changed\":\"2026-11-30T13:30:00+00:00\"}}";
@@ -236,7 +332,7 @@ internal sealed class FakeServer : HttpMessageHandler
         if (path.StartsWith("/api/states/", StringComparison.Ordinal))
         {
             var entity = Uri.UnescapeDataString(path["/api/states/".Length..]);
-            return States.ContainsKey(entity) ? Answer(HttpStatusCode.OK, State(entity)) : Answer(HttpStatusCode.NotFound, "{\"message\":\"Entity not found.\"}");
+            return States.ContainsKey(entity) || EnergyStates.ContainsKey(entity) ? Answer(HttpStatusCode.OK, State(entity)) : Answer(HttpStatusCode.NotFound, "{\"message\":\"Entity not found.\"}");
         }
 
         if (path.StartsWith("/api/services/", StringComparison.Ordinal) && request.Method == HttpMethod.Post)
@@ -244,10 +340,37 @@ internal sealed class FakeServer : HttpMessageHandler
             return Answer(HttpStatusCode.OK, "[]");
         }
 
+        if (path == "/api/template" && request.Method == HttpMethod.Post && TemplatesForbidden)
+        {
+            // the template API is for administrators only
+            return Answer(HttpStatusCode.Unauthorized, "{\"message\":\"Unauthorized\"}");
+        }
+
         if (path == "/api/template" && request.Method == HttpMethod.Post)
         {
             // the templates ThixBar asks for: the names of the rooms, the entities of a room
             var template = System.Text.Json.JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()).RootElement.GetProperty("template").GetString() ?? "";
+            if (template.StartsWith("{% set ids = ", StringComparison.Ordinal))
+            {
+                // the sensors of the energy widget: [[id, state, unit, name], …]
+                var list = template["{% set ids = ".Length..template.IndexOf(" %}", StringComparison.Ordinal)];
+                var rows = System.Text.Json.JsonSerializer.Deserialize<string[]>(list)!.Select(id =>
+                    EnergyStates.TryGetValue(id, out var sensor) || States.TryGetValue(id, out sensor) ? new[] { id, sensor.State, sensor.Unit, sensor.Name } : [id, "unknown", "", ""]);
+                return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(rows), "text/plain");
+            }
+
+            if (template.Contains("ns.rooms", StringComparison.Ordinal))
+            {
+                // every room with its id, name and entities (those of its devices included)
+                var rooms = Areas.Select(area => new Dictionary<string, object>
+                {
+                    ["id"] = area.Key.ToLowerInvariant().Replace("ü", "ue", StringComparison.Ordinal).Replace("ä", "ae", StringComparison.Ordinal),
+                    ["name"] = area.Key,
+                    ["entities"] = area.Value,
+                });
+                return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(rooms), "text/plain");
+            }
+
             if (template.Contains("areas()", StringComparison.Ordinal))
             {
                 return Answer(HttpStatusCode.OK, System.Text.Json.JsonSerializer.Serialize(Areas.Keys), "text/plain");
