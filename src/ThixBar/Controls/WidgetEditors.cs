@@ -162,13 +162,14 @@ internal sealed class ColorChoice : Button
 /// <summary>
 /// One action of a widget (the click, or a quick action of its window) – ONE code base for both: what it does, and only the fields that kind
 /// needs (the address, the program and its arguments, the service and its entity, the entity to switch, the dashboard with its size, the data
-/// source of Home Assistant, the script with its shell). A quick action also has a label and an icon and can be removed.
+/// source of Home Assistant or the FRITZ!Box, what the guest network does, the script with its shell). A quick action also has a label and an icon
+/// and can be removed.
 /// </summary>
 internal sealed class ActionEditor : Border
 {
     private static readonly ActionKind[] ClickKinds = Enum.GetValues<ActionKind>();
     private static readonly ActionKind[] QuickKinds =
-        [ActionKind.OpenUrl, ActionKind.RunScript, ActionKind.HomeAssistantService, ActionKind.ToggleEntity, ActionKind.HomeAssistantDashboard, ActionKind.OpenProgram, ActionKind.Refresh];
+        [ActionKind.OpenUrl, ActionKind.RunScript, ActionKind.HomeAssistantService, ActionKind.ToggleEntity, ActionKind.HomeAssistantDashboard, ActionKind.FritzBoxGuestNetwork, ActionKind.OpenProgram, ActionKind.Refresh];
 
     private readonly bool _isQuick;
     private readonly ComboBox _kind = new() { MinWidth = 260 };
@@ -177,6 +178,7 @@ internal sealed class ActionEditor : Border
     private readonly TextBox _target = FormFields.TextBox();
     private readonly TextBox _argument = FormFields.TextBox();
     private readonly ComboBox _connection = new() { MinWidth = 260 };
+    private readonly ComboBox _guest = new() { ItemsSource = Texts.GuestTargets.Select(target => target.Name).ToList(), MinWidth = 260 };
     private readonly NumericUpDown _width = new() { Minimum = 240, Maximum = 2000, Increment = 20, FormatString = "0", MinWidth = 130 };
     private readonly NumericUpDown _height = new() { Minimum = 240, Maximum = 1600, Increment = 20, FormatString = "0", MinWidth = 130 };
     private readonly ComboBox _shell = new() { ItemsSource = Enum.GetValues<ScriptShell>().Select(Texts.ShellName).ToList(), MinWidth = 260 };
@@ -186,6 +188,7 @@ internal sealed class ActionEditor : Border
     private readonly MatFormField _targetField;
     private readonly MatFormField _argumentField;
     private readonly MatFormField _connectionField;
+    private readonly MatFormField _guestField;
     private readonly MatFormField _sizeField;
     private readonly MatFormField _shellField;
     private readonly MatFormField _codeField;
@@ -197,19 +200,24 @@ internal sealed class ActionEditor : Border
         _kind.ItemsSource = (isQuick ? QuickKinds : ClickKinds).Select(Texts.ActionName).ToList();
         AutomationProperties.SetName(_kind, isQuick ? "Art der Schnellaktion" : "Bei Klick");
         AutomationProperties.SetName(_connection, "Datenquelle der Aktion");
+        AutomationProperties.SetName(_guest, "Gästenetz");
         _labelField = FormFields.Field("Beschriftung", _label, field);
         _iconField = FormFields.Field("Symbol", _icon, field);
         _targetField = FormFields.Field("Adresse", _target, field);
         _argumentField = FormFields.Field("Entität", _argument, field);
         _connectionField = FormFields.Field("Home Assistant", _connection, field, "Leer: die Datenquelle des ersten Werts von Home Assistant.");
+        _guestField = FormFields.Field("Gästenetz", _guest, field, "Braucht einen FRITZ!Box-Benutzer mit dem Recht „FRITZ!Box Einstellungen“.");
         _sizeField = FormFields.Field("Größe des Fensters (Breite × Höhe)", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _width, new TextBlock { Text = "×", VerticalAlignment = VerticalAlignment.Center }, _height } }, field);
         _shellField = FormFields.Field("Shell", _shell, field);
         _codeField = FormFields.Field("Skript", _code, field);
         _kind.SelectionChanged += (_, _) =>
         {
+            var chosen = ConnectionOf();
+            LoadConnections(chosen);
             ApplyKind();
             Changed?.Invoke(this, EventArgs.Empty);
         };
+        _guest.SelectionChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         foreach (var box in new[] { _label, _target, _argument, _code })
         {
             box.TextChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
@@ -227,7 +235,7 @@ internal sealed class ActionEditor : Border
         labelRow.Children.Add(_labelField);
         Grid.SetColumn(_iconField, 1);
         labelRow.Children.Add(_iconField);
-        Child = new StackPanel { Children = { head, labelRow, _connectionField, _targetField, _argumentField, _sizeField, _shellField, _codeField } };
+        Child = new StackPanel { Children = { head, labelRow, _connectionField, _guestField, _targetField, _argumentField, _sizeField, _shellField, _codeField } };
         if (isQuick)
         {
             Padding = new Thickness(14, 10);
@@ -253,6 +261,9 @@ internal sealed class ActionEditor : Border
 
     public TextBox CodeBox => _code;
 
+    /// <summary>What a guest network action does: umschalten, ein, aus.</summary>
+    public ComboBox GuestBox => _guest;
+
     public void Load(WidgetAction action)
     {
         var kinds = _isQuick ? QuickKinds : ClickKinds;
@@ -265,19 +276,31 @@ internal sealed class ActionEditor : Border
         _code.Text = action.Code;
         _width.Value = action.Width;
         _height.Value = action.Height;
-        var choices = new[] { new ConnectionChoice(Guid.Empty, "Die des Widgets") }
-            .Concat(Core.Business.ConnectionService.OfKind(ConnectionKind.HomeAssistant).Select(connection => new ConnectionChoice(connection.Id, connection.Name))).ToList();
-        _connection.ItemsSource = choices;
-        _connection.SelectedItem = choices.FirstOrDefault(choice => choice.Id == action.ConnectionId) ?? choices[0];
+        var guest = Texts.GuestTargets.ToList().FindIndex(target => target.Target == action.Target);
+        _guest.SelectedIndex = Math.Max(0, guest);
+        LoadConnections(action.ConnectionId);
         ApplyKind();
     }
+
+    /// <summary>The data sources the kind acts on (Home Assistant or FRITZ!Box), "the widget's" first.</summary>
+    private void LoadConnections(Guid chosen)
+    {
+        var kind = Kind == ActionKind.FritzBoxGuestNetwork ? ConnectionKind.FritzBox : ConnectionKind.HomeAssistant;
+        var choices = new[] { new ConnectionChoice(Guid.Empty, "Die des Widgets") }
+            .Concat(Core.Business.ConnectionService.OfKind(kind).Select(connection => new ConnectionChoice(connection.Id, connection.Name))).ToList();
+        _connection.ItemsSource = choices;
+        _connection.SelectedItem = choices.FirstOrDefault(choice => choice.Id == chosen) ?? choices[0];
+    }
+
+    private Guid ConnectionOf() => _connection.SelectedItem is ConnectionChoice choice ? choice.Id : Guid.Empty;
 
     public WidgetAction Read() => new()
     {
         Kind = Kind,
         Label = _isQuick ? _label.Text ?? "" : "",
         Icon = _isQuick ? _icon.Icon : "",
-        Target = Kind is ActionKind.OpenUrl or ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.HomeAssistantDashboard ? _target.Text ?? "" : "",
+        Target = Kind is ActionKind.OpenUrl or ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.HomeAssistantDashboard ? _target.Text ?? ""
+            : Kind == ActionKind.FritzBoxGuestNetwork ? Texts.GuestTargets[Math.Max(0, _guest.SelectedIndex)].Target : "",
         Argument = Kind is ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.ToggleEntity ? _argument.Text ?? "" : "",
         Shell = Kind == ActionKind.RunScript ? (ScriptShell)Math.Max(0, _shell.SelectedIndex) : ScriptShell.PowerShell,
         Code = Kind == ActionKind.RunScript ? _code.Text ?? "" : "",
@@ -288,7 +311,7 @@ internal sealed class ActionEditor : Border
 
     private ActionKind Kind => (_isQuick ? QuickKinds : ClickKinds)[Math.Max(0, _kind.SelectedIndex)];
 
-    private bool UsesConnection => Kind is ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard;
+    private bool UsesConnection => Kind is ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard or ActionKind.FritzBoxGuestNetwork;
 
     /// <summary>Only the fields the kind needs, with words that fit it.</summary>
     private void ApplyKind()
@@ -297,6 +320,9 @@ internal sealed class ActionEditor : Border
         _targetField.IsVisible = kind is ActionKind.OpenUrl or ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.HomeAssistantDashboard;
         _argumentField.IsVisible = kind is ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.ToggleEntity;
         _connectionField.IsVisible = UsesConnection && (_connection.ItemsSource?.Cast<object>().Count() ?? 0) > 2;
+        _connectionField.Label = kind == ActionKind.FritzBoxGuestNetwork ? "FRITZ!Box" : "Home Assistant";
+        _connectionField.Hint = kind == ActionKind.FritzBoxGuestNetwork ? "Leer: die FRITZ!Box des ersten Werts der FRITZ!Box." : "Leer: die Datenquelle des ersten Werts von Home Assistant.";
+        _guestField.IsVisible = kind == ActionKind.FritzBoxGuestNetwork;
         _sizeField.IsVisible = kind == ActionKind.HomeAssistantDashboard;
         _shellField.IsVisible = _codeField.IsVisible = kind == ActionKind.RunScript;
         (_targetField.Label, _target.Watermark, _targetField.Hint) = kind switch

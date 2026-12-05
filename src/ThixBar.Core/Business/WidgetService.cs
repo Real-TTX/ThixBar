@@ -209,6 +209,13 @@ public static class WidgetService
             || widget.Click.ConnectionId == connectionId
             || widget.QuickActions.Any(action => action.ConnectionId == connectionId));
 
+    /// <summary>The FRITZ!Box an action of a widget switches: its own, else the one of the widget's first FRITZ!Box value, else the only one there is.</summary>
+    public static Guid FritzBoxOf(Widget widget, WidgetAction action) =>
+        action.ConnectionId != Guid.Empty
+            ? action.ConnectionId
+            : widget.Values.FirstOrDefault(value => value.Source == WidgetSource.FritzBox)?.FritzBox.ConnectionId
+              ?? (ConnectionService.OfKind(ConnectionKind.FritzBox) is [var only] ? only.Id : Guid.Empty);
+
     /// <summary>The data source of Home Assistant an action of a widget uses: its own, else the one of the widget's first Home Assistant value.</summary>
     public static Guid HomeAssistantOf(Widget widget, WidgetAction action) =>
         action.ConnectionId != Guid.Empty
@@ -334,6 +341,7 @@ public static class WidgetService
             WidgetSource.System => checkedValue with { System = CheckSystem(value.System, index) },
             WidgetSource.HomeAssistant => checkedValue with { HomeAssistant = CheckHomeAssistant(value.HomeAssistant, index) },
             WidgetSource.UniFi => checkedValue with { UniFi = CheckUniFi(value.UniFi, index) },
+            WidgetSource.FritzBox => checkedValue with { FritzBox = CheckFritzBox(value.FritzBox, index) },
             WidgetSource.Web => checkedValue with { Web = CheckWeb(value.Web, index) },
             WidgetSource.Script => checkedValue with { Script = CheckScript(value.Script, index) },
             WidgetSource.Ping => checkedValue with { Ping = CheckPing(value.Ping, index) },
@@ -410,6 +418,17 @@ public static class WidgetService
         if (!Enum.IsDefined(options.Metric))
         {
             throw new BusinessException("Diesen Messwert gibt es nicht.", ValueField(index, "UniFiMetric"));
+        }
+
+        return options;
+    }
+
+    private static FritzBoxSourceOptions CheckFritzBox(FritzBoxSourceOptions options, int index)
+    {
+        CheckConnection(options.ConnectionId, ConnectionKind.FritzBox, ValueField(index, "Connection"));
+        if (!Enum.IsDefined(options.Metric))
+        {
+            throw new BusinessException("Diesen Messwert gibt es nicht.", ValueField(index, "FritzBoxMetric"));
         }
 
         return options;
@@ -562,7 +581,7 @@ public static class WidgetService
 
         if (look.Visual == WidgetVisual.Switch && !values.Any(IsSwitchable))
         {
-            throw new BusinessException("Ein Schalter braucht einen Wert von Home Assistant mit einer schaltbaren Entität (light., switch., fan., input_boolean. …).", "Visual");
+            throw new BusinessException("Ein Schalter braucht einen Wert von Home Assistant mit einer schaltbaren Entität (light., switch., fan., input_boolean. …) – oder das Gästenetz einer FRITZ!Box.", "Visual");
         }
 
         if (look.Visual == WidgetVisual.Flow && !values.Any(IsEnergy))
@@ -576,10 +595,16 @@ public static class WidgetService
     /// <summary>A value of the energy dashboard of Home Assistant.</summary>
     public static bool IsEnergy(WidgetValue value) => value is { Source: WidgetSource.HomeAssistant, HomeAssistant.Mode: HomeAssistantMode.Energy };
 
+    /// <summary>A value that switches: an entity of Home Assistant (a light, a socket, a fan …) or the guest network of a FRITZ!Box.</summary>
+    public static bool IsSwitchable(WidgetValue value) => IsHomeAssistantSwitch(value) || IsFritzBoxGuest(value);
+
     /// <summary>A value of one entity of Home Assistant that switches (a light, a socket, a fan …).</summary>
-    public static bool IsSwitchable(WidgetValue value) =>
+    public static bool IsHomeAssistantSwitch(WidgetValue value) =>
         value is { Source: WidgetSource.HomeAssistant, HomeAssistant.Mode: HomeAssistantMode.State } && value.HomeAssistant.Entities.Count > 0
         && HomeAssistantEntities.CanSwitch(value.HomeAssistant.Entities[0].Split('.')[0]);
+
+    /// <summary>A value of the guest network of a FRITZ!Box.</summary>
+    public static bool IsFritzBoxGuest(WidgetValue value) => value is { Source: WidgetSource.FritzBox, FritzBox.Metric: FritzBoxMetric.GuestWifi };
 
     private static WidgetAction CheckAction(WidgetAction action, string field, bool isClick, IReadOnlyList<WidgetValue> values)
     {
@@ -606,7 +631,7 @@ public static class WidgetService
                 throw new BusinessException($"„{argument}“ ist keine Entität (geschaltet wird eine, z. B. light.kueche).", field);
             case ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard when !hasHomeAssistant:
                 throw new BusinessException("Diese Aktion braucht eine Home-Assistant-Datenquelle: einen Wert von Home Assistant, die Datenquelle der Aktion – oder genau eine Home-Assistant-Datenquelle.", field);
-            case ActionKind.ToggleEntity when argument.Length == 0 && !values.Any(IsSwitchable):
+            case ActionKind.ToggleEntity when argument.Length == 0 && !values.Any(IsHomeAssistantSwitch):
                 throw new BusinessException("Bitte die Entität angeben, die geschaltet wird (z. B. light.kueche).", field);
             case ActionKind.HomeAssistantDashboard when target.Any(char.IsWhiteSpace):
                 throw new BusinessException("Der Pfad des Dashboards hat keine Leerzeichen (z. B. lovelace/0 oder dashboard-wohnzimmer).", field);
@@ -620,24 +645,32 @@ public static class WidgetService
                 throw new BusinessException("Bitte das Programm oder die Datei angeben.", field);
             case ActionKind.None when !isClick:
                 throw new BusinessException("Eine Schnellaktion braucht eine Art.", field);
+            case ActionKind.FritzBoxGuestNetwork when !FritzBoxActions.IsTarget(target):
+                throw new BusinessException("Das Gästenetz wird umgeschaltet, ein- oder ausgeschaltet (toggle, on, off).", field);
+            case ActionKind.FritzBoxGuestNetwork when action.ConnectionId == Guid.Empty && !values.Any(value => value.Source == WidgetSource.FritzBox)
+                                                      && ConnectionService.OfKind(ConnectionKind.FritzBox).Count != 1:
+                throw new BusinessException("Diese Aktion braucht eine FRITZ!Box: einen Wert der FRITZ!Box, die Datenquelle der Aktion – oder genau eine FRITZ!Box-Datenquelle.", field);
         }
 
+        var isFritzBox = action.Kind == ActionKind.FritzBoxGuestNetwork;
+        var kind = isFritzBox ? ConnectionKind.FritzBox : ConnectionKind.HomeAssistant;
+        var source = isFritzBox ? WidgetSource.FritzBox : WidgetSource.HomeAssistant;
         if (action.ConnectionId != Guid.Empty)
         {
-            CheckConnection(action.ConnectionId, ConnectionKind.HomeAssistant, field);
+            CheckConnection(action.ConnectionId, kind, field);
         }
 
-        var usesConnection = action.Kind is ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard;
+        var usesConnection = action.Kind is ActionKind.HomeAssistantService or ActionKind.ToggleEntity or ActionKind.HomeAssistantDashboard or ActionKind.FritzBoxGuestNetwork;
         // an action that took the only data source keeps it: it shows as used (no delete under it) and a second data source changes nothing
-        var connectionId = action.ConnectionId == Guid.Empty && !values.Any(value => value.Source == WidgetSource.HomeAssistant)
-                           && ConnectionService.OfKind(ConnectionKind.HomeAssistant) is [var only]
+        var connectionId = action.ConnectionId == Guid.Empty && !values.Any(value => value.Source == source)
+                           && ConnectionService.OfKind(kind) is [var only]
             ? only.Id
             : action.ConnectionId;
         return action with
         {
             Label = action.Label.Trim(),
             Icon = action.Icon.Trim(),
-            Target = target,
+            Target = isFritzBox ? target.ToLowerInvariant() is "" ? "toggle" : target.ToLowerInvariant() : target,
             Argument = argument,
             Code = action.Kind == ActionKind.RunScript ? ScriptTrust.Normalized(action.Code) : "",
             ConnectionId = usesConnection ? connectionId : Guid.Empty,
@@ -654,6 +687,7 @@ public static class WidgetService
             {
                 ConnectionKind.HomeAssistant => "Bitte eine Home-Assistant-Datenquelle wählen (oder unter „Datenquellen“ anlegen).",
                 ConnectionKind.UniFi => "Bitte eine UniFi-Datenquelle wählen (oder unter „Datenquellen“ anlegen).",
+                ConnectionKind.FritzBox => "Bitte eine FRITZ!Box-Datenquelle wählen (oder unter „Datenquellen“ anlegen).",
                 _ => "Bitte eine Datenquelle wählen.",
             }, field);
         }

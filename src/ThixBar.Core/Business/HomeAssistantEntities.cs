@@ -76,6 +76,7 @@ public static class HomeAssistantEntities
         "person" or "device_tracker" => "user",
         "fan" => "wind",
         "scene" or "script" or "button" or "input_button" => "play",
+        "fritzbox" => "wifi",
         _ => "home",
     };
 

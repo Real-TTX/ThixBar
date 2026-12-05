@@ -10,7 +10,7 @@ using ThixBar.Core.Models;
 namespace ThixBar.Pages;
 
 /// <summary>
-/// "Vorlagen": the ready widgets to start from, as tiles – this computer, Home Assistant, UniFi, web services, scripts – with the toolbar above
+/// "Vorlagen": the ready widgets to start from, as tiles – this computer, Home Assistant, UniFi, FRITZ!Box, web services, scripts – with the toolbar above
 /// (search, category) and "Leeres Widget" below. A tile shows what the widget does, whether it needs a data source and how often it is in use;
 /// "Anlegen" opens the widget form filled from it.
 /// </summary>
@@ -30,7 +30,7 @@ public sealed class TemplatesPage : UserControl, IBarPage
         _emptyButton.Click += (_, _) => Open(new WidgetInput { Name = "", Values = [new WidgetValue { Source = WidgetSource.System }], Look = new WidgetLook { Icon = "activity" } });
         var scroll = new ScrollViewer { Content = _tiles, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Content = PageLayout.List("Vorlagen",
-            "Fertige Widgets zum Anpassen: Werte dieses Computers, Home Assistant, UniFi, Web-APIs und eigene Skripte. Eine Vorlage füllt das Formular – du änderst, was du willst.",
+            "Fertige Widgets zum Anpassen: Werte dieses Computers, Home Assistant, UniFi, FRITZ!Box, Web-APIs und eigene Skripte. Eine Vorlage füllt das Formular – du änderst, was du willst.",
             _toolbar, _message, scroll, new ActionBar { Children = { _emptyButton } }, _count);
         Refresh();
     }

@@ -378,7 +378,8 @@ internal sealed class WidgetChip : Border
     private void AddSwitch(Widget widget, IReadOnlyList<(ValueReading Value, int Index)> values, bool dark)
     {
         var look = widget.Look;
-        var (value, index) = values.FirstOrDefault(item => item.Value.Entities.Count > 0 && Core.Business.HomeAssistantEntities.CanSwitch(item.Value.Entities[0].Domain));
+        var (value, index) = values.FirstOrDefault(item => item.Value.Entities.Count > 0
+                                                            && (item.Value.Entities[0].IsFritzBox || Core.Business.HomeAssistantEntities.CanSwitch(item.Value.Entities[0].Domain)));
         value ??= values[0].Value;
         var entity = value.Entities.FirstOrDefault();
         var on = WidgetPalette.ColorOf(WidgetFormat.SeriesColor(value, index), dark);

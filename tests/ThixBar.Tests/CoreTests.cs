@@ -11,7 +11,8 @@ namespace ThixBar.Tests;
 /// The business layer: the rules of widgets (values, look, actions) and data sources, the templates, the composing of readings (values, segments,
 /// colours, thresholds, widths, numbers), the colours (theme and own), the upgrade of widgets of 0.1, the JSON paths, the output of scripts, every
 /// source against <see cref="FakeServer"/> and the values of a computer from the test (several values sharing one request, every drive, a room),
-/// the controls of Home Assistant and its dashboard, the trust of scripts, the actions, the policies and the engine.
+/// the controls of Home Assistant and its dashboard, the FRITZ!Box (SOAP, digest, UPnP and TR-064, the guest network), the trust of scripts, the
+/// actions, the policies and the engine.
 /// </summary>
 public sealed class CoreTests : IDisposable
 {
@@ -156,6 +157,7 @@ public sealed class CoreTests : IDisposable
         Assert.All(Enum.GetValues<WidgetVisual>(), visual => Assert.Contains(TemplateService.All, template => template.Widget.Look.Visual == visual));
         var home = _data.AddHomeAssistant();
         var unifi = _data.AddUniFi();
+        var fritzBox = _data.AddFritzBox();
         foreach (var template in TemplateService.All)
         {
             var input = TemplateService.InputFor(template);
@@ -168,6 +170,13 @@ public sealed class CoreTests : IDisposable
         Assert.Equal([unifi.Id, unifi.Id], wan.Values.Select(value => value.UniFi.ConnectionId));
         Assert.Equal("https://unifi.test", wan.QuickActions.Single(action => action.Kind == ActionKind.OpenUrl).Target);
         Assert.All(WidgetService.List().Single(widget => widget.TemplateId == "ha-sensors").Values, value => Assert.Equal(home.Id, value.HomeAssistant.ConnectionId));
+        var speed = WidgetService.List().Single(widget => widget.TemplateId == "fritz-speed");
+        Assert.Equal([fritzBox.Id], speed.Values.Select(value => value.FritzBox.ConnectionId));
+        Assert.Equal("http://fritz.test", speed.QuickActions.Single(action => action.Kind == ActionKind.OpenUrl).Target);
+        var guest = WidgetService.List().Single(widget => widget.TemplateId == "fritz-guest");
+        Assert.Equal((ActionKind.FritzBoxGuestNetwork, "toggle", WidgetVisual.Switch), (guest.Click.Kind, guest.Click.Target, guest.Look.Visual));
+        Assert.Equal(["on", "off"], guest.QuickActions.Select(action => action.Target));
+        Assert.Equal(4, TemplateService.All.Count(template => template.Category == TemplateService.FritzBoxCategory));
 
         // a second widget from the same template gets a free name
         Assert.Equal("CPU 2", TemplateService.InputFor(TemplateService.Find("cpu-load")!).Name);
@@ -915,6 +924,307 @@ public sealed class CoreTests : IDisposable
         // as if a data source of another device (through the cloud) had another kind of address
         BarStore.Save(ConnectionService.Get(home.Id)! with { Url = "file:///C:/Windows" }, SyncState.Synced);
         Assert.Throws<BusinessException>(() => HomeAssistantEntities.Dashboard(home.Id, ""));
+    }
+
+    // ---- FRITZ!Box -------------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void The_answers_of_a_fritzbox_are_read_soap_descriptions_host_lists_rights_and_versions()
+    {
+        var envelope = Soap.Envelope("urn:dslforum-org:service:WLANConfiguration:3", "SetEnable", new Dictionary<string, string> { ["NewEnable"] = "1", ["NewNote"] = "a<b&c" });
+        var sent = System.Xml.Linq.XDocument.Parse(envelope);
+        var call = sent.Descendants().Single(element => element.Name.LocalName == "SetEnable");
+        Assert.Equal("urn:dslforum-org:service:WLANConfiguration:3", call.Name.NamespaceName);
+        Assert.Equal(["1", "a<b&c"], call.Elements().Select(element => element.Value));
+        Assert.Contains("a&lt;b&amp;c", envelope, StringComparison.Ordinal);
+
+        var answer = Soap.Parse("""
+            <?xml version="1.0"?>
+            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetAddonInfosResponse xmlns:u="urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1">
+            <NewByteSendRate>2500000</NewByteSendRate><NewByteReceiveRate> 12500000 </NewByteReceiveRate><NewX_AVM_DE_TotalBytesReceived64>98765432109</NewX_AVM_DE_TotalBytesReceived64>
+            </u:GetAddonInfosResponse></s:Body></s:Envelope>
+            """, "GetAddonInfos");
+        Assert.Equal<(double?, double?)>((12_500_000, 98_765_432_109), (FritzBoxClient.Number(answer, "NewByteReceiveRate"), FritzBoxClient.Number(answer, "NewX_AVM_DE_TotalBytesReceived64")));
+        Assert.Null(FritzBoxClient.Number(answer, "NewUnknown"));
+        Assert.Equal(3_125_000d, FritzBoxClient.Newest(new Dictionary<string, string> { ["Newds_current_bps"] = "3125000,1000, 2000" }, "Newds_current_bps"));
+
+        var fault = Assert.Throws<FritzBoxFault>(() => Soap.Parse("""
+            <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring>
+            <detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0"><errorCode>606</errorCode><errorDescription>Action Not Authorized</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+            """, "SetEnable"));
+        Assert.Equal((606, "Action Not Authorized"), (fault.Code, fault.Description));
+        Assert.Contains("„FRITZ!Box Einstellungen“", fault.Message, StringComparison.Ordinal);
+        Assert.Throws<SourceException>(() => Soap.Parse("<kein xml", "GetInfo"));
+
+        var (services, model) = FritzBoxClient.ParseDescription("""
+            <?xml version="1.0"?>
+            <root xmlns="urn:dslforum-org:device-1-0"><device><friendlyName>FRITZ!Box 6690 Cable</friendlyName><modelName>FRITZ!Box 6690</modelName>
+            <serviceList><service><serviceType>urn:dslforum-org:service:DeviceInfo:1</serviceType><controlURL>/upnp/control/deviceinfo</controlURL></service></serviceList>
+            <deviceList><device><friendlyName>WLAN</friendlyName><serviceList>
+            <service><serviceType>urn:dslforum-org:service:WLANConfiguration:1</serviceType><controlURL>/upnp/control/wlanconfig1</controlURL></service>
+            <service><serviceType>urn:dslforum-org:service:WLANConfiguration:2</serviceType><controlURL>/upnp/control/wlanconfig2</controlURL></service>
+            <service><serviceType>urn:dslforum-org:service:WLANConfiguration:4</serviceType><controlURL>/upnp/control/wlanconfig4</controlURL></service>
+            <service><serviceType>urn:dslforum-org:service:WLANConfiguration:3</serviceType><controlURL>/upnp/control/wlanconfig3</controlURL></service>
+            </serviceList></device></deviceList></device></root>
+            """);
+        Assert.Equal("FRITZ!Box 6690 Cable", model);
+        Assert.Equal("/upnp/control/wlanconfig3", services["urn:dslforum-org:service:WLANConfiguration:3"]);
+        Assert.Equal([1, 2, 3, 4], FritzBoxClient.WlanIndexes(services));
+
+        var hosts = FritzBoxClient.ParseHosts("""
+            <List><Item><Active>1</Active><HostName>anna-pc</HostName><InterfaceType>Ethernet</InterfaceType></Item>
+            <Item><Active>1</Active><HostName>pixel</HostName><InterfaceType>802.11</InterfaceType></Item><Item><Active>0</Active><HostName>tv</HostName><InterfaceType>802.11</InterfaceType></Item></List>
+            """);
+        Assert.Equal((2, 1, 1, 3), (hosts.Active, hosts.Wireless, hosts.Wired, hosts.Known));
+        Assert.Equal(["anna-pc", "pixel"], hosts.Names);
+
+        Assert.Equal(("8.02", "7.57"), (FritzBoxClient.FritzOs("154.08.02"), FritzBoxClient.FritzOs("164.07.57")));
+        Assert.True(FritzBoxClient.CanChangeSettings("<rights><path>Dial</path><access>readwrite</access><path>BoxAdmin</path><access>readwrite</access></rights>"));
+        Assert.False(FritzBoxClient.CanChangeSettings("<rights><path>BoxAdmin</path><access>readonly</access></rights>"));
+        Assert.False(FritzBoxClient.CanChangeSettings("<rights><path>Phone</path><access>readwrite</access></rights>"));
+        Assert.Null(FritzBoxClient.CanChangeSettings(""));
+        Assert.Null(FritzBoxClient.CanChangeSettings("<rights"));
+    }
+
+    [Fact]
+    public void Digest_authentication_answers_the_challenge_as_rfc_2617_says()
+    {
+        // the example of RFC 2617, 3.5
+        var challenge = Digest.Parse("Digest realm=\"testrealm@host.com\", qop=\"auth,auth-int\", nonce=\"dcd98b7102dd2f0e8b11d0f600bfb0c093\", opaque=\"5ccc069c403ebaf9f0171e9517f40e41\"")!;
+        Assert.Equal(("testrealm@host.com", "auth", "5ccc069c403ebaf9f0171e9517f40e41", false), (challenge.Realm, challenge.Qop, challenge.Opaque, challenge.Stale));
+        var header = Digest.Authorization(challenge, "Mufasa", "Circle Of Life", "GET", "/dir/index.html", 1, "0a4f113b");
+        Assert.Contains("response=\"6629fae49393a05397450978507c4ef1\"", header, StringComparison.Ordinal);
+        Assert.Contains("qop=auth, nc=00000001, cnonce=\"0a4f113b\"", header, StringComparison.Ordinal);
+        Assert.Contains("opaque=\"5ccc069c403ebaf9f0171e9517f40e41\"", header, StringComparison.Ordinal);
+        var pairs = Digest.Pairs(header["Digest ".Length..]);
+        Assert.Equal(("Mufasa", "/dir/index.html", "MD5"), (pairs["username"], pairs["uri"], pairs["algorithm"]));
+
+        // the FRITZ!Box: a nonce with a comma, stale; the old form without qop (RFC 2069)
+        var stale = Digest.Parse("Digest realm=\"F!Box SOAP-Auth\", nonce=\"AB,CD\", algorithm=MD5, qop=\"auth\", stale=TRUE")!;
+        Assert.Equal(("AB,CD", true), (stale.Nonce, stale.Stale));
+        var old = Digest.Authorization(new DigestChallenge("r", "n", "", "", "MD5", false), "u", "p", "POST", "/x", 1, "c");
+        Assert.DoesNotContain("qop", old, StringComparison.Ordinal);
+        Assert.Contains($"response=\"{Digest.Md5($"{Digest.Md5("u:r:p")}:n:{Digest.Md5("POST:/x")}")}\"", old, StringComparison.Ordinal);
+        Assert.Null(Digest.Parse("Basic realm=\"x\""));
+        Assert.Null(Digest.Parse("Digest realm=\"x\""));
+        Assert.NotEqual(Digest.NewClientNonce(), Digest.NewClientNonce());
+    }
+
+    [Fact]
+    public async Task A_fritzbox_gives_its_speed_by_upnp_and_all_values_of_a_widget_share_one_request()
+    {
+        var box = _data.AddFritzBox();
+        var widget = WidgetService.Preview(Inputs.Widget("FRITZ!Box",
+            FritzBox(box.Id, FritzBoxMetric.Throughput), FritzBox(box.Id, FritzBoxMetric.Download), FritzBox(box.Id, FritzBoxMetric.Upload)), null);
+        var reading = await WidgetEngine.ReadOnceAsync(widget);
+        Assert.Equal("↑ 20,0 Mbit/s ↓ 100,0 Mbit/s ↓ 100,0 Mbit/s ↑ 20,0 Mbit/s", reading.Text);
+        Assert.Equal(["0:Upload", "0:Download", "1", "2"], reading.Values.Select(value => value.Key));
+        Assert.Equal([40d, 250, 250, 40], reading.Values.Select(value => value.Max ?? 0));
+        Assert.Equal([WidgetColor.Blue, WidgetColor.Green, WidgetColor.Green, WidgetColor.Blue], reading.Values.Select(value => value.Color));
+        Assert.Contains(new ReadingDetail("Leitung", "250,0 / 40,0 Mbit/s"), reading.Details);
+        Assert.Contains(new ReadingDetail("Gelesen über", "UPnP-Status"), reading.Details);
+        Assert.Single(_data.Server.FritzActions, action => action == "WANCommonIFC1#GetAddonInfos");
+        Assert.Single(_data.Server.FritzActions, action => action == "WANCommonIFC1#GetCommonLinkProperties");
+        Assert.Equal(0, _data.Server.FritzChallenges);
+
+        // an own colour of the value wins over the source's
+        var own = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Inputs.Widget("Eigen", FritzBox(box.Id, FritzBoxMetric.Throughput, new() { Color = WidgetColor.Pink, Icon = "router" })), null));
+        Assert.All(own.Values, value => Assert.Equal((WidgetColor.Pink, "router"), (value.Color, value.Icon)));
+
+        // the line, the internet, the devices, the guest network
+        var line = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Inputs.Widget("Leitung", FritzBox(box.Id, FritzBoxMetric.Line)), null));
+        Assert.Equal("↑ 40,0 Mbit/s ↓ 250,0 Mbit/s", line.Text);
+        var internet = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Inputs.Widget("Internet", FritzBox(box.Id, FritzBoxMetric.InternetStatus)), null));
+        Assert.Equal(("online", WidgetStatus.Ok), (internet.Text, internet.Status));
+        Assert.Contains(new ReadingDetail("IP extern", "203.0.113.7"), internet.Details);
+        Assert.Contains(new ReadingDetail("Online seit", "3 T 4 h"), internet.Details);
+        Assert.Contains("203.0.113.7", internet.Tooltip, StringComparison.Ordinal);
+        _data.Server.FritzConnection = "Disconnected";
+        var offline = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Inputs.Widget("Internet", FritzBox(box.Id, FritzBoxMetric.InternetStatus)), null));
+        Assert.Equal(("offline", WidgetStatus.Critical), (offline.Text, offline.Status));
+
+        var more = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Inputs.Widget("Heimnetz", FritzBox(box.Id, FritzBoxMetric.Devices), FritzBox(box.Id, FritzBoxMetric.GuestWifi)), null));
+        Assert.Equal("3 Geräte an", more.Text);
+        Assert.Contains(new ReadingDetail("WLAN", "2"), more.Details);
+        Assert.Contains(new ReadingDetail("Bekannt", "4"), more.Details);
+        Assert.Contains("anna-pc, ipad, pixel", more.Tooltip, StringComparison.Ordinal);
+        var guest = Assert.Single(more.Values[1].Entities);
+        Assert.Equal((box.Id, EntityState.FritzBoxGuestId, "Gästenetz „FRITZ!Box Gastzugang“", true, true), (guest.ConnectionId, guest.EntityId, guest.Name, guest.IsOn, guest.IsFritzBox));
+        Assert.Contains(new ReadingDetail("Gästenetz", "FRITZ!Box Gastzugang"), more.Details);
+    }
+
+    [Fact]
+    public async Task Without_the_upnp_status_a_fritzbox_is_read_through_tr064_and_without_a_user_it_says_what_to_switch_on()
+    {
+        _data.Server.FritzUpnp = false;
+        var box = _data.AddFritzBox();
+        Widget Speed(Connection connection) => WidgetService.Preview(Inputs.Widget("FRITZ!Box", FritzBox(connection.Id, FritzBoxMetric.Throughput)), null);
+        var reading = await WidgetEngine.ReadOnceAsync(Speed(box));
+        Assert.Equal("↑ 5,0 Mbit/s ↓ 25,0 Mbit/s", reading.Text);
+        Assert.Equal([40d, 250], reading.Values.Select(value => value.Max ?? 0));
+        Assert.Contains(new ReadingDetail("Gelesen über", "Online-Monitor (TR-064)"), reading.Details);
+        Assert.Contains("wancommoninterfaceconfig1#X_AVM-DE_GetOnlineMonitor", _data.Server.FritzActions);
+
+        // the UPnP status is not asked again for a while
+        var asked = _data.Server.FritzActions.Count(action => action.StartsWith("WANCommonIFC1#", StringComparison.Ordinal));
+        await WidgetEngine.ReadOnceAsync(Speed(box));
+        Assert.Equal(asked, _data.Server.FritzActions.Count(action => action.StartsWith("WANCommonIFC1#", StringComparison.Ordinal)));
+        var internet = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Inputs.Widget("Internet", FritzBox(box.Id, FritzBoxMetric.InternetStatus)), null));
+        Assert.Equal("online", internet.Text);
+        Assert.Contains("wanpppconnection1#GetStatusInfo", _data.Server.FritzActions);
+
+        var anonymous = _data.AddFritzBox("Ohne Benutzer", withUser: false);
+        var failed = await WidgetEngine.ReadOnceAsync(Speed(anonymous));
+        Assert.Equal((WidgetStatus.Error, FritzBoxClient.UpnpOffMessage), (failed.Status, failed.Error));
+        var devices = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(Inputs.Widget("Geräte", FritzBox(anonymous.Id, FritzBoxMetric.Devices)), null));
+        Assert.Contains("FRITZ!Box-Benutzer mit Kennwort", devices.Error, StringComparison.Ordinal);
+
+        var away = _data.AddFritzBox("Woanders", url: "http://offline.test");
+        Assert.Contains("„Woanders“ ist nicht erreichbar", (await WidgetEngine.ReadOnceAsync(Speed(away))).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Tr064_signs_in_with_digest_keeps_the_nonce_takes_a_new_one_when_stale_and_says_when_the_password_is_wrong()
+    {
+        var box = _data.AddFritzBox();
+        Widget Devices(Connection connection) => WidgetService.Preview(Inputs.Widget("Geräte", FritzBox(connection.Id, FritzBoxMetric.Devices)), null);
+        Assert.Equal("3 Geräte", (await WidgetEngine.ReadOnceAsync(Devices(box))).Text);
+        Assert.Equal(1, _data.Server.FritzChallenges);
+        Assert.Single(_data.Server.Requests, request => request.Path == "/tr64desc.xml");
+
+        // the next read signs with the same nonce and the next count: no new challenge
+        Assert.Equal("3 Geräte", (await WidgetEngine.ReadOnceAsync(Devices(box))).Text);
+        Assert.Equal(1, _data.Server.FritzChallenges);
+        Assert.Contains(_data.Server.Requests, request => request.Authorization.Contains("nc=00000002", StringComparison.Ordinal));
+        Assert.DoesNotContain(_data.Server.Requests, request => request.Authorization.Contains(FakeServer.FritzBoxPassword, StringComparison.Ordinal));
+
+        // the box takes a new nonce: stale – signed again, it works
+        _data.Server.RotateFritzNonce();
+        Assert.Equal(WidgetStatus.Ok, (await WidgetEngine.ReadOnceAsync(Devices(box))).Status);
+        Assert.Equal(2, _data.Server.FritzChallenges);
+
+        var wrong = _data.AddFritzBox("Falsch", password: "nicht-das-kennwort");
+        var failed = await WidgetEngine.ReadOnceAsync(Devices(wrong));
+        Assert.Equal("Benutzer oder Kennwort der FRITZ!Box stimmen nicht (FRITZ!Box › System › FRITZ!Box-Benutzer).", failed.Error);
+    }
+
+    [Fact]
+    public async Task The_guest_network_is_the_wlan_the_box_marks_as_guest_else_the_last_of_three_or_more()
+    {
+        var box = _data.AddFritzBox("Dual-Band");
+        var password = FakeServer.FritzBoxPassword;
+        Assert.Equal(3, await FritzBoxClient.FindGuestAsync(box, password, CancellationToken.None));
+        Assert.Contains("wlanconfiguration3#X_AVM-DE_GetWLANExtInfo", _data.Server.FritzActions);
+        Assert.DoesNotContain("wlanconfiguration1#X_AVM-DE_GetWLANExtInfo", _data.Server.FritzActions);
+        _data.Server.FritzActions.Clear();
+        Assert.Equal(3, await FritzBoxClient.FindGuestAsync(box, password, CancellationToken.None));
+        Assert.Empty(_data.Server.FritzActions); // kept for the session
+
+        _data.Server.FritzWlans = 4;
+        Assert.Equal(4, await FritzBoxClient.FindGuestAsync(_data.AddFritzBox("Tri-Band"), password, CancellationToken.None));
+
+        // an older FRITZ!OS without the AP type: the last of three or more
+        _data.Server.FritzExtInfo = false;
+        Assert.Equal(4, await FritzBoxClient.FindGuestAsync(_data.AddFritzBox("Alt"), password, CancellationToken.None));
+        _data.Server.FritzWlans = 2;
+        var single = _data.AddFritzBox("Ohne Gastzugang");
+        var error = await Assert.ThrowsAsync<SourceException>(() => FritzBoxClient.FindGuestAsync(single, password, CancellationToken.None));
+        Assert.Contains("kein Gästenetz", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_guest_network_switches_over_on_and_off_with_every_check_and_the_refusal_of_the_box_in_words()
+    {
+        var box = _data.AddFritzBox();
+        Assert.Equal("Gästenetz „FRITZ!Box Gastzugang“ ausgeschaltet", await FritzBoxActions.SetGuestNetworkAsync(box.Id, null));
+        Assert.False(_data.Server.FritzGuestOn);
+        Assert.Contains("wlanconfiguration3#SetEnable", _data.Server.FritzActions);
+
+        // a click of the widget: on; on again changes nothing
+        var widget = WidgetService.Create(TemplateService.InputFor(TemplateService.Find("fritz-guest")!));
+        Assert.Equal("Gästenetz „FRITZ!Box Gastzugang“ eingeschaltet", await ActionService.RunAsync(widget, widget.QuickActions[0]));
+        Assert.True(_data.Server.FritzGuestOn);
+        _data.Server.FritzActions.Clear();
+        Assert.Equal("Gästenetz „FRITZ!Box Gastzugang“ eingeschaltet", await ActionService.RunAsync(widget, widget.QuickActions[0]));
+        Assert.DoesNotContain(_data.Server.FritzActions, action => action.EndsWith("#SetEnable", StringComparison.Ordinal));
+        Assert.Equal("Gästenetz „FRITZ!Box Gastzugang“ ausgeschaltet", await ActionService.RunAsync(widget, widget.Click));
+        Assert.False(_data.Server.FritzGuestOn);
+
+        // the user lacks the right "FRITZ!Box Einstellungen"
+        _data.Server.FritzMaySwitch = false;
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => ActionService.RunAsync(widget, widget.Click));
+        Assert.Contains("„FRITZ!Box Einstellungen“", refused.Message, StringComparison.Ordinal);
+        Assert.False(_data.Server.FritzGuestOn);
+
+        // no user, no data source, no network
+        var anonymous = _data.AddFritzBox("Ohne Benutzer", withUser: false);
+        Assert.Contains("nur mit einem FRITZ!Box-Benutzer", (await Assert.ThrowsAsync<BusinessException>(() => FritzBoxActions.SetGuestNetworkAsync(anonymous.Id, true))).Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<BusinessException>(() => FritzBoxActions.SetGuestNetworkAsync(Guid.NewGuid(), true));
+        await Assert.ThrowsAsync<BusinessException>(() => FritzBoxActions.SetGuestNetworkAsync(_data.AddHomeAssistant().Id, true));
+        AccessPolicy.UsePolicyReaderForTests(name => name == "DisableNetwork");
+        Assert.Contains("DisableNetwork", (await Assert.ThrowsAsync<BusinessException>(() => FritzBoxActions.SetGuestNetworkAsync(box.Id, true))).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_fritzbox_data_source_needs_a_password_only_with_a_user_and_its_test_says_what_works()
+    {
+        Field("Secret", () => ConnectionService.Create(new ConnectionInput { Name = "Box", Kind = ConnectionKind.FritzBox, Url = "http://fritz.test", UserName = "thixbar" }));
+        var anonymous = ConnectionService.Create(new ConnectionInput { Name = "Box", Kind = ConnectionKind.FritzBox, Url = "http://fritz.test", UserName = " " });
+        Assert.Equal(("", false), (anonymous.UserName, anonymous.HasSecret));
+        ConnectionService.Delete(anonymous.Id);
+
+        ConnectionInput Input(string user = FakeServer.FritzBoxUser, string password = FakeServer.FritzBoxPassword, string url = "http://fritz.test") =>
+            new() { Name = "FRITZ!Box", Kind = ConnectionKind.FritzBox, Url = url, UserName = user, Secret = password };
+        Assert.Equal("Verbunden mit FRITZ!Box 7590 AX · FRITZ!OS 8.02 · Anmeldung als „thixbar“ OK · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · darf das Gästenetz schalten",
+            await ConnectionService.TestAsync(Input(), null));
+        Assert.Equal("Verbunden mit FRITZ!Box 7590 AX · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · für Geräte und Gästenetz Benutzer und Kennwort eintragen",
+            await ConnectionService.TestAsync(Input("", ""), null));
+        // TR-064 off: without a user the UPnP status is enough, with one the test says what to switch on
+        _data.Server.FritzTr64 = false;
+        Assert.StartsWith("Verbunden mit der FRITZ!Box · Geschwindigkeit ohne Anmeldung", await ConnectionService.TestAsync(Input("", ""), null), StringComparison.Ordinal);
+        Assert.Contains("„Zugriff für Anwendungen zulassen“", (await Assert.ThrowsAnyAsync<SourceException>(() => ConnectionService.TestAsync(Input(), null))).Message, StringComparison.Ordinal);
+        _data.Server.FritzTr64 = true;
+        _data.Server.FritzMaySwitch = false;
+        Assert.EndsWith("ohne das Recht „FRITZ!Box Einstellungen“: Gästenetz nur lesen", await ConnectionService.TestAsync(Input(), null), StringComparison.Ordinal);
+        _data.Server.FritzUpnp = false;
+        Assert.Contains("Geschwindigkeit über TR-064 (UPnP-Status aus)", await ConnectionService.TestAsync(Input(), null), StringComparison.Ordinal);
+        Assert.Contains("„Statusinformationen über UPnP übertragen“ einschalten", (await Assert.ThrowsAsync<SourceException>(() => ConnectionService.TestAsync(Input("", ""), null))).Message,
+            StringComparison.Ordinal);
+        Assert.Contains("Benutzer oder Kennwort der FRITZ!Box stimmen nicht", (await Assert.ThrowsAsync<SourceException>(() => ConnectionService.TestAsync(Input(password: "falsch"), null))).Message,
+            StringComparison.Ordinal);
+        Assert.Contains("nicht erreichbar", (await Assert.ThrowsAsync<SourceException>(() => ConnectionService.TestAsync(Input(url: "http://offline.test"), null))).Message, StringComparison.Ordinal);
+        Assert.Empty(ConnectionService.List());
+    }
+
+    [Fact]
+    public void A_widget_of_a_fritzbox_needs_its_data_source_switches_its_guest_network_and_keeps_the_box_in_use()
+    {
+        Field("Value0.Connection", () => WidgetService.Create(Widget("Box", FritzBox(Guid.Empty, FritzBoxMetric.Throughput))));
+        var box = _data.AddFritzBox();
+        Field("Value0.FritzBoxMetric", () => WidgetService.Create(Widget("Box", FritzBox(box.Id, (FritzBoxMetric)99))));
+        // a switch: an entity of Home Assistant – or the guest network
+        Field("Visual", () => WidgetService.Create(Widget("Schalter", FritzBox(box.Id, FritzBoxMetric.Devices)) with { Look = new() { Visual = WidgetVisual.Switch } }));
+        var guest = WidgetService.Create(Widget("Gäste", FritzBox(box.Id, FritzBoxMetric.GuestWifi)) with
+        {
+            Look = new() { Visual = WidgetVisual.Switch },
+            Click = new() { Kind = ActionKind.FritzBoxGuestNetwork, Target = " ON " },
+        });
+        Assert.Equal(("on", Guid.Empty), (guest.Click.Target, guest.Click.ConnectionId));
+        Field("Click", () => WidgetService.Create(Widget("Falsch") with { Click = new() { Kind = ActionKind.FritzBoxGuestNetwork, Target = "an" } }));
+        Field("QuickActions", () => WidgetService.Create(Widget("Ohne", Cpu()) with
+        {
+            QuickActions = [new() { Kind = ActionKind.FritzBoxGuestNetwork, Label = "Gäste", ConnectionId = _data.AddHomeAssistant().Id }],
+        }));
+
+        // a widget of this computer with the action: the only FRITZ!Box – it is kept, and the box is in use
+        var cpu = WidgetService.Create(Widget("CPU mit Gästen") with { QuickActions = [new() { Kind = ActionKind.FritzBoxGuestNetwork, Label = "Gäste aus", Target = "off" }] });
+        Assert.Equal(box.Id, cpu.QuickActions[0].ConnectionId);
+        Assert.True(WidgetService.UsesConnection(cpu, box.Id));
+        _data.AddFritzBox("Zweite");
+        Field("Click", () => WidgetService.Create(Widget("Zwei Boxen") with { Click = new() { Kind = ActionKind.FritzBoxGuestNetwork } }));
+        Assert.Throws<BusinessException>(() => ConnectionService.Delete(box.Id));
+        // ToggleEntity is for Home Assistant: the guest network is no entity to toggle there
+        Field("Click", () => WidgetService.Create(Widget("Toggle", FritzBox(box.Id, FritzBoxMetric.GuestWifi)) with { Click = new() { Kind = ActionKind.ToggleEntity } }));
     }
 
     // ---- Scripts and their trust ---------------------------------------------------------------------------------------------

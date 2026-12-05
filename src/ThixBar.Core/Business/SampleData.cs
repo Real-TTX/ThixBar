@@ -4,14 +4,16 @@ using ThixBar.Core.Models;
 namespace ThixBar.Core.Business;
 
 /// <summary>
-/// Sample data for the snapshots, the self test and the tests: two data sources (Home Assistant "Zuhause", UniFi "UDM Pro"), the widgets of the
-/// pictures (CPU curve, RAM bar, UniFi WAN up/down, every drive, a PowerShell status, a light, a room, the energy flow, a thermostat, a clock) and their readings with a curve –
+/// Sample data for the snapshots, the self test and the tests: four data sources (Home Assistant "Zuhause", UniFi "UDM Pro", the web service
+/// "Status-API", a FRITZ!Box 7590 AX), the widgets of the pictures (CPU curve, RAM bar, UniFi WAN up/down, every drive, a PowerShell status, a light,
+/// a room, the energy flow, a thermostat, a clock, the speed of the FRITZ!Box and its guest network as a switch) and their readings with a curve –
 /// without asking any source. Everything lives in the data folder of the run (never the person's).
 /// </summary>
 public static class SampleData
 {
     public const string HomeAssistantName = "Zuhause";
     public const string UniFiName = "UDM Pro";
+    public const string FritzBoxName = "FRITZ!Box 7590 AX";
 
     /// <summary>Creates the data sources and widgets (once per data folder) and gives the engine their readings.</summary>
     public static void Create()
@@ -116,6 +118,8 @@ public static class SampleData
         IReadOnlyList<ValueResult> Each(params SourceValue[][] answers) =>
             widget.Values.Select((value, index) => new ValueResult(value, index < answers.Length ? answers[index] : [new SourceValue { Value = 23, Unit = "%", Max = 100 }])).ToList();
         var home = widget.Values.FirstOrDefault(value => value.Source == WidgetSource.HomeAssistant)?.HomeAssistant.ConnectionId ?? Guid.Empty;
+        var fritzBox = widget.Values.FirstOrDefault(value => value.Source == WidgetSource.FritzBox)?.FritzBox.ConnectionId ?? Guid.Empty;
+        List<ReadingDetail> line = [new("Download", "186,4 Mbit/s"), new("Upload", "12,7 Mbit/s"), new("Leitung", "292,0 / 46,7 Mbit/s"), new("Gelesen über", "UPnP-Status")];
         return widget.TemplateId switch
         {
             "cpu-load" => (Each([new SourceValue { Value = 23, Unit = "%", Max = 100, Details = [new("Prozessor", "23,0 %"), new("Kerne", "16")] }]), Curve(22, 14, 0)),
@@ -149,6 +153,17 @@ public static class SampleData
             "ha-energy" => (Each([new SourceValue { Value = 1.42, Unit = "kW", DefaultDecimals = 2, Details = [new("Büro", "0,38 kW"), new("Wohnzimmer", "1,04 kW")] }]), Curve(1.2, 0.6, 4)),
             "ha-energy-flow" => (Each([.. EnergyDashboard.Values(Energy)]), EnergyCurve()),
             "world-clock" => (Each([new SourceValue { Text = "04:24", DefaultFormat = "{text}", Details = [new("Zeitzone", "(UTC-05:00) Eastern Time"), new("Datum", "Montag, 30. November 2026")] }]), []),
+            "fritz-speed" => (Each(
+            [
+                new SourceValue { Label = "Upload", Value = 12.7, Unit = "Mbit/s", Max = 46.7, DefaultIcon = "arrow-up", DefaultColor = WidgetColor.Blue, DefaultDecimals = 1, Details = line },
+                new SourceValue { Label = "Download", Value = 186.4, Unit = "Mbit/s", Max = 292, DefaultIcon = "arrow-down", DefaultColor = WidgetColor.Green, DefaultDecimals = 1, Details = line },
+            ]), Keyed(Curve(14, 18, 3, second: 170), "0:Upload", "0:Download")),
+            "fritz-guest" => (Each([new SourceValue
+            {
+                Value = 1, Max = 1, Text = "an", DefaultFormat = "{text}",
+                Entities = [new EntityState { ConnectionId = fritzBox, EntityId = EntityState.FritzBoxGuestId, Name = "Gästenetz „FRITZ!Box Gastzugang“", State = "on" }],
+                Details = [new("Gästenetz", "FRITZ!Box Gastzugang"), new("Zustand", "an")],
+            }]), []),
             _ => (Each(), Curve(20, 10, 5)),
         };
     }
@@ -202,6 +217,9 @@ public static class SampleData
         WidgetService.Create(FromTemplate("ha-thermostat") with { Description = "Home Assistant · Heizung im Wohnzimmer" });
         var clock = WidgetService.Create(FromTemplate("world-clock") with { Description = "Uhr · Zeitzone New York" });
         WidgetService.SetEnabled(clock.Id, false);
+        ConnectionService.Create(new ConnectionInput { Name = FritzBoxName, Kind = ConnectionKind.FritzBox, Url = "http://fritz.box", UserName = "thixbar", Secret = "sample-password" });
+        WidgetService.Create(FromTemplate("fritz-speed") with { Description = "FRITZ!Box · Download und Upload mit Kurve" });
+        WidgetService.Create(FromTemplate("fritz-guest") with { Description = "FRITZ!Box · Gästenetz ein- und ausschalten" });
     }
 
     /// <summary>
@@ -303,6 +321,14 @@ public static class SampleData
             });
         }).ToList();
     }
+
+    /// <summary>The curves of a sample under the keys of its readings (a value with two answers: "0:Upload", "0:Download").</summary>
+    private static IReadOnlyList<HistoryPoint> Keyed(IReadOnlyList<HistoryPoint> points, string first, string second) =>
+        points.Select(point => new HistoryPoint(point.Time, new Dictionary<string, double>
+        {
+            [first] = point.Value ?? 0,
+            [second] = point.Value2 ?? 0,
+        })).ToList();
 
     /// <summary>A smooth curve of 40 points around a value, and a second one when asked (the same every time: snapshots stay alike).</summary>
     private static IReadOnlyList<HistoryPoint> Curve(double middle, double swing, int seed, double? second = null)

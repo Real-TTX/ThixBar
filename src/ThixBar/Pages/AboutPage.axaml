@@ -34,7 +34,7 @@
               </Grid>
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
-                       Text="ThixBar bringt Widgets in die Taskleiste von Windows und die Menüleiste des Mac: Werte dieses Computers (CPU, Temperatur, Arbeitsspeicher, Netzwerk, Akku), Home Assistant, UniFi, REST-APIs, Ping und eigene Skripte (PowerShell, Shell) – mit Farben, Schwellen, Kurven, einem Fenster pro Widget und Schnellaktionen. Mit ThixCloud auf all deinen Computern. Einige Symbole der Widgets nach Lucide (ISC-Lizenz)." />
+                       Text="ThixBar bringt Widgets in die Taskleiste von Windows und die Menüleiste des Mac: Werte dieses Computers (CPU, Temperatur, Arbeitsspeicher, Netzwerk, Akku), Home Assistant, UniFi, FRITZ!Box, REST-APIs, Ping und eigene Skripte (PowerShell, Shell) – mit Farben, Schwellen, Kurven, einem Fenster pro Widget und Schnellaktionen. Mit ThixCloud auf all deinen Computern. Einige Symbole der Widgets nach Lucide (ISC-Lizenz)." />
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
               <TextBlock Text="Build" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="BuildText" Margin="0,3" />

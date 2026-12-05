@@ -42,8 +42,8 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-widgets", "main-widget", "main-widget-values", "main-widget-entity", "main-entity-picker", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-bar",
-        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-room", "widget-energy", "widget-energy-hours", "widget-menu", "toast",
+        "main-widgets", "main-widget", "main-widget-values", "main-widget-entity", "main-entity-picker", "main-widget-look", "main-widget-script", "main-templates", "main-connections", "main-connection", "main-connection-fritz", "main-bar",
+        "main-settings", "main-cloud", "main-cloud-code", "main-about", "main-folded", "bar-preview", "widget-window", "widget-fritz", "widget-room", "widget-energy", "widget-energy-hours", "widget-menu", "toast",
     ];
 
     /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
@@ -241,6 +241,16 @@ internal static class Snapshot
                          window.ConnectionsPage.ShowEdit(ConnectionService.List().First(connection => connection.Kind == ConnectionKind.UniFi));
                          window.ConnectionsPage.Form.Tabs.SelectedIndex = 1;
                      }),
+                     ("connection-fritz", () =>
+                     {
+                         // the FRITZ!Box with its user, and what "Verbindung testen" says of a 7590 AX (no box is asked)
+                         window.ShowConnections();
+                         window.ConnectionsPage.ShowEdit(ConnectionService.List().First(connection => connection.Kind == ConnectionKind.FritzBox));
+                         window.ConnectionsPage.Form.Tabs.SelectedIndex = 1;
+                         window.ConnectionsPage.Form.Message.Show(
+                             "Verbunden mit FRITZ!Box 7590 AX · FRITZ!OS 8.02 · Anmeldung als „thixbar“ OK · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · darf das Gästenetz schalten",
+                             Controls.InfoSeverity.Success);
+                     }),
                      ("bar", window.ShowBar),
                  })
         {
@@ -322,8 +332,8 @@ internal static class Snapshot
     }
 
     /// <summary>
-    /// The bar itself: the widgets on a Windows task bar and in a macOS menu bar (the preview the page "Darstellung" shows), the window of the
-    /// UniFi widget as a click opens it, and the menu of a widget (right click).
+    /// The bar itself: the widgets on a Windows task bar and in a macOS menu bar (the preview the page "Darstellung" shows), the windows of the
+    /// UniFi widget and of the speed of the FRITZ!Box as a click opens them, and the menu of a widget (right click).
     /// </summary>
     private static void RenderBar(string folder, string theme, SnapshotReport report)
     {
@@ -343,6 +353,13 @@ internal static class Snapshot
         Settle(popup, waitLonger: true);
         Save(popup, folder, $"widget-window-{theme}.png", report);
         popup.CloseOnce();
+
+        var fritzBox = WidgetService.List().First(widget => widget.TemplateId == "fritz-speed");
+        var fritzWindow = new Bar.WidgetWindow(fritzBox.Id);
+        fritzWindow.Show();
+        Settle(fritzWindow, waitLonger: true);
+        Save(fritzWindow, folder, $"widget-fritz-{theme}.png", report);
+        fritzWindow.CloseOnce();
 
         var room = WidgetService.List().First(widget => widget.TemplateId == "ha-room");
         var roomWindow = new Bar.WidgetWindow(room.Id);

@@ -28,6 +28,7 @@ internal static class Texts
         WidgetSource.Web => "Web / REST-API",
         WidgetSource.Script => "Skript",
         WidgetSource.Ping => "Ping",
+        WidgetSource.FritzBox => "FRITZ!Box",
         _ => "Uhr",
     };
 
@@ -39,6 +40,7 @@ internal static class Texts
         WidgetSource.Web => "globe",
         WidgetSource.Script => "terminal",
         WidgetSource.Ping => "activity",
+        WidgetSource.FritzBox => "router",
         _ => "clock",
     };
 
@@ -135,6 +137,20 @@ internal static class Texts
         _ => "Internet-Status und Latenz",
     };
 
+    public static string FritzBoxMetricName(FritzBoxMetric metric) => metric switch
+    {
+        FritzBoxMetric.Throughput => "Internet-Geschwindigkeit (Download und Upload)",
+        FritzBoxMetric.Download => "Download",
+        FritzBoxMetric.Upload => "Upload",
+        FritzBoxMetric.Line => "Leitung (Download und Upload der Synchronisation)",
+        FritzBoxMetric.InternetStatus => "Internet-Status (online, seit wann, IP)",
+        FritzBoxMetric.Devices => "Geräte online",
+        _ => "Gästenetz (an / aus, schaltbar)",
+    };
+
+    /// <summary>What a guest network action does: umschalten, ein, aus.</summary>
+    public static readonly IReadOnlyList<(string Target, string Name)> GuestTargets = [("toggle", "Umschalten (an ↔ aus)"), ("on", "Einschalten"), ("off", "Ausschalten")];
+
     public static string ShellName(ScriptShell shell) => shell switch
     {
         ScriptShell.PowerShell => OperatingSystem.IsWindows() ? "PowerShell (Windows PowerShell 5.1)" : "PowerShell",
@@ -159,6 +175,7 @@ internal static class Texts
         ActionKind.Refresh => "Jetzt aktualisieren",
         ActionKind.ToggleEntity => "Home Assistant schalten (an / aus)",
         ActionKind.HomeAssistantDashboard => "Home-Assistant-Dashboard öffnen",
+        ActionKind.FritzBoxGuestNetwork => "FRITZ!Box-Gästenetz schalten",
         _ => "Programm oder Datei öffnen",
     };
 
@@ -218,6 +235,7 @@ internal static class Texts
     {
         ConnectionKind.HomeAssistant => "Home Assistant",
         ConnectionKind.UniFi => "UniFi-Konsole",
+        ConnectionKind.FritzBox => "FRITZ!Box",
         _ => "Web-Dienst",
     };
 
@@ -225,6 +243,7 @@ internal static class Texts
     {
         ConnectionKind.HomeAssistant => "home",
         ConnectionKind.UniFi => "wifi",
+        ConnectionKind.FritzBox => "router",
         _ => "globe",
     };
 
@@ -290,6 +309,7 @@ internal static class Texts
                 _ => string.Join(", ", value.HomeAssistant.Entities.Take(2)),
             },
             WidgetSource.UniFi => UniFiMetricName(value.UniFi.Metric),
+            WidgetSource.FritzBox => FritzBoxMetricName(value.FritzBox.Metric),
             WidgetSource.Web => value.Web.JsonPath.Length > 0 ? value.Web.JsonPath : value.Web.Url,
             WidgetSource.Script => ShellName(value.Script.Shell),
             WidgetSource.Ping => value.Ping.Host,

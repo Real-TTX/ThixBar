@@ -107,7 +107,7 @@ public sealed record WidgetInput
 }
 
 /// <summary>
-/// A data source ("Datenquelle"): a Home Assistant, a UniFi controller or a web service several widgets read from. Synced (address, user,
+/// A data source ("Datenquelle"): a Home Assistant, a UniFi controller, a FRITZ!Box or a web service several widgets read from. Synced (address, user,
 /// options); the token / password / API key stays on each device (SecretService) and has to be entered once per computer.
 /// </summary>
 public sealed record Connection : BarEntity
@@ -116,10 +116,10 @@ public sealed record Connection : BarEntity
 
     public ConnectionKind Kind { get; init; }
 
-    /// <summary>The address (https://homeassistant.local:8123, https://192.168.1.1, https://api.example.com).</summary>
+    /// <summary>The address (https://homeassistant.local:8123, https://192.168.1.1, http://fritz.box, https://api.example.com).</summary>
     public string Url { get; init; } = "";
 
-    /// <summary>UniFi: the user of a local account (empty with an API key).</summary>
+    /// <summary>UniFi: the user of a local account (empty with an API key); FRITZ!Box: the FRITZ!Box user (empty: without sign-in).</summary>
     public string UserName { get; init; } = "";
 
     /// <summary>UniFi: the site ("default").</summary>

@@ -21,6 +21,9 @@ public enum WidgetSource
 
     /// <summary>Date and time (also of another time zone).</summary>
     Clock = 6,
+
+    /// <summary>A FRITZ!Box of AVM: the speed of the internet, the line, the devices online, the guest network (UPnP IGD and TR-064).</summary>
+    FritzBox = 7,
 }
 
 /// <summary>The systems a widget shows on.</summary>
@@ -88,6 +91,31 @@ public enum UniFiMetric
     WanUpload = 3,
 }
 
+/// <summary>What a value of a FRITZ!Box reads.</summary>
+public enum FritzBoxMetric
+{
+    /// <summary>Download and upload now (Mbit/s): two answers of one value, the scale the rate of the line.</summary>
+    Throughput = 0,
+
+    /// <summary>Download now (Mbit/s).</summary>
+    Download = 1,
+
+    /// <summary>Upload now (Mbit/s).</summary>
+    Upload = 2,
+
+    /// <summary>The line: the rates it synced at, down and up (Mbit/s) – two answers.</summary>
+    Line = 3,
+
+    /// <summary>Online or offline, with the uptime and the external IP address in the details.</summary>
+    InternetStatus = 4,
+
+    /// <summary>The devices in the home network that are online now (the host list, TR-064).</summary>
+    Devices = 5,
+
+    /// <summary>The guest network (Wi-Fi) on or off, its name in the details – it switches like a switch of Home Assistant.</summary>
+    GuestWifi = 6,
+}
+
 public enum ScriptShell
 {
     /// <summary>Windows PowerShell 5.1 (powershell.exe) – or PowerShell 7 (pwsh) when that is all there is.</summary>
@@ -128,6 +156,9 @@ public enum ActionKind
 
     /// <summary>Opens a dashboard of Home Assistant in a window of its own (signed in with the token of the data source).</summary>
     HomeAssistantDashboard = 8,
+
+    /// <summary>Switches the guest network of a FRITZ!Box: <see cref="WidgetAction.Target"/> "toggle" (empty too), "on" or "off".</summary>
+    FritzBoxGuestNetwork = 9,
 }
 
 /// <summary>How a widget sits in the bar.</summary>
@@ -169,7 +200,7 @@ public enum WidgetVisual
     /// <summary>A ring per value (a gauge), side by side.</summary>
     Gauge = 4,
 
-    /// <summary>A switch (on / off) of an entity of Home Assistant – a click switches it.</summary>
+    /// <summary>A switch (on / off) of an entity of Home Assistant or of the guest network of a FRITZ!Box – a click switches it.</summary>
     Switch = 5,
 
     /// <summary>The flow of energy (the energy dashboard of Home Assistant): sun, home and grid with moving dots between them, the battery.</summary>
@@ -204,6 +235,9 @@ public enum ConnectionKind
     HomeAssistant = 0,
     UniFi = 1,
     Web = 2,
+
+    /// <summary>A FRITZ!Box (AVM): the UPnP status without sign-in, TR-064 with a user of the box.</summary>
+    FritzBox = 3,
 }
 
 public enum UniFiAuth
@@ -267,6 +301,13 @@ public sealed record UniFiSourceOptions
     public UniFiMetric Metric { get; init; }
 }
 
+public sealed record FritzBoxSourceOptions
+{
+    public Guid ConnectionId { get; init; }
+
+    public FritzBoxMetric Metric { get; init; }
+}
+
 public sealed record WebSourceOptions
 {
     /// <summary>A data source of kind Web (its address is the base; header and secret come from it), or none.</summary>
@@ -328,6 +369,8 @@ public sealed record WidgetValue
 
     public UniFiSourceOptions UniFi { get; init; } = new();
 
+    public FritzBoxSourceOptions FritzBox { get; init; } = new();
+
     public WebSourceOptions Web { get; init; } = new();
 
     public ScriptSourceOptions Script { get; init; } = new();
@@ -344,6 +387,7 @@ public sealed record WidgetValue
     {
         WidgetSource.HomeAssistant => HomeAssistant.ConnectionId,
         WidgetSource.UniFi => UniFi.ConnectionId,
+        WidgetSource.FritzBox => FritzBox.ConnectionId,
         WidgetSource.Web => Web.ConnectionId,
         _ => Guid.Empty,
     };
@@ -465,7 +509,7 @@ public sealed record WidgetAction
 
     /// <summary>
     /// OpenUrl: the address; OpenProgram: the program or file; HomeAssistantService: "light.toggle"; HomeAssistantDashboard: the path of the
-    /// dashboard ("lovelace/0", "dashboard-wohnzimmer") – empty: the overview.
+    /// dashboard ("lovelace/0", "dashboard-wohnzimmer") – empty: the overview; FritzBoxGuestNetwork: "toggle", "on" or "off".
     /// </summary>
     public string Target { get; init; } = "";
 
@@ -477,7 +521,10 @@ public sealed record WidgetAction
 
     public ScriptShell Shell { get; init; }
 
-    /// <summary>Home Assistant: the data source (Guid.Empty: the one of the widget's first Home Assistant value).</summary>
+    /// <summary>
+    /// Home Assistant: the data source (Guid.Empty: the one of the widget's first Home Assistant value); FritzBoxGuestNetwork: the FRITZ!Box
+    /// (Guid.Empty: the one of the widget's first FRITZ!Box value).
+    /// </summary>
     public Guid ConnectionId { get; init; }
 
     /// <summary>HomeAssistantDashboard: the size of its window (pixels).</summary>
@@ -494,10 +541,18 @@ public sealed record ReadingDetail(string Label, string Value);
 
 /// <summary>
 /// An entity of Home Assistant as a value knows it – what its window needs to switch, dim or set it: the state, the brightness, the
-/// temperatures and modes of a thermostat, the position of a cover.
+/// temperatures and modes of a thermostat, the position of a cover. The guest network of a FRITZ!Box comes as one too
+/// (<see cref="FritzBoxGuestId"/>, its ConnectionId the FRITZ!Box, state "on" / "off"): the bar and the window switch it with the same controls.
 /// </summary>
 public sealed record EntityState
 {
+    /// <summary>The "entity" of the guest network of a FRITZ!Box.</summary>
+    public const string FritzBoxGuestId = "fritzbox.guest_wifi";
+
+    /// <summary>The guest network of a FRITZ!Box (not an entity of Home Assistant).</summary>
+    [JsonIgnore]
+    public bool IsFritzBox => EntityId == FritzBoxGuestId;
+
     public Guid ConnectionId { get; init; }
 
     public string EntityId { get; init; } = "";

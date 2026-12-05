@@ -11,7 +11,8 @@ namespace ThixBar.Pages;
 
 /// <summary>
 /// The create/update page of a data source: tabs Verbindung (kind, name, address, the console's kind and site, the self-signed certificate) |
-/// Anmeldung (the user, the way of signing in, the token / password / API key of THIS computer). Only the fields of the kind show. Buttons
+/// Anmeldung (the user, the way of signing in, the token / password / API key of THIS computer; a FRITZ!Box: an optional user and its password,
+/// with the words where the box keeps its users and which right switches the guest network). Only the fields of the kind show. Buttons
 /// Speichern, Verbindung testen (before saving), Zurück … Löschen. The secret is never shown again: empty keeps the stored one.
 /// </summary>
 public sealed class ConnectionForm : UserControl
@@ -23,6 +24,7 @@ public sealed class ConnectionForm : UserControl
     private readonly ComboBox _kind = new() { ItemsSource = Enum.GetValues<ConnectionKind>().Select(Texts.ConnectionKindName).ToList(), MinWidth = 260 };
     private readonly TextBox _name = FormFields.TextBox("z. B. Zuhause");
     private readonly TextBox _url = FormFields.TextBox("https://…");
+    private readonly TextBlock _fritzHint = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm, Margin = new Avalonia.Thickness(0, 0, 0, 12) };
     private readonly ComboBox _console = new() { ItemsSource = new[] { "UniFi-OS-Konsole (UDM, UCG, Cloud Key Gen2+)", "Klassische Network-Anwendung (Port 8443)" }, MinWidth = 360 };
     private readonly TextBox _site = FormFields.TextBox("default");
     private readonly CheckBox _invalidCertificate = FormFields.Check("Selbst signiertes Zertifikat erlauben (üblich bei Konsolen im Heimnetz)");
@@ -38,6 +40,7 @@ public sealed class ConnectionForm : UserControl
     private readonly MatFormField _userField;
     private readonly MatFormField _headerField;
     private readonly MatFormField _secretField;
+    private readonly MatFormField _urlField;
     private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
     private readonly Button _testButton = PageLayout.Button("plug", "Verbindung testen");
     private readonly Button _deleteButton = PageLayout.Delete();
@@ -57,17 +60,30 @@ public sealed class ConnectionForm : UserControl
         _headerField = FormFields.Field("Header für den Schlüssel", _headerName, nameof(ConnectionInput.HeaderName));
         _secretField = FormFields.Field("Schlüssel", _secret, nameof(ConnectionInput.Secret));
 
+        _urlField = FormFields.Field("Adresse", _url, nameof(ConnectionInput.Url));
         var connection = FormFields.Column(
             _kindField,
             FormFields.Field("Name", _name, nameof(ConnectionInput.Name)),
-            FormFields.Field("Adresse", _url, nameof(ConnectionInput.Url)),
+            _urlField,
             _consoleField,
             _siteField,
             _invalidCertificate);
-        var signIn = FormFields.Column(_authField, _userField, _headerField, _secretField, _forgetSecret);
+        _fritzHint.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        _fritzHint.Text = "Ohne Benutzer liest ThixBar nur, was die FRITZ!Box per UPnP verrät: die Geschwindigkeit und die Leitung – wenn unter Heimnetz › Netzwerk › "
+                          + "Netzwerkeinstellungen „Statusinformationen über UPnP übertragen“ an ist. Für die Geräte und das Gästenetz einen Benutzer anlegen: FRITZ!Box › System › "
+                          + "FRITZ!Box-Benutzer; zum Schalten des Gästenetzes mit dem Recht „FRITZ!Box Einstellungen“. FRITZ!OS 7 und neuer verlangen meist einen Benutzer.";
+        var signIn = FormFields.Column(_fritzHint, _authField, _userField, _headerField, _secretField, _forgetSecret);
         _tabs.ItemsSource = new[] { PageLayout.Tab("Verbindung", connection), PageLayout.Tab("Anmeldung", signIn) };
 
-        _kind.SelectionChanged += (_, _) => ApplyKind();
+        _kind.SelectionChanged += (_, _) =>
+        {
+            if ((ConnectionKind)Math.Max(0, _kind.SelectedIndex) == ConnectionKind.FritzBox && (_url.Text ?? "").Trim().Length == 0)
+            {
+                _url.Text = "http://fritz.box";
+            }
+
+            ApplyKind();
+        };
         _auth.SelectionChanged += (_, _) => ApplyKind();
         _headerName.TextChanged += (_, _) => ApplyKind();
         _saveButton.IsDefault = true;
@@ -98,6 +114,9 @@ public sealed class ConnectionForm : UserControl
     public TextBox UrlBox => _url;
 
     public TextBox UserNameBox => _userName;
+
+    /// <summary>The words about the users of a FRITZ!Box (only for a FRITZ!Box).</summary>
+    public TextBlock FritzBoxHint => _fritzHint;
 
     public TextBox SecretBox => _secret;
 
@@ -199,9 +218,16 @@ public sealed class ConnectionForm : UserControl
     {
         var kind = (ConnectionKind)Math.Max(0, _kind.SelectedIndex);
         var isUniFi = kind == ConnectionKind.UniFi;
+        var isFritzBox = kind == ConnectionKind.FritzBox;
         _consoleField.IsVisible = _siteField.IsVisible = _authField.IsVisible = isUniFi;
+        _invalidCertificate.IsVisible = !isFritzBox;
+        _fritzHint.IsVisible = isFritzBox;
         var apiKey = isUniFi && _auth.SelectedIndex == 1;
-        _userField.IsVisible = isUniFi && !apiKey;
+        _userField.IsVisible = isUniFi && !apiKey || isFritzBox;
+        (_userField.Label, _userField.Hint, _userName.Watermark) = isFritzBox
+            ? ("Benutzer (optional)", "Ein FRITZ!Box-Benutzer mit „Zugang aus dem Heimnetz“ – leer: nur der UPnP-Status.", "z. B. thixbar")
+            : ("Benutzer", null, "ein lokales Konto ohne Zwei-Faktor-Anmeldung");
+        _urlField.Hint = isFritzBox ? "Meist http://fritz.box oder http://192.168.178.1 – ThixBar fragt die Box im Heimnetz auf Port 49000 (UPnP und TR-064)." : null;
         _headerField.IsVisible = kind == ConnectionKind.Web;
         _secretField.IsVisible = kind != ConnectionKind.Web || (_headerName.Text ?? "").Trim().Length > 0;
         var stored = _connection is { HasSecret: true } && _connection.Kind == kind;
@@ -211,6 +237,7 @@ public sealed class ConnectionForm : UserControl
             ConnectionKind.HomeAssistant => ("Langlebiges Zugriffstoken", "In Home Assistant: Profil › Sicherheit › Langlebige Zugriffstoken › Token erstellen."),
             ConnectionKind.UniFi when apiKey => ("API-Schlüssel", "In UniFi Network: Einstellungen › Steuerungsebene › Integrationen › API-Schlüssel erstellen."),
             ConnectionKind.UniFi => ("Passwort", "Am besten ein eigenes lokales Konto nur zum Lesen (Rolle „Nur Ansicht“)."),
+            ConnectionKind.FritzBox => ("Kennwort", "Das Kennwort des FRITZ!Box-Benutzers – es bleibt auf diesem Computer."),
             _ => ("Wert des Headers", "z. B. „Bearer abc…“ für Authorization."),
         };
         _secret.Watermark = stored ? "gespeichert – leer lassen, um ihn zu behalten" : "bleibt auf diesem Computer";
@@ -218,6 +245,7 @@ public sealed class ConnectionForm : UserControl
         {
             ConnectionKind.HomeAssistant => "http://homeassistant.local:8123",
             ConnectionKind.UniFi => _console.SelectedIndex == 1 ? "https://controller.local:8443" : "https://192.168.1.1",
+            ConnectionKind.FritzBox => "http://fritz.box",
             _ => "https://api.example.com",
         };
     }

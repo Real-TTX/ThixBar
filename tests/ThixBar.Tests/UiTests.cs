@@ -157,6 +157,7 @@ public sealed class UiTests
         using var data = new TestData();
         data.AddHomeAssistant();
         data.AddUniFi();
+        data.AddFritzBox();
         var window = Open();
         foreach (var template in TemplateService.All)
         {
@@ -280,6 +281,120 @@ public sealed class UiTests
         Settle(window, waitLonger: true);
         Assert.Equal("Bitte einen Namen für die Datenquelle angeben.", FieldError(form, "Name"));
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void A_fritzbox_is_made_and_tested_on_its_page_with_its_user_and_the_words_where_the_box_keeps_its_users()
+    {
+        using var data = new TestData();
+        var window = Open();
+        window.ShowNewConnection(ConnectionKind.FritzBox);
+        Settle(window, waitLonger: true);
+        var form = window.ConnectionsPage.Form;
+        Assert.Equal("http://fritz.box", form.UrlBox.Text);
+        Assert.False(IsShown(form, "Site"));
+        form.Tabs.SelectedIndex = 1;
+        Settle(window);
+        Assert.True(form.FritzBoxHint.IsEffectivelyVisible);
+        Assert.Contains("FRITZ!Box › System › FRITZ!Box-Benutzer", form.FritzBoxHint.Text, StringComparison.Ordinal);
+        Assert.Contains("„FRITZ!Box Einstellungen“", form.FritzBoxHint.Text, StringComparison.Ordinal);
+        Assert.True(IsShown(form, "UserName"));
+        Assert.True(IsShown(form, "Secret"));
+        Assert.False(IsShown(form, "UniFiAuth"));
+        Save(window, "connection-fritz");
+
+        form.NameBox.Text = "FRITZ!Box";
+        form.UrlBox.Text = "http://fritz.test";
+        form.UserNameBox.Text = FakeServer.FritzBoxUser;
+        Wait(window, form.TestAsync());
+        Assert.Equal("Bitte das Kennwort des FRITZ!Box-Benutzers angeben.", FieldError(form, "Secret"));
+        form.SecretBox.Text = FakeServer.FritzBoxPassword;
+        Wait(window, form.TestAsync());
+        Assert.Equal("Verbunden mit FRITZ!Box 7590 AX · FRITZ!OS 8.02 · Anmeldung als „thixbar“ OK · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · darf das Gästenetz schalten",
+            form.Message.Text);
+        form.SecretBox.Text = "falsch";
+        Wait(window, form.TestAsync());
+        Assert.Equal("Benutzer oder Kennwort der FRITZ!Box stimmen nicht (FRITZ!Box › System › FRITZ!Box-Benutzer).", form.Message.Text);
+        form.SecretBox.Text = FakeServer.FritzBoxPassword;
+        form.SaveButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Settle(window, waitLonger: true);
+        var connection = Assert.IsType<Connection>(Assert.Single(window.ConnectionsPage.Table.Items));
+        Assert.Equal((ConnectionKind.FritzBox, FakeServer.FritzBoxUser, true), (connection.Kind, connection.UserName, connection.HasSecret));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void A_fritzbox_value_has_its_fields_and_its_guest_network_switches_in_the_bar_and_in_the_window()
+    {
+        using var data = new TestData();
+        var box = data.AddFritzBox();
+        var window = Open();
+        window.ShowNewWidget(TemplateService.InputFor(TemplateService.Find("fritz-guest")!));
+        Settle(window, waitLonger: true);
+        var form = window.WidgetsPage.Form;
+        form.Tabs.SelectedIndex = 1;
+        Settle(window);
+        var editor = form.ValueEditors[0];
+        Assert.True(IsShown(form, "Value0.FritzBoxMetric"));
+        Assert.False(IsShown(form, "Value0.UniFiMetric"));
+        Assert.NotNull(editor.FritzBoxConnectionBox.SelectedItem);
+        Assert.Contains("„FRITZ!Box Einstellungen“", editor.FritzBoxHint, StringComparison.Ordinal);
+        editor.FritzBoxMetricBox.SelectedIndex = (int)FritzBoxMetric.Throughput;
+        Settle(window);
+        Assert.Contains("Statusinformationen über UPnP übertragen", editor.FritzBoxHint, StringComparison.Ordinal);
+        editor.FritzBoxMetricBox.SelectedIndex = (int)FritzBoxMetric.GuestWifi;
+        Settle(window);
+        Save(window, "widget-fritz-values");
+
+        // the actions: a click and two quick actions with what they do to the guest network
+        form.Tabs.SelectedIndex = 3;
+        Settle(window);
+        Assert.Equal([1, 2], form.QuickActionEditors.Select(action => action.GuestBox.SelectedIndex));
+        Assert.All(form.QuickActionEditors, action => Assert.True(action.GuestBox.IsEffectivelyVisible));
+
+        // tested: the switch of the preview is on
+        Wait(window, form.TestAsync());
+        Assert.True(form.Preview.WindowsStrip.Chips.Single().Switch!.IsOn);
+        var widget = Assert.IsType<Widget>(form.Save());
+        Assert.Equal((ActionKind.FritzBoxGuestNetwork, "toggle", box.Id), (widget.Click.Kind, widget.Click.Target, widget.Values[0].FritzBox.ConnectionId));
+        Assert.Equal(["on", "off"], widget.QuickActions.Select(action => action.Target));
+        window.Close();
+
+        // the bar: the switch; a click switches the guest network off (what the click of the bar runs)
+        var reading = WidgetEngine.ReadOnceAsync(widget).GetAwaiter().GetResult();
+        WidgetEngine.UseReadings([widget], [reading], new Dictionary<Guid, IReadOnlyList<HistoryPoint>>());
+        var strip = new Bar.BarStrip { Dark = false };
+        var host = new Window { Content = strip, Width = 400, Height = 60 };
+        host.Show();
+        Settle(host, waitLonger: true);
+        Assert.Equal("Gäste an", strip.Chips.Single().Text);
+        Assert.True(strip.Chips.Single().Switch!.IsOn);
+        Wait(host, ActionService.RunAsync(widget, widget.Click));
+        Assert.False(data.Server.FritzGuestOn);
+        host.Close();
+
+        // the window: the guest network as a row with its switch – on again from there
+        reading = WidgetEngine.ReadOnceAsync(widget).GetAwaiter().GetResult();
+        WidgetEngine.UseReadings([widget], [reading], new Dictionary<Guid, IReadOnlyList<HistoryPoint>>());
+        var popup = new Bar.WidgetWindow(widget.Id);
+        popup.Show();
+        Settle(popup, waitLonger: true);
+        var row = Assert.Single(popup.EntityRows);
+        Assert.Equal("Gästenetz „FRITZ!Box Gastzugang“", row.Entity.Name);
+        Assert.False(row.Toggle!.IsChecked);
+        Save(popup, "widget-fritz-guest");
+        row.Toggle.IsChecked = true;
+        WaitUntil(popup, () => data.Server.FritzGuestOn);
+        Assert.True(data.Server.FritzGuestOn);
+
+        // the box refuses (the right is missing): the window says why in words
+        data.Server.FritzMaySwitch = false;
+        Thread.Sleep(350);
+        row.Toggle.IsChecked = false;
+        WaitUntil(popup, () => popup.Message.Text?.Contains("FRITZ!Box Einstellungen", StringComparison.Ordinal) == true);
+        Assert.Contains("„FRITZ!Box Einstellungen“", popup.Message.Text, StringComparison.Ordinal);
+        Assert.True(data.Server.FritzGuestOn);
+        popup.CloseOnce();
     }
 
     [AvaloniaFact]
@@ -444,8 +559,9 @@ public sealed class UiTests
         var host = new Window { Content = strip, Width = 1200, Height = 60 };
         host.Show();
         Settle(host, waitLonger: true);
-        Assert.Equal(9, strip.Chips.Count);
-        Assert.Equal(["23 %", "68 %", "↑ 23,8 Mbit/s ↓ 124,6 Mbit/s", "C: 69 % D: 26 %", "Build OK", "Licht an · 60 %", "21,5 °C · 2 Lichter an", "1,20 kW 3,40 kW -1,80 kW 76 %", "21,5 °C"],
+        Assert.Equal(11, strip.Chips.Count);
+        Assert.Equal(["23 %", "68 %", "↑ 23,8 Mbit/s ↓ 124,6 Mbit/s", "C: 69 % D: 26 %", "Build OK", "Licht an · 60 %", "21,5 °C · 2 Lichter an", "1,20 kW 3,40 kW -1,80 kW 76 %", "21,5 °C",
+                "↑ 12,7 Mbit/s ↓ 186,4 Mbit/s", "Gäste an"],
             strip.Chips.Select(chip => chip.Text));
         // each its control: a curve, a bar, two values on top of each other, a bar per drive, a switch that is on
         Assert.NotNull(strip.Chips[0].Sparkline);
@@ -453,6 +569,10 @@ public sealed class UiTests
         Assert.Equal(2, strip.Chips[2].ValueTexts.Count);
         Assert.Equal(2, strip.Chips[3].Bars!.Count);
         Assert.True(strip.Chips[5].Switch!.IsOn);
+        // the speed of the FRITZ!Box: a curve per answer with both texts beside it; its guest network a switch that is on
+        Assert.NotNull(strip.Chips[9].Sparkline);
+        Assert.Equal(2, strip.Chips[9].ValueTexts.Count);
+        Assert.True(strip.Chips[10].Switch!.IsOn);
         // one row of frames: every chip as high as the tallest (the two lines of the WAN), its content in the middle
         Assert.Single(strip.Chips.Select(chip => Math.Round(chip.Bounds.Height, 1)).Distinct());
         Assert.True(strip.Chips[0].Bounds.Height >= strip.Chips[2].DesiredSize.Height - 0.5);
@@ -475,7 +595,7 @@ public sealed class UiTests
         WidgetService.SetHiddenHere(wan.Widget!.Id, true);
         SampleData.UseReadings();
         Settle(host, waitLonger: true);
-        Assert.Equal(8, strip.Chips.Count);
+        Assert.Equal(10, strip.Chips.Count);
         host.Close();
     }
 
@@ -499,8 +619,8 @@ public sealed class UiTests
         Assert.NotEmpty(shown);
         Assert.Equal(strip.Chips.Take(shown.Count), shown);
         Assert.True(strip.More.IsVisible);
-        Assert.Equal(9 - shown.Count, strip.Overflow.Count);
-        Assert.Equal(9 - shown.Count, ((Bar.MoreChip)strip.More).Count);
+        Assert.Equal(11 - shown.Count, strip.Overflow.Count);
+        Assert.Equal(11 - shown.Count, ((Bar.MoreChip)strip.More).Count);
         Assert.True(host.Bounds.Width <= natural / 3 + 1, $"{host.Bounds.Width} > {natural / 3}");
         Assert.Equal(natural, strip.NaturalWidth, precision: 3);
         var more = new List<int>();
@@ -508,7 +628,7 @@ public sealed class UiTests
         var center = strip.More.TranslatePoint(new Point(strip.More.Bounds.Width / 2, strip.More.Bounds.Height / 2), host)!.Value;
         host.MouseDown(center, MouseButton.Left);
         host.MouseUp(center, MouseButton.Left);
-        Assert.Equal([9 - shown.Count], more);
+        Assert.Equal([11 - shown.Count], more);
         Save(host, "bar-more");
 
         // the window "more": the hidden widgets, live, one below the other
@@ -537,7 +657,7 @@ public sealed class UiTests
         window.KeyPressQwerty(PhysicalKey.Digit4, CommandModifier);
         Settle(window, waitLonger: true);
         var page = Assert.IsType<BarPage>(window.CurrentPage);
-        Assert.Equal(9, page.Preview.WindowsStrip.Chips.Count);
+        Assert.Equal(11, page.Preview.WindowsStrip.Chips.Count);
         page.StyleBox.SelectedIndex = (int)WidgetStyle.Plain;
         page.FontSizeSlider.Value = 14;
         Settle(window, waitLonger: true);
@@ -567,7 +687,7 @@ public sealed class UiTests
             Application.Current!.RequestedThemeVariant = theme;
             var window = Open();
             Assert.IsType<WidgetsPage>(window.CurrentPage);
-            Assert.Equal("9 Widgets aktiv", window.StatusLine);
+            Assert.Equal("11 Widgets aktiv", window.StatusLine);
             Save(window, $"widgets-{theme}");
             var pages = new (PhysicalKey Key, Type Page, string Name)[]
             {
@@ -585,8 +705,8 @@ public sealed class UiTests
                 Save(window, $"{name}-{theme}");
             }
 
-            Assert.Equal(10, window.WidgetsPage.Table.Items.Count);
-            Assert.Equal(3, window.ConnectionsPage.Table.Items.Count);
+            Assert.Equal(12, window.WidgetsPage.Table.Items.Count);
+            Assert.Equal(4, window.ConnectionsPage.Table.Items.Count);
             window.PauseButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Settle(window);
             Assert.Equal("Pausiert – fortsetzen", window.StatusLine);

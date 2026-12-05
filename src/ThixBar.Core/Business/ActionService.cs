@@ -5,8 +5,8 @@ using ThixBar.Core.Platform;
 namespace ThixBar.Core.Business;
 
 /// <summary>
-/// Runs the click and the quick actions of a widget: a web address in the browser, a program, a script, a service of Home Assistant, reading
-/// the value again. Every check is here: web addresses only http(s), scripts and programs only when allowed on this computer
+/// Runs the click and the quick actions of a widget: a web address in the browser, a program, a script, a service of Home Assistant, the guest
+/// network of a FRITZ!Box (<see cref="FritzBoxActions"/>), reading the value again. Every check is here: web addresses only http(s), scripts and programs only when allowed on this computer
 /// (<see cref="ScriptTrust"/>), network actions only when the policy lets widgets use the network. "Details" is the window of the app (no
 /// business of this class). Returns what happened, in words.
 /// </summary>
@@ -78,6 +78,17 @@ public static class ActionService
                 await Task.Delay(300, cancellationToken);
                 _ = WidgetEngine.RefreshAsync(widget.Id);
                 return $"{switched.Name} geschaltet";
+            case ActionKind.FritzBoxGuestNetwork:
+                var fritzBox = WidgetService.FritzBoxOf(widget, action);
+                if (fritzBox == Guid.Empty)
+                {
+                    throw new BusinessException("Für diese Aktion fehlt eine FRITZ!Box-Datenquelle (Datenquellen › Neue Datenquelle).");
+                }
+
+                var done = await FritzBoxActions.SetGuestNetworkAsync(fritzBox, FritzBoxActions.Wanted(action.Target), cancellationToken);
+                await Task.Delay(300, cancellationToken);
+                _ = WidgetEngine.RefreshAsync(widget.Id);
+                return done;
             case ActionKind.Refresh:
                 await WidgetEngine.RefreshAsync(widget.Id);
                 return "Aktualisiert";
@@ -132,7 +143,7 @@ public static class ActionService
     /// </summary>
     private static EntityState EntityToSwitch(Widget widget, WidgetAction action)
     {
-        var entityId = action.Argument.Length > 0 ? action.Argument : widget.Values.FirstOrDefault(WidgetService.IsSwitchable)?.HomeAssistant.Entities[0] ?? "";
+        var entityId = action.Argument.Length > 0 ? action.Argument : widget.Values.FirstOrDefault(WidgetService.IsHomeAssistantSwitch)?.HomeAssistant.Entities[0] ?? "";
         if (entityId.Length == 0)
         {
             throw new BusinessException("Dieses Widget hat keine Entität zum Schalten.");

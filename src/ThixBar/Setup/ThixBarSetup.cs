@@ -87,7 +87,7 @@ internal static class ThixBarSetup
                 // SETUP-03: for the user, without administrator rights, and where to. The folder on a line of its own: wrapped
                 // inside a sentence the path breaks after "C:".
                 MatSetupStep.Welcome(
-                    "ThixBar bringt Widgets in die Taskleiste und die Menüleiste: Computerwerte, Home Assistant, UniFi, REST-APIs und eigene Skripte – mit einem Klick zu Details und Aktionen.",
+                    "ThixBar bringt Widgets in die Taskleiste und die Menüleiste: Computerwerte, Home Assistant, UniFi, FRITZ!Box, REST-APIs und eigene Skripte – mit einem Klick zu Details und Aktionen.",
                     Note($"Wird für dein Benutzerkonto installiert – ohne Administratorrechte – nach\n{programFolder}")),
                 MatSetupStep.WithOptions(null, [.. Options()]),
             ],

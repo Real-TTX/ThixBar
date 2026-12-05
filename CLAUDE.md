@@ -12,17 +12,21 @@ domain are "on", the sum of several, a **room** = area via the template API – 
 rooms –, the **energy dashboard** with nothing to set up: `EnergyDashboard`
 reads `energy/get_prefs` and today's statistics over the WebSocket API (`HomeAssistantSocket`: the hours and the power curve of 5 minutes in one call) and the power sensors in one template call, and
 works out the flows with Home Assistant's own formulas – the home, the sun, the grid, the battery as values, the whole `EnergyFlow` with them), **UniFi** (WAN download / upload, clients, internet status – UniFi OS
-or classic, local account or API key), **web / REST** (JSON path or first line; a secret header), **scripts** (PowerShell, pwsh, zsh / cmd: text, a
+or classic, local account or API key), **FRITZ!Box** (AVM, port 49000 over plain HTTP: the speed of the internet now – download and upload as two
+answers of one value, the scale the line –, download, upload, the line, internet status with uptime and external IP, devices online, the **guest
+network** that switches; without sign-in through UPnP IGD when the box sends its "Statusinformationen über UPnP", else TR-064 with HTTP digest auth
+and a FRITZ!Box user – `FritzBoxClient`), **web / REST** (JSON path or first line; a secret header), **scripts** (PowerShell, pwsh, zsh / cmd: text, a
 number with unit, JSON, or several values `{"values": […]}`), **ping**, **clocks** – and its own look (name, icon, format, unit, decimals, colour,
 scale, thresholds, the width it keeps, in the bar or only in the window). The widget's **look** (`WidgetLook`) is the control: Text, Stacked
 (on top of each other), Graph (area / line / columns, width, points, thickness, shared scale), Bars (one per value), Gauge (rings), Switch (an
-entity of Home Assistant), Flow (the energy dashboard: sun → home → grid with running dots; the window draws the flow like Home Assistant and under it the course of today like the monitors of solar systems: "Leistung heute" – the power curve 0–24 h with the battery's charge – or "Energie je Stunde" – stacked bars like Home Assistant's "Energieverbrauch" –, a line and every value under the pointer, and Autarkie, Eigenverbrauch, Ertrag, Bezug, Einspeisung) – the text beside, inside or hidden – with icon, label and **colours of the theme or the person's own** (`WidgetColor`:
+entity of Home Assistant or the guest network of a FRITZ!Box), Flow (the energy dashboard: sun → home → grid with running dots; the window draws the flow like Home Assistant and under it the course of today like the monitors of solar systems: "Leistung heute" – the power curve 0–24 h with the battery's charge – or "Energie je Stunde" – stacked bars like Home Assistant's "Energieverbrauch" –, a line and every value under the pointer, and Autarkie, Eigenverbrauch, Ertrag, Bezug, Einspeisung) – the text beside, inside or hidden – with icon, label and **colours of the theme or the person's own** (`WidgetColor`:
 theme key or hex, icon, label, text, background, ground). An interval, a **click** (its window, a web address, a script, a program, a service of
-Home Assistant, **switch** an entity, open a **dashboard** of Home Assistant in a WebView window signed in with the data source's token, refresh)
+Home Assistant, **switch** an entity, open a **dashboard** of Home Assistant in a WebView window signed in with the data source's token, switch the
+**guest network of a FRITZ!Box** – over, on or off –, refresh)
 and up to six **quick actions** in its **window** (a tile per value, the **controls of Home Assistant**: switch, dim, thermostat − / + and modes,
 cover, scene, player – the curves of the last 120 values with legend, the details). Right click: its menu (details, refresh, edit, interval, move,
 pause, hide here). Numbers keep their width (the widest of their scale, never narrower while the app runs): neighbours do not jump. **Templates** for everything; **data sources** (Home Assistant,
-UniFi, web) hold address and settings; their token / password / API key stays on each computer. **ThixCloud** (MatCloud, the cloud of all Thix
+UniFi, FRITZ!Box, web) hold address and settings; their token / password / API key stays on each computer. **ThixCloud** (MatCloud, the cloud of all Thix
 apps, sibling repository `../MatCloud`, app id `bar`, contract 1.19.0, the **general sync**, no module of its own) keeps widgets and data sources the
 same on every device. UI language German; code, comments and identifiers English.
 
@@ -53,29 +57,37 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - `dotnet build ThixBar.slnx` – expected: 0 warnings, 0 errors. On Windows the projects target `net10.0-windows10.0.19041.0`, elsewhere
   `net10.0` (`DesktopTargetFramework` in `Directory.Build.props`).
 - `dotnet test tests/ThixBar.Tests` – **never a real service, script or program**: `TestData` answers every web address with `FakeServer` (Home
-  Assistant http://ha.test:8123, a UniFi OS console https://unifi.test with sign-in, cookie and CSRF token or API key, a REST API https://api.test),
+  Assistant http://ha.test:8123, a UniFi OS console https://unifi.test with sign-in, cookie and CSRF token or API key, a FRITZ!Box http://fritz.test:49000 –
+  UPnP IGD that can be off, tr64desc.xml, TR-064 behind digest auth whose nonce changes with every challenge and can go stale, the online monitor,
+  the host list, two to four WLANs with the guest network that SetEnable switches, the right "FRITZ!Box Einstellungen" or not –, a box that is not
+  reachable http://offline.test, a REST API https://api.test),
   every program with `ProcessRunner.ForTests`, the values of the computer with `SystemStatsFake`, pings with `WidgetSources.PingForTests`, every
   address or program the system would open with `FileSystemActions.ForTests`. `CoreTests` (rules of widgets, values and data sources, order, hide, trust,
   templates, readings of several values with colours, thresholds and widths, colours of the theme and own, the upgrade of 0.1 widgets, numbers,
   JSON paths, the free places of the task bar and where the bar goes, script output with several values, every source – several values sharing one request, every drive, a room –, the controls and the
-  dashboard of Home Assistant, the catalog of the entity picker (rooms by one template, kinds and counts, domains and states, words in any order, no rooms without the
+  dashboard of Home Assistant, the FRITZ!Box (SOAP envelopes and answers, faults, tr64desc.xml, the host list, rights, FRITZ!OS, digest auth as RFC 2617
+  says, the speed by UPnP with every value of a widget sharing one request, without UPnP the online monitor, no user: what to switch on, a stale nonce,
+  a wrong password, the guest network found – marked "guest", the last of three or four – and switched with every check, the test of the data source),
+  the catalog of the entity picker (rooms by one template, kinds and counts, domains and states, words in any order, no rooms without the
   template API), the energy dashboard (prefs of every version, flows, now and today, the power curve and the hours of today with missing / null values and times as numbers or text, the key figures), actions, policies, settings, pmset, the engine with a curve per value),
-  `SyncTests` (two computers against `FakeCloud`: widgets with their values, looks and own colours and data sources shared; tokens, secret headers,
-  trust and hidden widgets never),
+  `SyncTests` (two computers against `FakeCloud`: widgets with their values, looks and own colours and data sources shared – a FRITZ!Box with its
+  user; tokens, passwords, secret headers, trust and hidden widgets never),
   `UiTests` (a widget from a template with its live preview, every template saved through the form, the cards of the values with their fields, errors and order, the controls and
   colours of the look (bars, rings, curve, the colour picker), the entity picker (search, kinds, room, keys, double click, several for a sum as chips, a room
-  from its cards, without rooms) and the choices of the form (attributes, domains, states), a script tested and allowed, a data source made and tested, the window and menu of a
-  widget, the window of a room switching, dimming and setting the thermostat, the energy flow in the bar and its window with the course of today (both views, the pointer, the key figures), the bar with every control, one height, the width numbers keep and its clicks, too little room ("+n" and its window), the page Darstellung with the place, every page light/dark with the keys, snapshot, word mark,
+  from its cards, without rooms) and the choices of the form (attributes, domains, states), a script tested and allowed, a data source made and tested – a
+  FRITZ!Box with its user and the words where the box keeps its users –, the fields of a FRITZ!Box value and its guest network switching in the bar
+  and the window (the refusal of the box in words), the window and menu of a widget, the window of a room switching, dimming and setting the thermostat, the energy flow in the bar and its window with the course of today (both views, the pointer, the key figures), the bar with every control, one height, the width numbers keep and its clicks, too little room ("+n" and its window), the page Darstellung with the place, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.
 - **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) with
-  `SampleData` (data sources Zuhause, UDM Pro, Status-API; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
+  `SampleData` (data sources Zuhause, UDM Pro, Status-API, FRITZ!Box 7590 AX; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
   other), Laufwerke (every drive), Build-Status, Licht Wohnzimmer (switch), Wohnzimmer (room), Energie (the energy flow), Thermostat, New York
-  (paused), with readings, entities and curves, the catalog of the picker – six rooms, 36 entities, `SampleData.Catalog` – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
-  `main-{widgets,widget,widget-values,widget-entity,entity-picker,widget-look,widget-script,templates,connections,connection,bar,settings,cloud,cloud-code,about,folded}`,
-  `bar-preview`, `widget-window`, `widget-room`, `widget-energy` (the power curve of a sunny day with battery), `widget-energy-hours` (the same window with the hours), `widget-menu`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the
+  (paused), FRITZ!Box Internet (up/down beside their curve), Gästenetz (switch), with readings, entities and curves, the catalog of the picker – six rooms, 36 entities, `SampleData.Catalog` – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
+  `main-{widgets,widget,widget-values,widget-entity,entity-picker,widget-look,widget-script,templates,connections,connection,connection-fritz,bar,settings,cloud,cloud-code,about,folded}`
+  (`connection-fritz`: the FRITZ!Box with its user and what "Verbindung testen" says of a 7590 AX – the words are set, no box is asked),
+  `bar-preview`, `widget-window`, `widget-fritz` (the speed of the FRITZ!Box), `widget-room`, `widget-energy` (the power curve of a sunny day with battery), `widget-energy-hours` (the same window with the hours), `widget-menu`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs` – and look at the
   pictures. (The exe is a WinExe: its output shows only when redirected to a file.)
 - `ThixBar.exe --self-test <report>` checks the published (trimmed) program: JSON, SQLite, templates, the values of this computer (asking only), the
-  sources against answers in memory (HttpClient, cookies, JSON), a real PowerShell script (zsh on macOS), the regular expressions, the token store,
+  sources against answers in memory (HttpClient, cookies, JSON; a FRITZ!Box: UPnP, tr64desc.xml, SOAP with XDocument, digest auth, the host list), a real PowerShell script (zsh on macOS), the regular expressions, the token store,
   COM shortcut, the task bar, every window (main window, bar, widget window and menu), on Windows WebView2 with a start script (the dashboard). CI runs it.
 - **The MatCloud contract** (`src/ThixBar.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixBar.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. ThixBar was
@@ -93,8 +105,9 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 ```
 src/ThixBar.Core       (no UI) models, business layer (static classes), infrastructure, native code
   MatCloud/            COPY of MatCloud's contract 1.19.0 (CloudApps.Bar, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
-  Models/              BarEntity (+ Widget with Values, WidgetInput, Connection, ConnectionInput), Widgets (WidgetSource and the options of each source,
-                       WidgetValue + ValueLook, WidgetLook (WidgetVisual, GraphStyle, TextPlacement), WidgetAction, WidgetStatus, EntityState,
+  Models/              BarEntity (+ Widget with Values, WidgetInput, Connection, ConnectionInput), Widgets (WidgetSource and the options of each source –
+                       FritzBoxMetric –, WidgetValue + ValueLook, WidgetLook (WidgetVisual, GraphStyle, TextPlacement), WidgetAction, WidgetStatus,
+                       EntityState (also the guest network of a FRITZ!Box: FritzBoxGuestId, domain "fritzbox"),
                        ValueReading, WidgetReading + ReadingSegment/ReadingDetail, the picker's HomeAssistantCatalog – EntityChoice (state, unit, room,
                        attributes), RoomChoice, EntityGroup, EntityType, DomainChoice, StateChoice –, WidgetTemplate, BarPlacement, WidgetStyle), WidgetColor
                        (theme key or hex, JSON also the numbers of 0.1), Energy (EnergyFlow, EnergyFigures, EnergyDevice, EnergyDay with EnergyPoint (5 minutes) and EnergyHour: the energy dashboard now and today),
@@ -114,12 +127,17 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
                        readings, curves of 120 points, Start/Stop/SetPaused/RefreshAsync, ReadOnceAsync, TestAsync for the form, events
                        ReadingChanged/WidgetsChanged/PausedChanged; HistoryPoint holds a number per value), WidgetSources (every value of a widget at
                        once, a ReadContext shares what they fetch: states, health, a web answer, a script run; system, Home Assistant with rooms via
-                       /api/template, UniFi, web, ping, clock; a value that fails carries its reason), ScriptRunner
+                       /api/template, UniFi, FRITZ!Box – speed, line, internet, hosts, guest network each fetched once –, web, ping, clock; a value
+                       that fails carries its reason), FritzBoxClient (+ FritzBoxSession: digest challenge and count, the services of tr64desc.xml,
+                       the guest WLAN, UPnP off for five minutes; Soap: envelopes, answers, faults – 606 a missing right –; Digest: RFC 2617 / 7616
+                       MD5 with qop=auth; the guest network: of the WLANConfiguration services from the highest down the one X_AVM-DE_GetWLANExtInfo
+                       calls "guest", else the last of three or more; TR-064 one request at a time per box), FritzBoxActions (switch the guest
+                       network: policy, data source, user and password, the refusal of the box in words), ScriptRunner
                        (interpreters, temp file, UTF-8, output parsing incl. "values"), SourceClients (HomeAssistantClient with services and templates,
                        UniFiSession + UniFiClient, WebClient, SourceHttp: readable errors, 2 MB – states 16 MB), WidgetFormat (SourceValue, ValueResult,
                        Compose/Failed/Paused, a ValueReading per value with scale and widest text, DisplayColor/SeriesColors, thresholds, numbers in
                        German), JsonPath,
-                       ActionService (click and quick actions, every check), SampleData, DataEvents, BarSyncItems, SyncService, SettingsService,
+                       ActionService (click and quick actions, every check; the guest network through FritzBoxActions), SampleData, DataEvents, BarSyncItems, SyncService, SettingsService,
                        SecretService, AccessPolicy (LockConfiguration, DisableCloud, DisableUpdates, DisableScripts, DisableNetwork), AutostartService,
                        InstallService, InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/      SystemStats (GetSystemTimes, PDH thermal zones, GlobalMemoryStatusEx, GetSystemPowerStatus; Mach host statistics, sysctl,
@@ -142,7 +160,8 @@ src/ThixBar            (Avalonia app)
                        WidgetChip (ONE code base for the bar, previews, the menu bar picture and the list: every visual, widths kept), ValueVisuals
                        (ValueScale, ValueBars, ValueGauge, SwitchPill), EnergyVisuals (FlowClock, FlowDots in the bar, EnergyFlowView in the window), EnergyChart (EnergyDayView + EnergyDayChart: the course of today under the flow – power curve or hours, pointer, key figures; it replaces the curve of the last readings there), HistoryChart (curves per value: area / line / columns, compact and chart),
                        BarPopup (no higher than the screen: its content scrolls; + WidgetWindow: tiles per value, EntityRow controls, chart with legend; WidgetMenuWindow: its menu), EntityControls
-                       (EntityRow: ONE code base per entity – switch, dimmer, thermostat, cover, scene, player, sensor), DashboardWindow (WebView of a
+                       (EntityRow: ONE code base per entity – switch, dimmer, thermostat, cover, scene, player, sensor, the guest network of a
+                       FRITZ!Box), DashboardWindow (WebView of a
                        dashboard), BarPreview (Windows task bar + macOS menu bar), WidgetPalette (WidgetColor → tokens / data palette light and dark,
                        or the picked colour), WidgetIcons
   Browser/             IBrowser + Browsers (the engine of this platform), WebView2Browser (Windows; package Microsoft.Web.WebView2, core only,
@@ -152,7 +171,8 @@ src/ThixBar            (Avalonia app)
                        the entity as a row – icon, name, id, state, room – under its id field (typing still works) with "Auswählen …", a sum as
                        removable chips ("Als Text bearbeiten" shows the lines), Count: the domains present with their counts and the states seen,
                        State: the attributes with their values, Area: the room as a card with "Auswählen …"; the catalog loads when the fields show),
-                       TemplatesPage (tiles, Anlegen, Leeres Widget), ConnectionsPage (+ ConnectionForm: Verbindung | Anmeldung, Verbindung testen),
+                       TemplatesPage (tiles, Anlegen, Leeres Widget), ConnectionsPage (+ ConnectionForm: Verbindung | Anmeldung – a FRITZ!Box: an
+                       optional user, where the box keeps its users and which right switches the guest network –, Verbindung testen),
                        BarPage (Darstellung: live preview – Start, programs and the widgets on their side – and the settings of the bar: the place as four choices, the distance), SettingsPage (Allgemein | Cloud | Updates | Erweitert), AboutPage
   Controls/            WidgetEditors (IconChoice, ColorChoice – theme swatches + "Eigene Farbe" with Avalonia's ColorView –, ActionEditor – one code
                        base for click and quick actions), EntityViews (an entity / a room of Home Assistant as a row, a chip – the form and the picker),
@@ -183,7 +203,7 @@ tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests; TestData (+
 - **UI rules:** toolbar above lists (search, filter, sort) – `ListToolbar`; tables with `DataTable`; actions below, left-aligned, positive to negative,
   delete with a gap (`PageLayout.Delete()`); a list page and one create/update page with delete; tabs for areas of one item; hide what does not
   apply (the fields of the chosen source and kind of each value, the settings of the chosen control, the header value only with a header, the
-  console fields only for UniFi, the place only on Windows, the menu bar only on macOS); cards keep their distance; About from the version bottom
+  console fields only for UniFi, the words about FRITZ!Box users only for a FRITZ!Box, the place only on Windows, the menu bar only on macOS); cards keep their distance; About from the version bottom
   left; no command palette. **Chrome colours only from MatDesktop's theme** (`Mat.*` resources, `Themed(...)`, `MatTheme.ColorOf`); widget
   colours are `WidgetColor` values: a key of the theme mapped by `WidgetPalette` onto tokens and the data palette (light and dark), or a colour
   the person picked (data, not code); the one value ThixBar gives is its accent `#793393`.

@@ -72,6 +72,9 @@ internal sealed class ValueEditor : Border
     };
     private readonly ComboBox _unifiConnection = new() { MinWidth = 300 };
     private readonly ComboBox _unifiMetric = new() { ItemsSource = Enum.GetValues<UniFiMetric>().Select(Texts.UniFiMetricName).ToList(), MinWidth = 300 };
+    private readonly ComboBox _fritzConnection = new() { MinWidth = 300 };
+    private readonly ComboBox _fritzMetric = new() { ItemsSource = Enum.GetValues<FritzBoxMetric>().Select(Texts.FritzBoxMetricName).ToList(), MinWidth = 300 };
+    private readonly TextBlock _fritzHint = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _webConnection = new() { MinWidth = 300 };
     private readonly TextBox _webUrl = FormFields.TextBox("https://api.example.com/status");
     private readonly TextBox _jsonPath = FormFields.TextBox("data.temperature – leer: die Antwort als Text", mono: true);
@@ -198,6 +201,7 @@ internal sealed class ValueEditor : Border
             ConnectionRow(_haConnection, ConnectionKind.HomeAssistant),
             Field("Art", _haMode, "HaMode"), _entityField, _entitiesField, _domainField, _countedStateField, _attributeField, _areaField, _energyHint, _entityState);
         _sourcePanels[WidgetSource.UniFi] = Column(ConnectionRow(_unifiConnection, ConnectionKind.UniFi), Field("Messwert", _unifiMetric, "UniFiMetric"));
+        _sourcePanels[WidgetSource.FritzBox] = Column(ConnectionRow(_fritzConnection, ConnectionKind.FritzBox), Field("Messwert", _fritzMetric, "FritzBoxMetric"), _fritzHint);
         _sourcePanels[WidgetSource.Web] = Column(
             ConnectionRow(_webConnection, ConnectionKind.Web, optional: true),
             Field("Adresse", _webUrl, "WebUrl", "Mit Datenquelle genügt der Pfad (/api/status). Werte mit derselben Adresse fragen sie nur einmal ab."),
@@ -298,10 +302,16 @@ internal sealed class ValueEditor : Border
             box.TextChanged += (_, _) => OnSourceEdited();
         }
 
-        foreach (var box in new[] { _drive, _unifiConnection, _unifiMetric, _shell })
+        foreach (var box in new[] { _drive, _unifiConnection, _unifiMetric, _fritzConnection, _shell })
         {
             box.SelectionChanged += (_, _) => OnSourceEdited();
         }
+
+        _fritzMetric.SelectionChanged += (_, _) =>
+        {
+            ApplyVisibility();
+            OnSourceEdited();
+        };
 
         foreach (var box in new[] { _label, _format, _unit, _min, _max, _warning, _critical })
         {
@@ -417,6 +427,13 @@ internal sealed class ValueEditor : Border
 
     public ComboBox ConnectionBox => _haConnection;
 
+    public ComboBox FritzBoxConnectionBox => _fritzConnection;
+
+    public ComboBox FritzBoxMetricBox => _fritzMetric;
+
+    /// <summary>What the fields of a FRITZ!Box say about signing in for the chosen value.</summary>
+    public string FritzBoxHint => _fritzHint.Text ?? "";
+
     public ComboBox ModeBox => _haMode;
 
     public ColorChoice ColorBox => _color;
@@ -469,6 +486,8 @@ internal sealed class ValueEditor : Border
         RefreshChoices();
         SelectConnection(_unifiConnection, value.UniFi.ConnectionId);
         _unifiMetric.SelectedIndex = (int)value.UniFi.Metric;
+        SelectConnection(_fritzConnection, value.FritzBox.ConnectionId);
+        _fritzMetric.SelectedIndex = (int)value.FritzBox.Metric;
         SelectConnection(_webConnection, value.Web.ConnectionId);
         _webUrl.Text = value.Web.Url;
         _jsonPath.Text = value.Web.JsonPath;
@@ -548,6 +567,7 @@ internal sealed class ValueEditor : Border
                 Area = _area.Text ?? "",
             },
             UniFi = new UniFiSourceOptions { ConnectionId = ConnectionOf(_unifiConnection), Metric = (UniFiMetric)Math.Max(0, _unifiMetric.SelectedIndex) },
+            FritzBox = new FritzBoxSourceOptions { ConnectionId = ConnectionOf(_fritzConnection), Metric = (FritzBoxMetric)Math.Max(0, _fritzMetric.SelectedIndex) },
             Web = new WebSourceOptions
             {
                 ConnectionId = ConnectionOf(_webConnection),
@@ -647,6 +667,14 @@ internal sealed class ValueEditor : Border
         _domainField.IsVisible = _countedStateField.IsVisible = mode == HomeAssistantMode.Count;
         _areaField.IsVisible = mode == HomeAssistantMode.Area;
         _energyHint.IsVisible = mode == HomeAssistantMode.Energy;
+        _fritzHint.Text = (FritzBoxMetric)Math.Max(0, _fritzMetric.SelectedIndex) switch
+        {
+            FritzBoxMetric.Throughput or FritzBoxMetric.Download or FritzBoxMetric.Upload or FritzBoxMetric.Line or FritzBoxMetric.InternetStatus =>
+                "Ohne Anmeldung, wenn in der FRITZ!Box „Statusinformationen über UPnP übertragen“ an ist (Heimnetz › Netzwerk › Netzwerkeinstellungen) – sonst mit Benutzer und Kennwort der Datenquelle.",
+            FritzBoxMetric.GuestWifi =>
+                "Braucht Benutzer und Kennwort; zum Schalten das Recht „FRITZ!Box Einstellungen“. Als Darstellung passt „Schalter“ – ein Klick schaltet das Gästenetz.",
+            _ => "Braucht Benutzer und Kennwort der Datenquelle (FRITZ!Box › System › FRITZ!Box-Benutzer).",
+        };
         _headerNameField.IsVisible = ConnectionOf(_webConnection) == Guid.Empty;
         _entityState.IsVisible = _entityState.Text is { Length: > 0 };
         var hasConnection = ConnectionOf(_haConnection) != Guid.Empty;
@@ -874,6 +902,7 @@ internal sealed class ValueEditor : Border
     {
         _haConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.HomeAssistant).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
         _unifiConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.UniFi).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
+        _fritzConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.FritzBox).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
         _webConnection.ItemsSource = new[] { new ConnectionChoice(Guid.Empty, "Keine – eigene Adresse") }
             .Concat(ConnectionService.OfKind(ConnectionKind.Web).Select(connection => new ConnectionChoice(connection.Id, connection.Name))).ToList();
     }

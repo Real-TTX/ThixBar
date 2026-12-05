@@ -8,9 +8,9 @@ using ThixBar.Core.Models;
 namespace ThixBar.Core.Business;
 
 /// <summary>
-/// Reads the values of a widget from their sources: this computer, Home Assistant, UniFi, a web address, a script, a ping, the clock. The
-/// values of one widget are read together and share what they fetch (the states of a Home Assistant, the health of a UniFi console, the answer
-/// of a web address, one measurement of the network). A value that fails does not take the others with it: it carries the reason. Every
+/// Reads the values of a widget from their sources: this computer, Home Assistant, UniFi, a FRITZ!Box, a web address, a script, a ping, the clock.
+/// The values of one widget are read together and share what they fetch (the states of a Home Assistant, the health of a UniFi console, the speed,
+/// the line or the guest network of a FRITZ!Box, the answer of a web address, one measurement of the network). A value that fails does not take the others with it: it carries the reason. Every
 /// permission is checked here (scripts: policy + trust on this computer; network sources: policy).
 /// </summary>
 public static class WidgetSources
@@ -67,6 +67,7 @@ public static class WidgetSources
                 WidgetSource.System => await Task.Run(() => ReadSystem(context, value.System), cancellationToken),
                 WidgetSource.HomeAssistant => await ReadHomeAssistantAsync(context, value.HomeAssistant, cancellationToken),
                 WidgetSource.UniFi => [await ReadUniFiAsync(context, value.UniFi, cancellationToken)],
+                WidgetSource.FritzBox => await ReadFritzBoxAsync(context, value.FritzBox, cancellationToken),
                 WidgetSource.Web => [await ReadWebAsync(context, value.Web, cancellationToken)],
                 WidgetSource.Script => await context.OnceAsync($"script:{value.Script.Shell}:{value.Script.Code}",
                     () => ScriptRunner.ReadAsync(context.Widget, value.Script, cancellationToken, context.CodeWrittenHere)),
@@ -520,6 +521,126 @@ public static class WidgetSources
 
     private static string? Text(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    // ---- FRITZ!Box -----------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A value of a FRITZ!Box. What the values of one widget ask is fetched once (download and upload share one speed, every value of the line one
+    /// answer): the speed by the UPnP status or the online monitor, the line, the internet connection, the host list, the guest network.
+    /// </summary>
+    private static async Task<IReadOnlyList<SourceValue>> ReadFritzBoxAsync(ReadContext context, FritzBoxSourceOptions options, CancellationToken cancellationToken)
+    {
+        var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
+        var password = ConnectionService.SecretOf(connection.Id);
+        Task<T> Once<T>(string part, Func<Task<T>> fetch) where T : notnull => context.OnceAsync($"fritz:{connection.Id:N}:{part}", fetch);
+        const double Mega = 1_000_000;
+        switch (options.Metric)
+        {
+            case FritzBoxMetric.Line:
+                var line = await Once("line", () => FritzBoxClient.LineAsync(connection, password, cancellationToken));
+                var lineDown = line.DownBits / Mega;
+                var lineUp = line.UpBits / Mega;
+                var lineStatus = line.PhysicalStatus is "" or "Up" ? (WidgetStatus?)null : WidgetStatus.Critical;
+                List<ReadingDetail> lineDetails = [new("Leitung", $"{WidgetFormat.Number(lineDown, 1)} / {WidgetFormat.Number(lineUp, 1)} Mbit/s"), new("Zustand", LinkWord(line.PhysicalStatus))];
+                return
+                [
+                    new SourceValue { Label = "Upload", Value = lineUp, Unit = "Mbit/s", DefaultIcon = "arrow-up", DefaultColor = WidgetColor.Blue, Status = lineStatus, DefaultDecimals = 1, Icon = "activity", Details = lineDetails },
+                    new SourceValue { Label = "Download", Value = lineDown, Unit = "Mbit/s", DefaultIcon = "arrow-down", DefaultColor = WidgetColor.Green, Status = lineStatus, DefaultDecimals = 1, Icon = "activity", Details = lineDetails },
+                ];
+            case FritzBoxMetric.InternetStatus:
+                var internet = await Once("internet", () => FritzBoxClient.InternetAsync(connection, password, cancellationToken));
+                var internetDetails = new List<ReadingDetail> { new("Verbindung", internet.IsOnline ? "verbunden" : ConnectionWord(internet.Status)) };
+                if (internet.IsOnline && internet.UptimeSeconds is { } uptime)
+                {
+                    internetDetails.Add(new ReadingDetail("Online seit", WidgetFormat.Duration(TimeSpan.FromSeconds(uptime))));
+                }
+
+                if (internet.ExternalIp.Length > 0)
+                {
+                    internetDetails.Add(new ReadingDetail("IP extern", internet.ExternalIp));
+                }
+
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = internet.IsOnline ? 1 : 0, Max = 1, Text = internet.IsOnline ? "online" : "offline", Status = internet.IsOnline ? null : WidgetStatus.Critical,
+                        Icon = "globe", DefaultFormat = "{text}", Details = internetDetails,
+                        Tooltip = $"{connection.Name}: {string.Join(" · ", internetDetails.Select(detail => $"{detail.Label} {detail.Value}"))}",
+                    },
+                ];
+            case FritzBoxMetric.Devices:
+                var hosts = await Once("hosts", () => FritzBoxClient.HostsAsync(connection, password, cancellationToken));
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = hosts.Active, Icon = "users", DefaultFormat = "{value} Geräte",
+                        Details = [new("WLAN", hosts.Wireless.ToString(CultureInfo.InvariantCulture)), new("LAN", hosts.Wired.ToString(CultureInfo.InvariantCulture)), new("Bekannt", hosts.Known.ToString(CultureInfo.InvariantCulture))],
+                        Tooltip = hosts.Names.Count == 0 ? "" : $"{connection.Name}: {string.Join(", ", hosts.Names.Take(12))}{(hosts.Names.Count > 12 ? " …" : "")}",
+                    },
+                ];
+            case FritzBoxMetric.GuestWifi:
+                var guest = await Once("guest", () => FritzBoxClient.GuestAsync(connection, password, cancellationToken));
+                var state = guest.Enabled ? "on" : "off";
+                return
+                [
+                    new SourceValue
+                    {
+                        Value = guest.Enabled ? 1 : 0, Max = 1, Text = StateWord(state), Icon = "wifi", DefaultFormat = "{text}",
+                        Details = [new("Gästenetz", guest.Ssid.Length > 0 ? guest.Ssid : "–"), new("Zustand", StateWord(state))],
+                        Entities = [new EntityState { ConnectionId = connection.Id, EntityId = EntityState.FritzBoxGuestId, Name = guest.Ssid.Length > 0 ? $"Gästenetz „{guest.Ssid}“" : "Gästenetz", State = state }],
+                    },
+                ];
+        }
+
+        var speed = await Once("speed", () => FritzBoxClient.SpeedAsync(connection, password, cancellationToken));
+        var down = speed.DownBytes * 8 / Mega;
+        var up = speed.UpBytes * 8 / Mega;
+        var maxDown = speed.LineDownBits / Mega;
+        var maxUp = speed.LineUpBits / Mega;
+        var details = new List<ReadingDetail> { new("Download", $"{WidgetFormat.Number(down, 1)} Mbit/s"), new("Upload", $"{WidgetFormat.Number(up, 1)} Mbit/s") };
+        if (maxDown is { } lineDownMax && maxUp is { } lineUpMax)
+        {
+            details.Add(new ReadingDetail("Leitung", $"{WidgetFormat.Number(lineDownMax, 1)} / {WidgetFormat.Number(lineUpMax, 1)} Mbit/s"));
+        }
+
+        details.Add(new ReadingDetail("Gelesen über", speed.ViaMonitor ? "Online-Monitor (TR-064)" : "UPnP-Status"));
+        SourceValue Rate(string label, double value, double? max, bool isUp) => new()
+        {
+            Label = label, Value = value, Unit = "Mbit/s", Max = max is > 0 ? max : null, Icon = isUp ? "arrow-up" : "arrow-down", DefaultIcon = isUp ? "arrow-up" : "arrow-down",
+            DefaultColor = isUp ? WidgetColor.Blue : WidgetColor.Green, DefaultDecimals = 1, Details = details,
+        };
+        return options.Metric switch
+        {
+            FritzBoxMetric.Download => [Rate("", down, maxDown, isUp: false)],
+            FritzBoxMetric.Upload => [Rate("", up, maxUp, isUp: true)],
+            _ => [Rate("Upload", up, maxUp, isUp: true), Rate("Download", down, maxDown, isUp: false)],
+        };
+    }
+
+    /// <summary>The physical state of the line in German ("Up" → verbunden).</summary>
+    private static string LinkWord(string status) => status switch
+    {
+        "Up" => "verbunden",
+        "Down" => "getrennt",
+        "Initializing" => "startet",
+        "Unavailable" => "nicht verfügbar",
+        "" => "–",
+        _ => status,
+    };
+
+    /// <summary>The state of the internet connection in German.</summary>
+    private static string ConnectionWord(string status) => status switch
+    {
+        "Connected" => "verbunden",
+        "Connecting" => "verbindet",
+        "Disconnected" => "getrennt",
+        "PendingDisconnect" or "Disconnecting" => "trennt",
+        "Unconfigured" => "nicht eingerichtet",
+        "" => "unbekannt",
+        _ => status,
+    };
 
     // ---- Web -----------------------------------------------------------------------------------------------------------
 

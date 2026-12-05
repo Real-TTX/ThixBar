@@ -16,7 +16,7 @@ namespace ThixBar.Pages;
 /// </summary>
 public sealed class ConnectionsPage : UserControl, IBarPage
 {
-    private static readonly string[] Filters = ["Alle", "Home Assistant", "UniFi", "Web-Dienste", "Ohne Schlüssel auf diesem Computer"];
+    private static readonly string[] Filters = ["Alle", "Home Assistant", "UniFi", "FRITZ!Box", "Web-Dienste", "Ohne Schlüssel auf diesem Computer"];
     private static readonly string[] Sorts = ["Nach Name", "Nach Art", "Zuletzt geändert"];
 
     private readonly ListToolbar _toolbar = new("Datenquellen suchen", Filters, Sorts);
@@ -44,7 +44,7 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         ], "Datenquellen")
         {
             KeyOf = row => ((Connection)row).Id,
-            EmptyText = "Noch keine Datenquellen. Lege eine für Home Assistant, eine UniFi-Konsole oder einen Web-Dienst an – Widgets lesen dann daraus.",
+            EmptyText = "Noch keine Datenquellen. Lege eine für Home Assistant, eine UniFi-Konsole, eine FRITZ!Box oder einen Web-Dienst an – Widgets lesen dann daraus.",
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowEdit((Connection)row);
@@ -111,7 +111,11 @@ public sealed class ConnectionsPage : UserControl, IBarPage
     public void ShowNew(ConnectionKind kind)
     {
         Content = _form;
-        _form.Load(null, new ConnectionInput { Kind = kind, Url = kind == ConnectionKind.HomeAssistant ? "http://homeassistant.local:8123" : "" });
+        _form.Load(null, new ConnectionInput
+        {
+            Kind = kind,
+            Url = kind switch { ConnectionKind.HomeAssistant => "http://homeassistant.local:8123", ConnectionKind.FritzBox => "http://fritz.box", _ => "" },
+        });
     }
 
     public void ShowEdit(Connection connection)
@@ -133,8 +137,9 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         {
             1 => shown.Where(connection => connection.Kind == ConnectionKind.HomeAssistant),
             2 => shown.Where(connection => connection.Kind == ConnectionKind.UniFi),
-            3 => shown.Where(connection => connection.Kind == ConnectionKind.Web),
-            4 => shown.Where(connection => NeedsSecret(connection) && !connection.HasSecret),
+            3 => shown.Where(connection => connection.Kind == ConnectionKind.FritzBox),
+            4 => shown.Where(connection => connection.Kind == ConnectionKind.Web),
+            5 => shown.Where(connection => NeedsSecret(connection) && !connection.HasSecret),
             _ => shown,
         };
         shown = _toolbar.SortIndex switch
@@ -178,7 +183,7 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         };
         _deleteButton.Click += async (_, _) => await DeleteAsync();
         return PageLayout.List("Datenquellen",
-            "Home Assistant, UniFi-Konsolen und Web-Dienste, aus denen Widgets lesen. Adresse und Einstellungen gehen mit ThixCloud auf alle Geräte – Token, Passwörter und Schlüssel nie: die gibst du auf jedem Computer einmal ein.",
+            "Home Assistant, UniFi-Konsolen, FRITZ!Boxen und Web-Dienste, aus denen Widgets lesen. Adresse und Einstellungen gehen mit ThixCloud auf alle Geräte – Token, Passwörter und Schlüssel nie: die gibst du auf jedem Computer einmal ein.",
             _toolbar, _message, _table, new ActionBar { Children = { _newButton, _editButton, _testButton, _deleteButton } }, _count);
     }
 
@@ -220,11 +225,17 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         Load();
     }
 
-    private static bool NeedsSecret(Connection connection) => connection.Kind != ConnectionKind.Web || connection.HeaderName.Length > 0;
+    private static bool NeedsSecret(Connection connection) => connection.Kind switch
+    {
+        ConnectionKind.Web => connection.HeaderName.Length > 0,
+        ConnectionKind.FritzBox => connection.UserName.Length > 0,
+        _ => true,
+    };
 
-    private static string SecretText(Connection connection) => !NeedsSecret(connection) ? "ohne Schlüssel"
+    private static string SecretText(Connection connection) => !NeedsSecret(connection) ? connection.Kind == ConnectionKind.FritzBox ? connection.HasSecret ? "Kennwort gespeichert" : "ohne Anmeldung (UPnP)" : "ohne Schlüssel"
         : connection.HasSecret ? connection.Kind switch
         {
+            ConnectionKind.FritzBox => $"Kennwort für {connection.UserName} gespeichert",
             ConnectionKind.HomeAssistant => "Token gespeichert",
             ConnectionKind.UniFi when connection.UniFiAuth == UniFiAuth.ApiKey => "API-Schlüssel gespeichert",
             ConnectionKind.UniFi => $"Passwort für {connection.UserName} gespeichert",

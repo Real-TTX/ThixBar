@@ -128,6 +128,52 @@ public sealed class SyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_fritzbox_goes_to_the_other_computer_with_its_user_but_never_its_password()
+    {
+        _anna.Use();
+        var box = ConnectionService.Create(new ConnectionInput { Name = "FRITZ!Box", Kind = ConnectionKind.FritzBox, Url = "http://fritz.box", UserName = "thixbar", Secret = "fritz-geheim" });
+        var guest = WidgetService.Create(Inputs.Widget("Gästenetz", Inputs.FritzBox(box.Id, FritzBoxMetric.GuestWifi, label: "Gäste"), Inputs.FritzBox(box.Id, FritzBoxMetric.Throughput)) with
+        {
+            Look = new() { Visual = WidgetVisual.Switch },
+            Click = new() { Kind = ActionKind.FritzBoxGuestNetwork, Target = "toggle" },
+            QuickActions = [new() { Kind = ActionKind.FritzBoxGuestNetwork, Label = "Aus", Target = "off" }],
+        });
+        await _anna.ConnectAsync();
+        await _anna.SyncAsync();
+
+        var source = Assert.Single(_cloud.Items.Values, candidate => candidate.Collection == "connections");
+        using (var json = JsonDocument.Parse(source.Data!))
+        {
+            Assert.Equal(("FritzBox", "thixbar", "http://fritz.box"),
+                (json.RootElement.GetProperty("kind").GetString(), json.RootElement.GetProperty("userName").GetString(), json.RootElement.GetProperty("url").GetString()));
+        }
+
+        var item = Assert.Single(_cloud.Items.Values, candidate => candidate.Collection == "widgets2");
+        using (var json = JsonDocument.Parse(item.Data!))
+        {
+            var values = json.RootElement.GetProperty("values");
+            Assert.Equal(["FritzBox", "FritzBox"], values.EnumerateArray().Select(value => value.GetProperty("source").GetString()));
+            Assert.Equal(["GuestWifi", "Throughput"], values.EnumerateArray().Select(value => value.GetProperty("fritzBox").GetProperty("metric").GetString()));
+            Assert.Equal(("FritzBoxGuestNetwork", "toggle"), (json.RootElement.GetProperty("click").GetProperty("kind").GetString(), json.RootElement.GetProperty("click").GetProperty("target").GetString()));
+        }
+
+        Assert.DoesNotContain(_cloud.Items.Values, candidate => candidate.Data?.Contains("geheim", StringComparison.Ordinal) == true);
+
+        await _laptop.ConnectAsync();
+        await _laptop.SyncAsync();
+        var seen = Assert.Single(ConnectionService.List());
+        Assert.Equal((ConnectionKind.FritzBox, "thixbar", false), (seen.Kind, seen.UserName, seen.HasSecret));
+        Assert.Equal("", ConnectionService.SecretOf(box.Id));
+        var seenGuest = WidgetService.Get(guest.Id)!;
+        Assert.Equal((box.Id, FritzBoxMetric.GuestWifi, WidgetVisual.Switch, "off"),
+            (seenGuest.Values[0].FritzBox.ConnectionId, seenGuest.Values[0].FritzBox.Metric, seenGuest.Look.Visual, seenGuest.QuickActions.Single().Target));
+
+        // the laptop has no password for it yet: the guest network says so instead of asking the box
+        var refused = await Assert.ThrowsAsync<BusinessException>(() => ActionService.RunAsync(seenGuest, seenGuest.Click));
+        Assert.Contains("kein Kennwort gespeichert", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Widgets_of_today_have_their_own_collection_widgets_of_0_1_are_still_read_and_a_deletion_reaches_both()
     {
         _anna.Use();

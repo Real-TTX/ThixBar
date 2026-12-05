@@ -3,7 +3,7 @@ using ThixBar.Core.Models;
 namespace ThixBar.Core.Business;
 
 /// <summary>
-/// The templates ("Vorlagen") a new widget starts from: this computer, Home Assistant, UniFi, web services and scripts – each a ready widget
+/// The templates ("Vorlagen") a new widget starts from: this computer, Home Assistant, UniFi, FRITZ!Box, web services and scripts – each a ready widget
 /// with its values, look, thresholds and actions. A template that reads from a data source takes the first one of its kind (the form lets the person
 /// choose another, or asks for one when there is none).
 /// </summary>
@@ -12,10 +12,11 @@ public static class TemplateService
     public const string Computer = "Dieser Computer";
     public const string HomeAssistantCategory = "Home Assistant";
     public const string UniFiCategory = "UniFi";
+    public const string FritzBoxCategory = "FRITZ!Box";
     public const string WebCategory = "Web & APIs";
     public const string ScriptCategory = "Skripte";
 
-    public static readonly IReadOnlyList<string> Categories = [Computer, HomeAssistantCategory, UniFiCategory, WebCategory, ScriptCategory];
+    public static readonly IReadOnlyList<string> Categories = [Computer, HomeAssistantCategory, UniFiCategory, FritzBoxCategory, WebCategory, ScriptCategory];
 
     public static IReadOnlyList<WidgetTemplate> All { get; } = Build();
 
@@ -52,12 +53,14 @@ public static class TemplateService
                 value with { HomeAssistant = value.HomeAssistant with { ConnectionId = connection.Id } },
             ConnectionKind.UniFi when value.Source == WidgetSource.UniFi && value.UniFi.ConnectionId == Guid.Empty =>
                 value with { UniFi = value.UniFi with { ConnectionId = connection.Id } },
+            ConnectionKind.FritzBox when value.Source == WidgetSource.FritzBox && value.FritzBox.ConnectionId == Guid.Empty =>
+                value with { FritzBox = value.FritzBox with { ConnectionId = connection.Id } },
             ConnectionKind.Web when value.Source == WidgetSource.Web && value.Web.ConnectionId == Guid.Empty =>
                 value with { Web = value.Web with { ConnectionId = connection.Id } },
             _ => value,
         }).ToList();
         WidgetAction WithAddress(WidgetAction action) =>
-            kind == ConnectionKind.UniFi && action.Kind == ActionKind.OpenUrl && action.Target.Length == 0 ? action with { Target = connection.Url } : action;
+            kind is ConnectionKind.UniFi or ConnectionKind.FritzBox && action.Kind == ActionKind.OpenUrl && action.Target.Length == 0 ? action with { Target = connection.Url } : action;
         return input with { Values = values, Click = WithAddress(input.Click), QuickActions = input.QuickActions.Select(WithAddress).ToList() };
     }
 
@@ -77,6 +80,9 @@ public static class TemplateService
     private static WidgetValue UniFi(UniFiMetric metric, string label = "", ValueLook? look = null) =>
         new() { Label = label, Source = WidgetSource.UniFi, UniFi = new() { Metric = metric }, Look = look ?? new() };
 
+    private static WidgetValue FritzBox(FritzBoxMetric metric, string label = "", ValueLook? look = null) =>
+        new() { Label = label, Source = WidgetSource.FritzBox, FritzBox = new() { Metric = metric }, Look = look ?? new() };
+
     private static WidgetValue Web(string url, string path, string label = "", ValueLook? look = null) =>
         new() { Label = label, Source = WidgetSource.Web, Web = new() { Url = url, JsonPath = path }, Look = look ?? new() };
 
@@ -86,6 +92,7 @@ public static class TemplateService
     private static List<WidgetTemplate> Build()
     {
         var openUniFi = new WidgetAction { Kind = ActionKind.OpenUrl, Label = "Konsole öffnen", Icon = "external" };
+        var openFritzBox = new WidgetAction { Kind = ActionKind.OpenUrl, Label = "FRITZ!Box öffnen", Icon = "external" };
         var download = new ValueLook { Icon = "arrow-down", Color = WidgetColor.Green };
         var upload = new ValueLook { Icon = "arrow-up", Color = WidgetColor.Blue };
         return
@@ -289,6 +296,41 @@ public static class TemplateService
                 Look = new() { Icon = "globe" },
                 Click = Details(), QuickActions = [openUniFi],
             }, ConnectionKind.UniFi),
+
+            // ---- FRITZ!Box -------------------------------------------------------------------------------------------
+            new("fritz-speed", "FRITZ!Box: Internet-Geschwindigkeit", "Download und Upload jetzt, übereinander neben ihrer Kurve – die Skala ist die Leitung. Ohne Anmeldung über den UPnP-Status der FRITZ!Box, sonst über ihren Online-Monitor.", FritzBoxCategory, "router", new WidgetInput
+            {
+                Name = "FRITZ!Box Internet", IntervalSeconds = 5,
+                Values = [FritzBox(FritzBoxMetric.Throughput, "Internet")],
+                Look = new() { Visual = WidgetVisual.Graph, GraphStyle = GraphStyle.Line, TextPlacement = TextPlacement.Beside, Icon = "router", ShowIcon = false, ChartWidth = 48, GraphPoints = 40, SharedScale = false, Compact = true },
+                Click = Details(), QuickActions = [openFritzBox, Refresh()],
+            }, ConnectionKind.FritzBox),
+            new("fritz-guest", "FRITZ!Box: Gästenetz", "Das Gästenetz (WLAN) als Schalter in der Leiste: ein Klick schaltet es ein oder aus, sein Name steht im Fenster. Braucht einen FRITZ!Box-Benutzer mit dem Recht „FRITZ!Box Einstellungen“.", FritzBoxCategory, "wifi", new WidgetInput
+            {
+                Name = "Gästenetz", IntervalSeconds = 30,
+                Values = [FritzBox(FritzBoxMetric.GuestWifi, "Gästenetz", new() { Color = WidgetColor.Green })],
+                Look = new() { Visual = WidgetVisual.Switch, Icon = "wifi", IconColor = WidgetColor.Green, Label = "Gäste" },
+                Click = new() { Kind = ActionKind.FritzBoxGuestNetwork, Target = "toggle" },
+                QuickActions =
+                [
+                    new() { Kind = ActionKind.FritzBoxGuestNetwork, Label = "Gästenetz ein", Icon = "power", Target = "on" },
+                    new() { Kind = ActionKind.FritzBoxGuestNetwork, Label = "Gästenetz aus", Icon = "x", Target = "off" },
+                ],
+            }, ConnectionKind.FritzBox),
+            new("fritz-status", "FRITZ!Box: Internet-Status", "Ob die FRITZ!Box online ist – rot, wenn die Verbindung fehlt. Im Fenster: seit wann, und die IP-Adresse von außen.", FritzBoxCategory, "globe", new WidgetInput
+            {
+                Name = "Internet", IntervalSeconds = 30,
+                Values = [FritzBox(FritzBoxMetric.InternetStatus, "Internet", new() { Color = WidgetColor.Green })],
+                Look = new() { Icon = "globe" },
+                Click = Details(), QuickActions = [openFritzBox],
+            }, ConnectionKind.FritzBox),
+            new("fritz-devices", "FRITZ!Box: Geräte online", "Wie viele Geräte gerade im Heimnetz sind – im Fenster WLAN und LAN getrennt. Braucht einen FRITZ!Box-Benutzer.", FritzBoxCategory, "users", new WidgetInput
+            {
+                Name = "Geräte online", IntervalSeconds = 60,
+                Values = [FritzBox(FritzBoxMetric.Devices, "Geräte")],
+                Look = new() { Icon = "users", IconColor = WidgetColor.Blue },
+                Click = Details(), QuickActions = [openFritzBox],
+            }, ConnectionKind.FritzBox),
 
             // ---- Web & APIs -------------------------------------------------------------------------------------------
             new("web-json", "REST-API (JSON)", "Ein Wert aus der JSON-Antwort einer beliebigen Adresse – Pfad wie data.temperature.", WebCategory, "globe", new WidgetInput

@@ -16,7 +16,8 @@ namespace ThixBar.Bar;
 /// One entity of Home Assistant in the window of a widget, with the control that fits it – ONE code base for every entity of every widget: a
 /// light (switch, and a slider to dim it), a socket / switch / fan (switch), a thermostat (the temperature in the room, − and + for the one it aims
 /// at, its modes), a cover (open, stop, close), a scene / script / button (Ausführen), a media player (back, play / pause, next, volume), a sensor
-/// (its value). What it does goes to Home Assistant at once; the row shows the new state straight away, the widget reads again shortly after.
+/// (its value) – and the guest network of a FRITZ!Box (a switch, through FritzBoxActions). What it does goes to Home Assistant (or the box) at once;
+/// the row shows the new state straight away, the widget reads again shortly after.
 /// </summary>
 internal sealed class EntityRow : Border
 {
@@ -213,6 +214,18 @@ internal sealed class EntityRow : Border
                 next.Click += (_, _) => Act(() => HomeAssistantEntities.MediaAsync(_entity, "next"), null);
                 Buttons = [back, play, next];
                 return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { back, play, next } };
+            case "fritzbox":
+                Toggle = new ToggleSwitch { IsChecked = entity.IsOn, OnContent = "", OffContent = "", MinWidth = 0 };
+                AutomationProperties.SetName(Toggle, $"{entity.Name} schalten");
+                Toggle.IsCheckedChanged += (_, _) =>
+                {
+                    if (!_loading)
+                    {
+                        var on = Toggle.IsChecked == true;
+                        Act(() => FritzBoxActions.SetGuestNetworkAsync(_entity.ConnectionId, on), _entity with { State = on ? "on" : "off" }, rebuild: false);
+                    }
+                };
+                return Toggle;
             case var domain when HomeAssistantEntities.CanRun(domain):
                 var run = PageLayout.Button("play", "Ausführen");
                 run.Click += (_, _) => Act(() => HomeAssistantEntities.RunAsync(_entity), null);

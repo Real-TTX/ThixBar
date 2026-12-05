@@ -42,6 +42,7 @@ internal sealed class TestData : IDisposable
         HttpClients.HandlerForTests = Server;
         WidgetSources.PingForTests = _ => 12;
         WidgetSources.ResetForTests();
+        FritzBoxSession.ResetForTests();
         HomeAssistantSocket.ForTests = Server.Command;
     }
 
@@ -101,11 +102,21 @@ internal sealed class TestData : IDisposable
         Name = name, Kind = ConnectionKind.UniFi, Url = "https://unifi.test", UserName = auth == UniFiAuth.Password ? FakeServer.UniFiUser : "",
         UniFiAuth = auth, Secret = auth == UniFiAuth.Password ? FakeServer.UniFiPassword : FakeServer.UniFiApiKey, AllowInvalidCertificate = true,
     });
+
+    /// <summary>A FRITZ!Box with its user (or without: only the UPnP status).</summary>
+    public Connection AddFritzBox(string name = "FRITZ!Box", bool withUser = true, string password = FakeServer.FritzBoxPassword, string url = "http://fritz.test") =>
+        ConnectionService.Create(new ConnectionInput
+        {
+            Name = name, Kind = ConnectionKind.FritzBox, Url = url, UserName = withUser ? FakeServer.FritzBoxUser : "", Secret = withUser ? password : "",
+        });
 }
 
-/// <summary>The inputs of widgets the tests make: a name and its values (this computer, Home Assistant, UniFi, web, script, ping, clock).</summary>
+/// <summary>The inputs of widgets the tests make: a name and its values (this computer, Home Assistant, UniFi, FRITZ!Box, web, script, ping, clock).</summary>
 internal static class Inputs
 {
+    public static WidgetValue FritzBox(Guid connection, FritzBoxMetric metric, ValueLook? look = null, string label = "") =>
+        new() { Label = label, Source = WidgetSource.FritzBox, FritzBox = new() { ConnectionId = connection, Metric = metric }, Look = look ?? new() };
+
     /// <summary>A widget with its values (none given: the processor load).</summary>
     public static WidgetInput Widget(string name, params WidgetValue[] values) => new() { Name = name, Values = values.Length > 0 ? values : [Cpu()] };
 
@@ -135,8 +146,10 @@ internal static class Inputs
 }
 
 /// <summary>
-/// Home Assistant (http://ha.test:8123), a UniFi OS console (https://unifi.test: sign-in with cookie and CSRF token, or the API key) and a REST API
-/// (https://api.test) in memory – the answers the tests read, and every request they got.
+/// Home Assistant (http://ha.test:8123), a UniFi OS console (https://unifi.test: sign-in with cookie and CSRF token, or the API key), a FRITZ!Box
+/// (http://fritz.test:49000: UPnP IGD, tr64desc.xml, TR-064 behind digest authentication with a nonce, the online monitor, the host list, the
+/// Wi-Fi with a guest network that SetEnable switches), a box that is not reachable (offline.test) and a REST API (https://api.test) in memory –
+/// the answers the tests read, and every request they got.
 /// </summary>
 internal sealed class FakeServer : HttpMessageHandler
 {
@@ -145,6 +158,9 @@ internal sealed class FakeServer : HttpMessageHandler
     public const string UniFiPassword = "unifi-geheim";
     public const string UniFiApiKey = "unifi-key-9";
     public const string ApiKey = "rest-key-7";
+    public const string FritzBoxUser = "thixbar";
+    public const string FritzBoxPassword = "fritz-geheim";
+    public const string FritzBoxRealm = "F!Box SOAP-Auth";
 
     private int _signIns;
 
@@ -286,6 +302,49 @@ internal sealed class FakeServer : HttpMessageHandler
 
     public int SignIns => _signIns;
 
+    // ---- The FRITZ!Box -------------------------------------------------------------------------------------------------
+
+    /// <summary>"Zugriff für Anwendungen zulassen" is on: tr64desc.xml and TR-064 answer.</summary>
+    public bool FritzTr64 { get; set; } = true;
+
+    /// <summary>"Statusinformationen über UPnP übertragen" is on: the IGD control URLs answer.</summary>
+    public bool FritzUpnp { get; set; } = true;
+
+    /// <summary>The bytes per second now (UPnP) and the line (bits per second).</summary>
+    public (double Down, double Up) FritzRate { get; set; } = (12_500_000, 2_500_000);
+
+    public (double Down, double Up) FritzLine { get; set; } = (250_000_000, 40_000_000);
+
+    /// <summary>The number of WLANConfiguration services (3: dual-band and the guest network; 4: tri-band).</summary>
+    public int FritzWlans { get; set; } = 3;
+
+    /// <summary>X_AVM-DE_GetWLANExtInfo is known and names the guest network ("guest" on the last one); false: an older FRITZ!OS.</summary>
+    public bool FritzExtInfo { get; set; } = true;
+
+    public bool FritzGuestOn { get; set; } = true;
+
+    /// <summary>The user has the right "FRITZ!Box Einstellungen" (BoxAdmin readwrite).</summary>
+    public bool FritzMaySwitch { get; set; } = true;
+
+    /// <summary>The internet connection (WANIPConnection, also on TR-064 as WANPPPConnection).</summary>
+    public string FritzConnection { get; set; } = "Connected";
+
+    /// <summary>The SOAP actions the box was asked ("WANCommonIFC1#GetAddonInfos", "wlanconfiguration3#SetEnable" …).</summary>
+    public List<string> FritzActions { get; } = [];
+
+    /// <summary>How many 401 with a challenge the box answered.</summary>
+    public int FritzChallenges { get; private set; }
+
+    private string _nonce = "nonce-1";
+    private int _lastCount;
+
+    /// <summary>The box takes a new nonce: the next request with the old one gets a 401 with stale=true.</summary>
+    public void RotateFritzNonce()
+    {
+        _nonce = $"nonce-{int.Parse(_nonce[6..], System.Globalization.CultureInfo.InvariantCulture) + 1}";
+        _lastCount = 0;
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var uri = request.RequestUri!;
@@ -294,8 +353,14 @@ internal sealed class FakeServer : HttpMessageHandler
                             ?? (request.Headers.TryGetValues("X-API-KEY", out var keys) ? "X-API-KEY " + keys.First()
                                 : request.Headers.TryGetValues("X-Api-Key", out var restKeys) ? "X-Api-Key " + restKeys.First() : "");
         Requests.Add((request.Method.Method, uri.PathAndQuery, authorization, body));
+        if (uri.Host == "offline.test")
+        {
+            throw new HttpRequestException(HttpRequestError.ConnectionError, "No connection could be made.");
+        }
+
         return uri.Host switch
         {
+            "fritz.test" when uri.Port == 49000 => FritzBox(request, uri),
             "ha.test" => HomeAssistant(request, uri),
             "unifi.test" => UniFi(request, uri, body),
             "api.test" => Rest(request, uri),
@@ -426,6 +491,152 @@ internal sealed class FakeServer : HttpMessageHandler
               {"subsystem":"lan","num_user":9,"num_guest":0}]}
             """);
     }
+
+    private HttpResponseMessage FritzBox(HttpRequestMessage request, Uri uri)
+    {
+        var path = uri.AbsolutePath;
+        var soapAction = request.Headers.TryGetValues("SOAPACTION", out var actions) ? actions.First().Trim('"') : "";
+        var action = soapAction.Split('#').Last();
+        if (soapAction.Length > 0)
+        {
+            FritzActions.Add($"{path.Split('/').Last()}#{action}");
+        }
+
+        if (!FritzTr64 && (path == "/tr64desc.xml" || path.StartsWith("/upnp/", StringComparison.Ordinal)))
+        {
+            return Answer(HttpStatusCode.NotFound, "");
+        }
+
+        if (path == "/tr64desc.xml")
+        {
+            var services = new List<string> { "DeviceInfo:1", "WANCommonInterfaceConfig:1", "WANPPPConnection:1", "WANIPConnection:1", "Hosts:1", "LANConfigSecurity:1" };
+            services.AddRange(Enumerable.Range(1, FritzWlans).Select(index => $"WLANConfiguration:{index}"));
+            var list = string.Concat(services.Select(service =>
+                $"<service><serviceType>urn:dslforum-org:service:{service}</serviceType><serviceId>urn:x</serviceId><controlURL>/upnp/control/{Control(service)}</controlURL><SCPDURL>/x.xml</SCPDURL></service>"));
+            return Answer(HttpStatusCode.OK, $"""
+                <?xml version="1.0"?>
+                <root xmlns="urn:dslforum-org:device-1-0"><specVersion><major>1</major><minor>0</minor></specVersion>
+                <device><deviceType>urn:dslforum-org:device:InternetGatewayDevice:1</deviceType><friendlyName>FRITZ!Box 7590 AX</friendlyName><manufacturer>AVM</manufacturer>
+                <modelName>FRITZ!Box 7590 AX</modelName><serviceList>{list}</serviceList>
+                <deviceList><device><deviceType>urn:dslforum-org:device:LANDevice:1</deviceType><friendlyName>LAN</friendlyName></device></deviceList></device></root>
+                """, "text/xml");
+        }
+
+        if (path.StartsWith("/igdupnp/control/", StringComparison.Ordinal))
+        {
+            if (!FritzUpnp)
+            {
+                return Fault(401, "Invalid Action");
+            }
+
+            return action switch
+            {
+                "GetAddonInfos" => Soap(action, $"<NewByteSendRate>{FritzRate.Up}</NewByteSendRate><NewByteReceiveRate>{FritzRate.Down}</NewByteReceiveRate><NewX_AVM_DE_TotalBytesSent64>123</NewX_AVM_DE_TotalBytesSent64><NewX_AVM_DE_TotalBytesReceived64>456</NewX_AVM_DE_TotalBytesReceived64>"),
+                "GetCommonLinkProperties" => Soap(action, LinkProperties()),
+                "GetStatusInfo" => Soap(action, StatusInfo()),
+                "GetExternalIPAddress" => Soap(action, "<NewExternalIPAddress>203.0.113.7</NewExternalIPAddress>"),
+                _ => Fault(401, "Invalid Action"),
+            };
+        }
+
+        if (path == "/devicehostlist.lua")
+        {
+            return uri.Query == "?sid=7a1b2c"
+                ? Answer(HttpStatusCode.OK, """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <List>
+                    <Item><Index>1</Index><IPAddress>192.168.178.20</IPAddress><MACAddress>AA:BB:CC:00:00:01</MACAddress><Active>1</Active><HostName>anna-pc</HostName><InterfaceType>Ethernet</InterfaceType></Item>
+                    <Item><Index>2</Index><IPAddress>192.168.178.21</IPAddress><MACAddress>AA:BB:CC:00:00:02</MACAddress><Active>1</Active><HostName>pixel</HostName><InterfaceType>802.11</InterfaceType></Item>
+                    <Item><Index>3</Index><IPAddress>192.168.178.22</IPAddress><MACAddress>AA:BB:CC:00:00:03</MACAddress><Active>1</Active><HostName>ipad</HostName><InterfaceType>802.11</InterfaceType></Item>
+                    <Item><Index>4</Index><IPAddress>192.168.178.23</IPAddress><MACAddress>AA:BB:CC:00:00:04</MACAddress><Active>0</Active><HostName>drucker</HostName><InterfaceType>Ethernet</InterfaceType></Item>
+                    </List>
+                    """, "text/xml")
+                : Answer(HttpStatusCode.Forbidden, "");
+        }
+
+        if (!path.StartsWith("/upnp/control/", StringComparison.Ordinal))
+        {
+            return Answer(HttpStatusCode.NotFound, "");
+        }
+
+        // TR-064: HTTP digest (MD5, qop=auth) with the nonce of now and a count that grows
+        var digest = request.Headers.TryGetValues("Authorization", out var values) ? values.First() : "";
+        var pairs = Digest.Pairs(digest.StartsWith("Digest ", StringComparison.Ordinal) ? digest["Digest ".Length..] : "");
+        var stale = pairs.GetValueOrDefault("nonce") is { Length: > 0 } nonce && nonce != _nonce;
+        var count = int.TryParse(pairs.GetValueOrDefault("nc"), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var nc) ? nc : 0;
+        var ha1 = Digest.Md5($"{pairs.GetValueOrDefault("username")}:{FritzBoxRealm}:{FritzBoxPassword}");
+        var expected = Digest.Md5($"{ha1}:{_nonce}:{pairs.GetValueOrDefault("nc")}:{pairs.GetValueOrDefault("cnonce")}:auth:{Digest.Md5($"POST:{uri.PathAndQuery}")}");
+        var replayed = !stale && count <= _lastCount;
+        if (stale || replayed || pairs.GetValueOrDefault("username") != FritzBoxUser || pairs.GetValueOrDefault("qop") != "auth" || pairs.GetValueOrDefault("uri") != uri.PathAndQuery
+            || pairs.GetValueOrDefault("realm") != FritzBoxRealm || pairs.GetValueOrDefault("response") != expected)
+        {
+            // every challenge brings a new nonce; an old one (or a count used before) is "stale": sign the same request again
+            FritzChallenges++;
+            RotateFritzNonce();
+            var challenge = Answer(HttpStatusCode.Unauthorized, "<html>401 Unauthorized</html>", "text/html");
+            challenge.Headers.TryAddWithoutValidation("WWW-Authenticate", $"Digest realm=\"{FritzBoxRealm}\", nonce=\"{_nonce}\", algorithm=MD5, qop=\"auth\"{(stale || replayed ? ", stale=true" : "")}");
+            return challenge;
+        }
+
+        _lastCount = count;
+        var service = path["/upnp/control/".Length..];
+        var arguments = System.Xml.Linq.XDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult()).Descendants()
+            .Where(element => element.Parent?.Name.LocalName == action).ToDictionary(element => element.Name.LocalName, element => element.Value);
+        var wlan = service.StartsWith("wlanconfiguration", StringComparison.Ordinal) ? int.Parse(service["wlanconfiguration".Length..], System.Globalization.CultureInfo.InvariantCulture) : 0;
+        var isGuest = wlan == FritzWlans && FritzWlans >= 3;
+        return (service, action) switch
+        {
+            ("deviceinfo1", "GetInfo") => Soap(action, "<NewManufacturerName>AVM</NewManufacturerName><NewModelName>FRITZ!Box 7590 AX</NewModelName><NewSoftwareVersion>154.08.02</NewSoftwareVersion>"),
+            ("wancommoninterfaceconfig1", "X_AVM-DE_GetOnlineMonitor") when arguments.GetValueOrDefault("NewSyncGroupIndex") == "0" => Soap(action,
+                "<NewTotalNumberSyncGroups>1</NewTotalNumberSyncGroups><NewSyncgroupName>sync_dsl</NewSyncgroupName><NewSyncgroupMode>VDSL</NewSyncgroupMode>"
+                + "<Newmax_ds>31250000</Newmax_ds><Newmax_us>5000000</Newmax_us><Newds_current_bps>3125000,1000,2000</Newds_current_bps><Newmc_current_bps>0,0,0</Newmc_current_bps>"
+                + "<Newus_current_bps>625000,10,20</Newus_current_bps><Newprio_realtime_bps>0</Newprio_realtime_bps>"),
+            ("wancommoninterfaceconfig1", "GetCommonLinkProperties") => Soap(action, LinkProperties()),
+            ("wanpppconnection1" or "wanipconnection1", "GetStatusInfo") => Soap(action, StatusInfo()),
+            ("wanpppconnection1" or "wanipconnection1", "GetExternalIPAddress") => Soap(action, "<NewExternalIPAddress>203.0.113.7</NewExternalIPAddress>"),
+            ("hosts1", "X_AVM-DE_GetHostListPath") => Soap(action, "<NewX_AVM-DE_HostListPath>/devicehostlist.lua?sid=7a1b2c</NewX_AVM-DE_HostListPath>"),
+            ("lanconfigsecurity1", "X_AVM-DE_GetCurrentUser") => Soap(action, $"<NewX_AVM-DE_CurrentUsername>{FritzBoxUser}</NewX_AVM-DE_CurrentUsername><NewX_AVM-DE_CurrentUserRights>"
+                + System.Security.SecurityElement.Escape($"<rights><path>BoxAdmin</path><access>{(FritzMaySwitch ? "readwrite" : "readonly")}</access><path>Phone</path><access>readwrite</access></rights>")
+                + "</NewX_AVM-DE_CurrentUserRights>"),
+            (_, "X_AVM-DE_GetWLANExtInfo") when wlan > 0 && FritzExtInfo && wlan == 1 => Fault(820, "Internal Error"),
+            (_, "X_AVM-DE_GetWLANExtInfo") when wlan > 0 && FritzExtInfo => Soap(action, $"<NewX_AVM-DE_APEnabled>{(isGuest && FritzGuestOn ? 1 : 1)}</NewX_AVM-DE_APEnabled><NewX_AVM-DE_APType>{(isGuest ? "guest" : "normal")}</NewX_AVM-DE_APType>"),
+            (_, "GetInfo") when wlan > 0 => Soap(action,
+                $"<NewEnable>{(isGuest ? FritzGuestOn ? 1 : 0 : 1)}</NewEnable><NewStatus>{(isGuest && !FritzGuestOn ? "Disabled" : "Up")}</NewStatus><NewSSID>{(isGuest ? "FRITZ!Box Gastzugang" : $"FRITZ!Box 7590 AX {wlan}")}</NewSSID>"),
+            (_, "SetEnable") when wlan > 0 && !FritzMaySwitch => Fault(606, "Action Not Authorized"),
+            (_, "SetEnable") when wlan > 0 => SetEnable(isGuest, arguments.GetValueOrDefault("NewEnable") == "1"),
+            _ => Fault(401, "Invalid Action"),
+        };
+    }
+
+    private HttpResponseMessage SetEnable(bool isGuest, bool on)
+    {
+        if (isGuest)
+        {
+            FritzGuestOn = on;
+        }
+
+        return Soap("SetEnable", "");
+    }
+
+    private string LinkProperties() =>
+        $"<NewWANAccessType>DSL</NewWANAccessType><NewLayer1UpstreamMaxBitRate>{FritzLine.Up}</NewLayer1UpstreamMaxBitRate><NewLayer1DownstreamMaxBitRate>{FritzLine.Down}</NewLayer1DownstreamMaxBitRate><NewPhysicalLinkStatus>Up</NewPhysicalLinkStatus>";
+
+    private string StatusInfo() => $"<NewConnectionStatus>{FritzConnection}</NewConnectionStatus><NewLastConnectionError>ERROR_NONE</NewLastConnectionError><NewUptime>273600</NewUptime>";
+
+    private static string Control(string service) => service.Replace(":", "", StringComparison.Ordinal).ToLowerInvariant();
+
+    private static HttpResponseMessage Soap(string action, string arguments) => Answer(HttpStatusCode.OK, $"""
+        <?xml version="1.0"?>
+        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+        <s:Body><u:{action}Response xmlns:u="urn:dslforum-org:service:x">{arguments}</u:{action}Response></s:Body></s:Envelope>
+        """, "text/xml");
+
+    private static HttpResponseMessage Fault(int code, string description) => Answer(HttpStatusCode.InternalServerError, $"""
+        <?xml version="1.0"?>
+        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+        <s:Body><s:Fault><faultcode>s:Client</faultcode><faultstring>UPnPError</faultstring><detail><UPnPError xmlns="urn:schemas-upnp-org:control-1-0">
+        <errorCode>{code}</errorCode><errorDescription>{description}</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>
+        """, "text/xml");
 
     private HttpResponseMessage Rest(HttpRequestMessage request, Uri uri) => uri.AbsolutePath switch
     {

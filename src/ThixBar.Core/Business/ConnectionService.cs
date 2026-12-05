@@ -4,7 +4,7 @@ using ThixBar.Core.Models;
 namespace ThixBar.Core.Business;
 
 /// <summary>
-/// The data sources ("Datenquellen"): a Home Assistant, a UniFi console or a web service that widgets read from – list, create, change, delete,
+/// The data sources ("Datenquellen"): a Home Assistant, a UniFi console, a FRITZ!Box or a web service that widgets read from – list, create, change, delete,
 /// test. Synced through the cloud; the token, password or API key stays on this device (SecretService) and is entered once per computer.
 /// </summary>
 public static class ConnectionService
@@ -38,6 +38,7 @@ public static class ConnectionService
         BarStore.Save(connection);
         SaveSecret(id, checkedInput);
         UniFiSession.Forget(id);
+        FritzBoxSession.Forget(id);
         EnergyDashboard.Forget(id);
         DataEvents.Raise(EntityKind.Connection, id);
         return Get(id)!;
@@ -90,6 +91,7 @@ public static class ConnectionService
             {
                 ConnectionKind.HomeAssistant => await HomeAssistantClient.TestAsync(connection, secret, cancellationToken),
                 ConnectionKind.UniFi => await UniFiClient.TestAsync(connection, secret, cancellationToken),
+                ConnectionKind.FritzBox => await FritzBoxClient.TestAsync(connection, secret, cancellationToken),
                 _ => await WebClient.TestAsync(connection, secret, cancellationToken),
             };
         }
@@ -100,6 +102,9 @@ public static class ConnectionService
                 UniFiSession.Forget(connection.Id);
                 EnergyDashboard.Forget(connection.Id);
             }
+
+            // a test of changed settings must not leave its session (challenge, guest network) to the saved data source
+            FritzBoxSession.Forget(connection.Id);
         }
     }
 
@@ -111,6 +116,7 @@ public static class ConnectionService
     {
         SecretService.Forget(SecretKey(id));
         UniFiSession.Forget(id);
+        FritzBoxSession.Forget(id);
         EnergyDashboard.Forget(id);
     }
 
@@ -152,6 +158,7 @@ public static class ConnectionService
         {
             ConnectionKind.HomeAssistant => true,
             ConnectionKind.UniFi => true,
+            ConnectionKind.FritzBox => userName.Length > 0,
             _ => header.Length > 0,
         };
         if (input.Kind == ConnectionKind.UniFi)
@@ -185,6 +192,7 @@ public static class ConnectionService
                 ConnectionKind.HomeAssistant => "Bitte ein langlebiges Zugriffstoken von Home Assistant angeben (Profil › Sicherheit).",
                 ConnectionKind.UniFi when input.UniFiAuth == UniFiAuth.ApiKey => "Bitte den API-Schlüssel der Konsole angeben.",
                 ConnectionKind.UniFi => "Bitte das Passwort angeben.",
+                ConnectionKind.FritzBox => "Bitte das Kennwort des FRITZ!Box-Benutzers angeben.",
                 _ => "Bitte den Wert für den Header angeben.",
             }, nameof(ConnectionInput.Secret));
         }
@@ -193,7 +201,7 @@ public static class ConnectionService
         {
             Name = name,
             Url = url,
-            UserName = input.Kind == ConnectionKind.UniFi && input.UniFiAuth == UniFiAuth.Password ? userName : "",
+            UserName = input.Kind == ConnectionKind.UniFi && input.UniFiAuth == UniFiAuth.Password || input.Kind == ConnectionKind.FritzBox ? userName : "",
             Site = input.Kind == ConnectionKind.UniFi ? site : "default",
             HeaderName = input.Kind == ConnectionKind.Web ? header : "",
             Secret = input.Secret.Trim(),

@@ -14,7 +14,8 @@ namespace ThixBar;
 /// <summary>
 /// "ThixBar.exe --self-test &lt;report file&gt;": the published program checks itself – everything trimming or single-file packaging could
 /// break silently: JSON of settings, sync and update manifest, SQLite and the store of widgets and data sources, the templates, the values of this
-/// computer (asking only), the sources against answers in memory (Home Assistant, UniFi with its sign-in, a REST API with a JSON path), a real
+/// computer (asking only), the sources against answers in memory (Home Assistant, UniFi with its sign-in, a REST API with a JSON path, a FRITZ!Box with
+/// UPnP, tr64desc.xml, SOAP and digest authentication), a real
 /// script (PowerShell on Windows, zsh on macOS), the regular expressions, the protected token store, Windows shortcuts (COM), the task bar, and the
 /// windows of the app (main window, the bar, the window and the menu of a widget). It runs in a fresh temporary data folder (Program sets it),
 /// writes a report and ends with exit code 0 (all passed) or 1. CI runs it on every Windows build.
@@ -77,7 +78,7 @@ internal static class SelfTest
         await Check("store (SQLite: widgets, data sources), templates and sample data", () =>
         {
             SampleData.Create();
-            Ensure(WidgetService.List().Count == 10 && ConnectionService.List().Count == 3, "samples missing");
+            Ensure(WidgetService.List().Count == 12 && ConnectionService.List().Count == 4, "samples missing");
             foreach (var template in TemplateService.All.Where(template => template.NeedsConnection is null))
             {
                 var widget = WidgetService.Preview(TemplateService.InputFor(template), null);
@@ -134,6 +135,27 @@ internal static class SelfTest
                 }, null));
                 Ensure(web.Value == 21.5, $"REST: {web.Error}{web.Text}");
                 return $"{lights.Text} · {wan.Text} · {web.Text}";
+            }
+            finally
+            {
+                Core.Infrastructure.HttpClients.HandlerForTests = null;
+            }
+        });
+
+        await Check("FRITZ!Box against answers in memory (UPnP, tr64desc.xml, SOAP, digest, host list)", async () =>
+        {
+            Core.Infrastructure.HttpClients.HandlerForTests = new SampleFritzBox();
+            try
+            {
+                var box = ConnectionService.List().First(connection => connection.Kind == ConnectionKind.FritzBox);
+                WidgetValue Value(FritzBoxMetric metric) => new() { Source = WidgetSource.FritzBox, FritzBox = new() { ConnectionId = box.Id, Metric = metric } };
+                var speed = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput { Name = "FRITZ!Box", Values = [Value(FritzBoxMetric.Throughput)] }, null));
+                Ensure(speed.Values.Count == 2 && speed.Values[1].Number == 100 && speed.Values[1].Max == 250, $"speed: {speed.Error}{speed.Text}");
+                var guest = await WidgetEngine.ReadOnceAsync(WidgetService.Preview(new WidgetInput { Name = "Gäste", Values = [Value(FritzBoxMetric.GuestWifi), Value(FritzBoxMetric.Devices)] }, null));
+                Ensure(guest.Values[0].Entities is [{ IsOn: true }] && guest.Values[1].Number == 2, $"guest network and devices: {guest.Error}{guest.Text}");
+                var test = await ConnectionService.TestAsync(ConnectionService.ToInput(box), box.Id);
+                Ensure(test.Contains("FRITZ!OS 8.02", StringComparison.Ordinal), $"test: {test}");
+                return $"{speed.Text} · {guest.Text}";
             }
             finally
             {
@@ -216,7 +238,7 @@ internal static class SelfTest
             var window = new MainWindow();
             window.ShowFromTray();
             await Settle();
-            Ensure(window.WidgetsPage.Table.Items.Count == 10, "widgets not listed");
+            Ensure(window.WidgetsPage.Table.Items.Count == 12, "widgets not listed");
             window.ShowWidget(WidgetService.List()[0].Id);
             await Settle();
             window.ShowTemplates();
@@ -342,6 +364,67 @@ internal static class SelfTest
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             await Task.Delay(30);
         }
+    }
+
+    /// <summary>
+    /// A FRITZ!Box in memory: UPnP IGD (100 Mbit/s down on a line of 250), tr64desc.xml, TR-064 behind digest authentication (MD5, qop=auth), the
+    /// device info, the guest network (WLANConfiguration:3, AP type "guest", on) and a host list of three with two online.
+    /// </summary>
+    private sealed class SampleFritzBox : HttpMessageHandler
+    {
+        private const string Nonce = "selftest-nonce";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            var action = request.Headers.TryGetValues("SOAPACTION", out var actions) ? actions.First().Trim('"').Split('#').Last() : "";
+            if (path == "/tr64desc.xml")
+            {
+                var services = string.Concat(new[] { "DeviceInfo:1", "WLANConfiguration:1", "WLANConfiguration:2", "WLANConfiguration:3", "Hosts:1", "LANConfigSecurity:1" }
+                    .Select(service => $"<service><serviceType>urn:dslforum-org:service:{service}</serviceType><controlURL>/upnp/control/{service.Replace(":", "", StringComparison.Ordinal).ToLowerInvariant()}</controlURL></service>"));
+                return Xml(HttpStatusCode.OK, $"<?xml version=\"1.0\"?><root xmlns=\"urn:dslforum-org:device-1-0\"><device><friendlyName>FRITZ!Box 7590 AX</friendlyName><serviceList>{services}</serviceList></device></root>");
+            }
+
+            if (path.StartsWith("/igdupnp/", StringComparison.Ordinal))
+            {
+                return Soap(action, action == "GetAddonInfos"
+                    ? "<NewByteSendRate>2500000</NewByteSendRate><NewByteReceiveRate>12500000</NewByteReceiveRate>"
+                    : "<NewLayer1UpstreamMaxBitRate>40000000</NewLayer1UpstreamMaxBitRate><NewLayer1DownstreamMaxBitRate>250000000</NewLayer1DownstreamMaxBitRate><NewPhysicalLinkStatus>Up</NewPhysicalLinkStatus>");
+            }
+
+            if (path == "/devicehostlist.lua")
+            {
+                return Xml(HttpStatusCode.OK, "<List><Item><Active>1</Active><HostName>anna-pc</HostName><InterfaceType>Ethernet</InterfaceType></Item><Item><Active>1</Active><HostName>handy</HostName><InterfaceType>802.11</InterfaceType></Item><Item><Active>0</Active><HostName>tv</HostName></Item></List>");
+            }
+
+            // TR-064: digest with the password of the sample data source
+            var authorization = request.Headers.TryGetValues("Authorization", out var values) ? values.First() : "";
+            var pairs = Digest.Pairs(authorization.StartsWith("Digest ", StringComparison.Ordinal) ? authorization[7..] : "");
+            var ha1 = Digest.Md5($"thixbar:F!Box SOAP-Auth:sample-password");
+            var expected = Digest.Md5($"{ha1}:{Nonce}:{pairs.GetValueOrDefault("nc")}:{pairs.GetValueOrDefault("cnonce")}:auth:{Digest.Md5($"POST:{pairs.GetValueOrDefault("uri")}")}");
+            if (pairs.GetValueOrDefault("response") != expected)
+            {
+                var challenge = Xml(HttpStatusCode.Unauthorized, "");
+                challenge.Headers.TryAddWithoutValidation("WWW-Authenticate", $"Digest realm=\"F!Box SOAP-Auth\", nonce=\"{Nonce}\", algorithm=MD5, qop=\"auth\"");
+                return challenge;
+            }
+
+            await Task.CompletedTask;
+            return Soap(action, action switch
+            {
+                "GetInfo" when path.Contains("wlan", StringComparison.Ordinal) => "<NewEnable>1</NewEnable><NewStatus>Up</NewStatus><NewSSID>Gastzugang</NewSSID>",
+                "GetInfo" => "<NewModelName>FRITZ!Box 7590 AX</NewModelName><NewSoftwareVersion>154.08.02</NewSoftwareVersion>",
+                "X_AVM-DE_GetWLANExtInfo" => path.EndsWith('3') ? "<NewX_AVM-DE_APType>guest</NewX_AVM-DE_APType>" : "<NewX_AVM-DE_APType>normal</NewX_AVM-DE_APType>",
+                "X_AVM-DE_GetHostListPath" => "<NewX_AVM-DE_HostListPath>/devicehostlist.lua?sid=1</NewX_AVM-DE_HostListPath>",
+                "X_AVM-DE_GetCurrentUser" => "<NewX_AVM-DE_CurrentUserRights>&lt;rights&gt;&lt;path&gt;BoxAdmin&lt;/path&gt;&lt;access&gt;readwrite&lt;/access&gt;&lt;/rights&gt;</NewX_AVM-DE_CurrentUserRights>",
+                _ => "",
+            });
+        }
+
+        private static HttpResponseMessage Soap(string action, string arguments) => Xml(HttpStatusCode.OK,
+            $"<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:{action}Response xmlns:u=\"urn:x\">{arguments}</u:{action}Response></s:Body></s:Envelope>");
+
+        private static HttpResponseMessage Xml(HttpStatusCode status, string body) => new(status) { Content = new StringContent(body, Encoding.UTF8, "text/xml") };
     }
 
     /// <summary>Home Assistant, a UniFi console and a REST API in memory: the answers the self test reads.</summary>

@@ -29,6 +29,12 @@ public sealed record SourceValue
     /// <summary>A colour the source asked for (a script); null: the value's.</summary>
     public WidgetColor? Color { get; init; }
 
+    /// <summary>The icon of this answer when the value has none of its own (the arrows of download and upload of one value).</summary>
+    public string DefaultIcon { get; init; } = "";
+
+    /// <summary>The colour of this answer when the value has none of its own (download green, upload blue of one value).</summary>
+    public WidgetColor? DefaultColor { get; init; }
+
     public string Tooltip { get; init; } = "";
 
     public IReadOnlyList<ReadingDetail> Details { get; init; } = [];
@@ -233,9 +239,9 @@ public static partial class WidgetFormat
             Unit = unit,
             Min = min,
             Max = max,
-            Color = answer.Color ?? look.Color,
+            Color = answer.Color ?? (look.Color.IsDefault && answer.DefaultColor is { } sourceColor ? sourceColor : look.Color),
             Status = status == WidgetStatus.Unknown ? WidgetStatus.Ok : status,
-            Icon = look.Icon,
+            Icon = look.Icon.Length > 0 ? look.Icon : answer.DefaultIcon,
             WidestText = widest,
             MinWidth = look.MinWidth,
             ShowLabel = look.ShowLabel,

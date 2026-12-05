@@ -20,6 +20,11 @@ Kurven, den Schaltern von Home Assistant, Details und Schnellaktionen:
   und „Heute“, Autarkie, Gas, Wasser und die Geräte; ein Klick öffnet das Energie-Dashboard selbst
 - **UniFi:** WAN-Bandbreite, Geräte im Netz, Internet-Status mit Latenz – UniFi-OS-Konsole (UDM, UCG, Cloud Key) oder klassische Network-Anwendung,
   lokales Konto oder API-Schlüssel
+- **FRITZ!Box (AVM):** die **Internet-Geschwindigkeit** jetzt (Download und Upload, Skala = die Leitung), die Leitung, Internet-Status (seit wann,
+  IP von außen), Geräte online – und das **Gästenetz** als Schalter: ein Klick in der Leiste, der Schalter im Fenster oder eine Schnellaktion
+  („Gästenetz ein / aus / umschalten“) schaltet es. Ohne Anmeldung über den UPnP-Status der Box (Heimnetz › Netzwerk › Netzwerkeinstellungen
+  › „Statusinformationen über UPnP übertragen“), mit einem FRITZ!Box-Benutzer über TR-064 (System › FRITZ!Box-Benutzer; zum Schalten mit dem
+  Recht „FRITZ!Box Einstellungen“). „Verbindung testen“ sagt, was geht: Modell, FRITZ!OS, Anmeldung, UPnP-Status, das Recht zum Schalten
 - **Web / REST-API:** ein Wert per JSON-Pfad (`data.items[0].value`) oder die erste Zeile einer Antwort, mit geheimem Header
 - **Eigene Skripte:** PowerShell, PowerShell 7, zsh / cmd – die Ausgabe wird zum Widget: Text, eine Zahl mit Einheit oder JSON mit `text`, `value`,
   `status` (ok / warning / critical), `icon`, `color`, `tooltip`, `details`
@@ -31,11 +36,11 @@ Kurven, den Schaltern von Home Assistant, Details und Schnellaktionen:
 - **Werte:** Name, Symbol (z. B. Pfeile), Format mit Platzhaltern (`{value} {unit}`), Einheit, Nachkommastellen, Skala, Schwellen (gelb / rot, auch
   „niedrig ist schlecht“), **Mindestbreite** – Zahlen behalten ihre Breite (die des größten Werts der Skala, und nie schmaler, solange ThixBar läuft),
   damit die Widgets daneben nicht springen
-- **Aktionen:** Klick und bis zu sechs Schnellaktionen – Web-Adresse, Skript, Programm, Home-Assistant-Dienst, schalten, Dashboard, aktualisieren; Rechtsklick für das Menü
+- **Aktionen:** Klick und bis zu sechs Schnellaktionen – Web-Adresse, Skript, Programm, Home-Assistant-Dienst, schalten, Dashboard, FRITZ!Box-Gästenetz, aktualisieren; Rechtsklick für das Menü
   des Widgets (Intervall, verschieben, pausieren, hier ausblenden)
 - **Vorlagen** für alles oben – anlegen, anpassen, fertig
-- **Datenquellen** für Home Assistant, UniFi und Web-Dienste: einmal anlegen, beliebig viele Werte lesen daraus (was mehrere Werte eines Widgets
-  brauchen, wird nur einmal abgefragt); Token, Passwort und API-Schlüssel bleiben auf jedem Computer
+- **Datenquellen** für Home Assistant, UniFi, FRITZ!Box und Web-Dienste: einmal anlegen, beliebig viele Werte lesen daraus (was mehrere Werte eines Widgets
+  brauchen, wird nur einmal abgefragt); Token, Passwort, Kennwort und API-Schlüssel bleiben auf jedem Computer
 - **Sicher:** ein Skript von einem anderen Gerät läuft erst, wenn du es auf diesem Computer erlaubst; Administratoren können Skripte, Netzwerk,
   Cloud und Updates per Richtlinie sperren
 
@@ -48,6 +53,10 @@ Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC un
 | Widgets | Das Fenster eines Widgets |
 |---|---|
 | ![Die Widgets mit Live-Wert, Zustand und Cloud](docs/images/main-widgets-dark.png) | ![Upload und Download, Kurven, Details, Schnellaktionen](docs/images/widget-window-dark.png) |
+
+| Die FRITZ!Box als Datenquelle | Die Internet-Geschwindigkeit der FRITZ!Box |
+|---|---|
+| ![Benutzer und Kennwort, wo die Box ihre Benutzer hat, was „Verbindung testen“ fand](docs/images/main-connection-fritz-light.png) | ![Upload und Download mit Kurve, Skala = Leitung](docs/images/widget-fritz-dark.png) |
 
 | Ein Raum von Home Assistant | Der Energiefluss von Home Assistant |
 |---|---|
@@ -63,11 +72,11 @@ Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC un
 
 | Skript als Quelle | Vorlagen |
 |---|---|
-| ![PowerShell mit JSON-Ausgabe](docs/images/main-widget-script-dark.png) | ![CPU, Netzwerk, Home Assistant, UniFi, REST, Skripte](docs/images/main-templates-light.png) |
+| ![PowerShell mit JSON-Ausgabe](docs/images/main-widget-script-dark.png) | ![CPU, Netzwerk, Home Assistant, UniFi, FRITZ!Box, REST, Skripte](docs/images/main-templates-light.png) |
 
 | Datenquellen | Darstellung der Leiste |
 |---|---|
-| ![Home Assistant, UniFi, Web-Dienste](docs/images/main-connections-light.png) | ![Platz, Stil, Schriftgröße, Vollbild](docs/images/main-bar-dark.png) |
+| ![Home Assistant, UniFi, FRITZ!Box, Web-Dienste](docs/images/main-connections-light.png) | ![Platz, Stil, Schriftgröße, Vollbild](docs/images/main-bar-dark.png) |
 
 | Menü eines Widgets | Einstellungen |
 |---|---|

@@ -18,7 +18,7 @@ namespace ThixBar.Pages;
 /// </summary>
 public sealed class WidgetsPage : UserControl, IBarPage
 {
-    private static readonly string[] Filters = ["Alle", "Aktiv", "Pausiert", "Hier ausgeblendet", "Dieser Computer", "Home Assistant", "UniFi", "Web / REST-API", "Skripte"];
+    private static readonly string[] Filters = ["Alle", "Aktiv", "Pausiert", "Hier ausgeblendet", "Dieser Computer", "Home Assistant", "UniFi", "FRITZ!Box", "Web / REST-API", "Skripte"];
     private static readonly string[] Sorts = ["Reihenfolge der Leiste", "Nach Name", "Nach Quelle", "Zuletzt geändert"];
 
     private readonly ListToolbar _toolbar = new("Widgets suchen", Filters, Sorts);
@@ -51,7 +51,7 @@ public sealed class WidgetsPage : UserControl, IBarPage
         ], "Widgets")
         {
             KeyOf = row => ((Widget)row).Id,
-            EmptyText = "Noch keine Widgets. Lege eines mit „Neues Widget“ an – aus einer Vorlage für CPU, Netzwerk, Home Assistant, UniFi, REST-APIs oder Skripte.",
+            EmptyText = "Noch keine Widgets. Lege eines mit „Neues Widget“ an – aus einer Vorlage für CPU, Netzwerk, Home Assistant, UniFi, FRITZ!Box, REST-APIs oder Skripte.",
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowEdit((Widget)row);
@@ -167,8 +167,9 @@ public sealed class WidgetsPage : UserControl, IBarPage
             4 => shown.Where(widget => widget.Values.Any(value => value.Source is WidgetSource.System or WidgetSource.Clock or WidgetSource.Ping)),
             5 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.HomeAssistant)),
             6 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.UniFi)),
-            7 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.Web)),
-            8 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.Script)),
+            7 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.FritzBox)),
+            8 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.Web)),
+            9 => shown.Where(widget => widget.Values.Any(value => value.Source == WidgetSource.Script)),
             _ => shown,
         };
         shown = _toolbar.SortIndex switch

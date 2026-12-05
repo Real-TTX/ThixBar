@@ -19,7 +19,7 @@ namespace ThixBar.Core.Business;
 ///   DisableCloud        no connection to MatCloud (nothing leaves the computer)
 ///   DisableUpdates      no update check, no update installation
 ///   DisableScripts      no script runs (script widgets and script actions show "gesperrt")
-///   DisableNetwork      no widget reads the network (Home Assistant, UniFi, web, ping); this computer's values stay
+///   DisableNetwork      no widget reads the network (Home Assistant, UniFi, FRITZ!Box, web, ping); this computer's values stay
 /// </summary>
 public static class AccessPolicy
 {
