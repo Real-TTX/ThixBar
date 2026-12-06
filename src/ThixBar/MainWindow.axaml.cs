@@ -50,7 +50,7 @@ public partial class MainWindow : MatWindow
         TitleBar.CloseRequested += (_, e) =>
         {
             e.Handled = true;
-            Hide();
+            CloseToTrayOrExit();
         };
 
         var command = Ui.CommandKey.Name;
@@ -144,6 +144,7 @@ public partial class MainWindow : MatWindow
     public void ShowFromTray()
     {
         var wasHidden = !IsVisible;
+        TrayBehavior.ApplyDock(windowShown: true);
         Show();
         if (wasHidden && PageHost.Content is IBarPage page)
         {
@@ -208,14 +209,34 @@ public partial class MainWindow : MatWindow
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        // The X (and Alt+F4) only hides: ThixBar keeps running with its bar and in the tray / menu bar.
+        // The X (and Alt+F4) only hides: ThixBar keeps running with its bar and in the tray / menu bar – unless "Anwendung ins Tray
+        // minimieren" is off: then it ends.
         if (!IsExiting)
         {
             e.Cancel = true;
-            Hide();
+            CloseToTrayOrExit();
         }
 
         base.OnClosing(e);
+    }
+
+    /// <summary>
+    /// Raised when closing the window should end ThixBar ("Anwendung ins Tray minimieren" is off); App ends it. Tests listen here instead of
+    /// ending the test host.
+    /// </summary>
+    public event EventHandler? ExitRequested;
+
+    /// <summary>The X, Alt+F4 and Cmd+W: into the tray when "Anwendung ins Tray minimieren" is on (macOS: out of the Dock as well), else ThixBar ends.</summary>
+    public void CloseToTrayOrExit()
+    {
+        if (!TrayBehavior.MinimizeToTray)
+        {
+            ExitRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        Hide();
+        TrayBehavior.ApplyDock(windowShown: false);
     }
 
     private void Select(MatNavItem item, Control page)
