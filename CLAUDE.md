@@ -37,7 +37,7 @@ Where the widgets sit:
   Windows**: `TaskbarItems` reads their buttons through UI Automation (a thread of its own, every 3 s and soon after a foreground change; source-
   generated COM, `IUIAutomation`) and `TaskbarSpace` (pure arithmetic, tested) puts the bar into the free place nearest to the side and distance
   the person set – it stays on its side as long as that place shows one widget and "+n"; widgets that do not fit go behind the chip "+n"
-  (`BarStrip.Fit`, `MoreWindow`); with no room at all it floats just above the task bar. Dragging the bar with the mouse sets side and
+  (`BarStrip.Fit`, `MoreWindow`); with no room at all it is not shown (never over the task bar) and comes back by itself when there is room. Dragging the bar with the mouse sets side and
   distance. Every chip of a row is as high as the tallest. **It stays visible:** a guard (120 ms, local window-manager calls only) raises it when
   Explorer put the task bar over it again (after Win+D, a click on the task bar, Start or search closing) and shows it again when the system
   minimized or hid it; it is excluded from Aero Peek and cannot be minimized; every placing is guarded (an exception would stop an Avalonia

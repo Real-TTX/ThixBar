@@ -48,9 +48,6 @@ internal sealed class BarWindow : Window
         Taskbar,
         BottomRight,
         Top,
-
-        /// <summary>No room in the task bar: just above it, bottom right, until there is.</summary>
-        AboveTaskbar,
     }
 
     public BarWindow()
@@ -248,8 +245,12 @@ internal sealed class BarWindow : Window
             spot = TaskbarSpace.Place(found, items, placement == BarPlacement.TaskbarLeft, wanted, settings.PlacementOffset, minimum, scaling, useful);
         }
 
-        // no room at all in the task bar (a small screen full of programs): just above it instead of gone
-        var aboveTaskbar = !hide && inTaskbar && spot is null;
+        // no room at all in the task bar (a small screen full of programs): the bar is not shown – never over the task bar – and comes back by
+        // itself as soon as there is room again
+        if (!hide && inTaskbar && spot is null)
+        {
+            hide = true;
+        }
 
         if (hide)
         {
@@ -262,7 +263,7 @@ internal sealed class BarWindow : Window
             return;
         }
 
-        var onTaskbar = inTaskbar && !aboveTaskbar;
+        var onTaskbar = inTaskbar;
         var dark = onTaskbar ? OperatingSystem.IsWindows() && !Taskbar.UsesLightTaskbar() : WidgetPalette.IsDark(this);
         _strip.Dark = dark;
         StyleFrame(onTaskbar, dark);
@@ -285,7 +286,7 @@ internal sealed class BarWindow : Window
             var area = screen.WorkingArea;
             var margin = (int)(10 * scaling);
             var frame = _frame.Padding.Left + _frame.Padding.Right + _frame.BorderThickness.Left + _frame.BorderThickness.Right;
-            var bottomRight = placement == BarPlacement.FloatingBottomRight || aboveTaskbar;
+            var bottomRight = placement == BarPlacement.FloatingBottomRight;
             var offset = placement == BarPlacement.FloatingBottomRight ? settings.PlacementOffset : 0;
             var space = bottomRight ? area.Width - 2 * margin - offset : area.Width - 2 * margin;
             _strip.Fit(Math.Max(_strip.MoreWidth, space / scaling - frame));
@@ -294,7 +295,7 @@ internal sealed class BarWindow : Window
             Position = bottomRight
                 ? new PixelPoint(Math.Max(area.X + margin, area.Right - widthPixels - margin - offset), area.Bottom - heightPixels - margin)
                 : new PixelPoint(area.X + (area.Width - widthPixels) / 2, area.Y + margin);
-            _placed = aboveTaskbar ? Placed.AboveTaskbar : bottomRight ? Placed.BottomRight : Placed.Top;
+            _placed = bottomRight ? Placed.BottomRight : Placed.Top;
         }
 
         KeepOnTop();
