@@ -89,7 +89,9 @@ Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC un
   Gatekeeper einmal (Rechtsklick › Öffnen).
 
 ThixBar startet bei der Anmeldung unsichtbar mit seinen Widgets, aktualisiert sich selbst (auf Wunsch vollautomatisch) und lebt im Infobereich /
-in der Menüleiste.
+in der Menüleiste. **Anwendung ins Tray minimieren** (Einstellungen › Allgemein, auch beim Installieren gefragt, an als Standard): an – Schließen
+legt das Fenster weg, ThixBar läuft mit seinen Widgets weiter; auf dem Mac steht ThixBar nur bei offenem Fenster im Dock, sonst nur in der
+Menüleiste. Aus – kein Symbol im Infobereich, Schließen beendet ThixBar, auf dem Mac ein normales Programm im Dock.
 
 ## Wo die Widgets sitzen
 

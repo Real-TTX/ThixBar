@@ -120,7 +120,11 @@ public partial class App : Application
         SettingsService.Changed += (_, settings) => Ui.Post(() => ApplyTheme(settings.Theme));
 
         _mainWindow = new MainWindow();
+        _mainWindow.ExitRequested += (_, _) => Dispatcher.UIThread.Post(() => ExitApplication());
         _trayIcon = new TrayIcon(this);
+        // "Anwendung ins Tray minimieren": the icon only while it is on (Einstellungen › Allgemein changes it at once)
+        TrayBehavior.ApplyTrayIcon();
+        SettingsService.Changed += (_, _) => Ui.Post(TrayBehavior.ApplyTrayIcon);
 
         ScriptRunner.CleanUp();
         SyncService.Start();
@@ -131,7 +135,9 @@ public partial class App : Application
         _bar.Start();
 
         // After an update asked for in the window (or with the window open) the window comes back, even though the restart says "--tray".
-        var startHidden = (args.Contains(TrayArgument) || args.Contains(AutostartService.StartupArgument)) && !UpdateService.TakeShowWindowAfterUpdate();
+        // Without the tray a start in the background would leave nothing to see: then the window shows.
+        var startHidden = (args.Contains(TrayArgument) || args.Contains(AutostartService.StartupArgument)) && !UpdateService.TakeShowWindowAfterUpdate()
+                          && TrayBehavior.MinimizeToTray;
         if (!startHidden)
         {
             _mainWindow.ShowFromTray();

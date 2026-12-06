@@ -98,7 +98,8 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixBar/Assets`
   (see branding/README.md). The logo is also in MatCloud (`src/MatCloud/wwwroot/img/apps/thixbar*`).
 - `THIXBAR_DATA_DIR=<folder>` runs an own instance with its own data.
-- `scripts/package-macos.sh` builds `ThixBar.app` (Dock icon, usage descriptions, ad-hoc signature), the update zip and the dmg.
+- `scripts/package-macos.sh` builds `ThixBar.app` (Dock icon, usage descriptions, ad-hoc signature), the update zip and the dmg. Whether the app
+  shows in the Dock is not in Info.plist: "Anwendung ins Tray minimieren" decides at run time (`TrayBehavior`).
 
 ## Map
 
@@ -150,6 +151,11 @@ src/ThixBar.Core       (no UI) models, business layer (static classes), infrastr
                        (NSStatusItem per widget)
 src/ThixBar            (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine and the bar host, a notification when a widget turns red
+  TrayBehavior         "Anwendung ins Tray minimieren" (AppSettings.MinimizeToTray, installer.json `minimizeToTray` – on by default –,
+                       `--minimize-to-tray=yes|no`, Einstellungen › Allgemein): on – the tray icon, the X hides the window, a start in the
+                       background stays hidden, macOS: in the Dock only while the window is open (NSApplication activation policy, objc) –; off –
+                       no tray icon, closing ends ThixBar (MainWindow.ExitRequested → App.ExitApplication), every start shows the window, an
+                       ordinary Dock app; ApplyTrayIcon on SettingsService.Changed. The same option in every Thix app (ThixLauncher asks it).
   MainWindow           starts where it was (MatWindow.RestorePlacement: off the screens connected now centred in its default size, maximised
                        or full screen again on the screen where it was – else the primary one – with normal bounds that fit; PlacementChanged →
                        SettingsService.Remember); MatTitleBar (in the middle "n Widgets aktiv" = pause / resume), MatNav: Widgets, Vorlagen, Datenquellen, Darstellung, Einstellungen;
