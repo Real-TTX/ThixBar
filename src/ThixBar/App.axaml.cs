@@ -47,6 +47,10 @@ public partial class App : Application
         MatText.Language = "de";
         // the icon of every window (MatWindow.DefaultIcon): the main window, the dialogs, the setup
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
+        // the menu of the program on macOS: "Über ThixBar" opens About, "Einstellungen …" the settings (both in the main window, shown first)
+        MatAppMenu.Install(this, "ThixBar",
+            about: () => ShowMainWindow(window => window.ShowAbout()),
+            settings: () => ShowMainWindow(window => window.ShowSettings()));
         // the icons of the widgets the sprite has no use for elsewhere (processor, thermometer, Wi-Fi …)
         Bar.WidgetIcons.Install(this);
         // the colour picker of the form ("Eigene Farbe"): its Fluent look, in the colours of the theme
