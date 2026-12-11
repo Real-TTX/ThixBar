@@ -50,7 +50,9 @@ public partial class App : Application
         // the menu of the program on macOS: "Über ThixBar" opens About, "Einstellungen …" the settings (both in the main window, shown first)
         MatAppMenu.Install(this, "ThixBar",
             about: () => ShowMainWindow(window => window.ShowAbout()),
-            settings: () => ShowMainWindow(window => window.ShowSettings()));
+            settings: () => ShowMainWindow(window => window.ShowSettings()),
+            // "beenden" (⌘Q) ends ThixBar as the tray's "Beenden" does (closing the window only hides it)
+            quit: () => _ = RequestExitAsync());
         // the icons of the widgets the sprite has no use for elsewhere (processor, thermometer, Wi-Fi …)
         Bar.WidgetIcons.Install(this);
         // the colour picker of the form ("Eigene Farbe"): its Fluent look, in the colours of the theme

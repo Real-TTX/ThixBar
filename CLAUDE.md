@@ -92,9 +92,9 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - **The MatCloud contract** (`src/ThixBar.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixBar.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. ThixBar was
   registered with contract 1.19.0 (app id `bar`).
-- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.5.0): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
-  The menu of the program on macOS is MatDesktop's (`UseMatAppMenu()` in `Program`, `MatAppMenu.Install` in `App.Initialize`; the program's own
-  `MacOSPlatformOptions` also set `DisableDefaultApplicationMenuItems`): "Über ThixBar" opens the main window on About, "Einstellungen …" (⌘,) on the settings.
+- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.5.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+  The menu of the program on macOS is MatDesktop's (`MatAppMenu.Install` in `App.Initialize`; no `UseMatAppMenu()`: the program's own
+  `MacOSPlatformOptions` set `DisableDefaultApplicationMenuItems`, which the menu reads): "Über ThixBar" opens the main window on About, "Einstellungen …" (⌘,) on the settings, "ThixBar beenden" (⌘Q) ends it like the tray's "Beenden".
   The widget icons the sprite lacks (cpu, thermometer, memory, battery, zap, lightbulb, wifi …) are ThixBar's own (`Bar/WidgetIcons.cs`, installed
   as resources `MatIcon.<name>`): content of the widgets, not chrome.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixBar/Assets`
