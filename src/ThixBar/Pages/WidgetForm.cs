@@ -383,7 +383,7 @@ public sealed class WidgetForm : UserControl
 
         _title.Text = widget is null ? "Neues Widget" : widget.Name;
         _subtitle.Text = widget is null
-            ? input.TemplateId.Length > 0 && TemplateService.Find(input.TemplateId) is { } template ? $"Aus der Vorlage „{template.Name}“ – {template.Description}" : "Ein Widget für die Taskleiste und die Menüleiste – mit ThixCloud auf allen Geräten."
+            ? input.TemplateId.Length > 0 && TemplateService.Find(input.TemplateId) is { } template ? $"Aus der Vorlage „{template.Name}“ – {template.Description}" : "Ein Widget für die Taskleiste und die Menüleiste – mit MatCloud auf allen Geräten."
             : $"{Texts.SourceLine(widget)} · {Texts.CloudState(widget.SyncState)}";
         _deleteButton.IsVisible = widget is not null;
         var locked = AccessPolicy.IsConfigurationLocked;

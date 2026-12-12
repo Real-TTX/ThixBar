@@ -44,7 +44,7 @@ Kurven, den Schaltern von Home Assistant, Details und Schnellaktionen:
 - **Sicher:** ein Skript von einem anderen Gerät läuft erst, wenn du es auf diesem Computer erlaubst; Administratoren können Skripte, Netzwerk,
   Cloud und Updates per Richtlinie sperren
 
-Mit der ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf jedem PC und Mac gleich.
+Mit der MatCloud sind deine Widgets und Datenquellen auf jedem PC und Mac gleich.
 
 ![Die Widgets in der Taskleiste und in der Menüleiste](docs/images/bar-preview-dark.png)
 

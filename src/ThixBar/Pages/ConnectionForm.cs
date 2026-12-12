@@ -145,7 +145,7 @@ public sealed class ConnectionForm : UserControl
         _forgetSecret.IsChecked = false;
         _title.Text = connection is null ? "Neue Datenquelle" : connection.Name;
         _subtitle.Text = connection is null
-            ? "Adresse und Einstellungen gehen mit ThixCloud auf alle Geräte – der Schlüssel bleibt auf diesem Computer."
+            ? "Adresse und Einstellungen gehen mit MatCloud auf alle Geräte – der Schlüssel bleibt auf diesem Computer."
             : $"{Texts.ConnectionKindName(connection.Kind)} · {Texts.CloudState(connection.SyncState)}";
         _deleteButton.IsVisible = connection is not null;
         _saveButton.IsEnabled = _deleteButton.IsEnabled = !AccessPolicy.IsConfigurationLocked;
