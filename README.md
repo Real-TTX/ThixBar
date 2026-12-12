@@ -84,7 +84,7 @@ Mit der MatCloud sind deine Widgets und Datenquellen auf jedem PC und Mac gleich
 
 ## Installieren
 
-- **Windows:** `ThixBarSetup.exe` aus den [Releases](https://github.com/Real-TTX/ThixBar/releases) – oder über den **ThixLauncher**.
+- **Windows:** `ThixBarSetup.exe` aus den [Releases](https://github.com/Real-TTX/ThixBar/releases) – oder über den **MatLauncher**.
 - **macOS:** `ThixBar-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel), ThixBar nach „Programme“ ziehen. Ohne Developer-ID-Signatur fragt
   Gatekeeper einmal (Rechtsklick › Öffnen).
 
