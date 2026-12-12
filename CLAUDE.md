@@ -26,7 +26,7 @@ Home Assistant, **switch** an entity, open a **dashboard** of Home Assistant in 
 and up to six **quick actions** in its **window** (a tile per value, the **controls of Home Assistant**: switch, dim, thermostat − / + and modes,
 cover, scene, player – the curves of the last 120 values with legend, the details). Right click: its menu (details, refresh, edit, interval, move,
 pause, hide here). Numbers keep their width (the widest of their scale, never narrower while the app runs): neighbours do not jump. **Templates** for everything; **data sources** (Home Assistant,
-UniFi, FRITZ!Box, web) hold address and settings; their token / password / API key stays on each computer. **ThixCloud** (MatCloud, the cloud of all Thix
+UniFi, FRITZ!Box, web) hold address and settings; their token / password / API key stays on each computer. **MatCloud** (the cloud of all Thix
 apps, sibling repository `../MatCloud`, app id `bar`, contract 1.19.0, the **general sync**, no module of its own) keeps widgets and data sources the
 same on every device. UI language German; code, comments and identifiers English.
 

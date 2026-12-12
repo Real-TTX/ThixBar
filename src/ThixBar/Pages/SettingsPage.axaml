@@ -39,7 +39,7 @@
           <TabItem x:Name="CloudTabItem" Header="Cloud">
             <StackPanel>
               <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,16"
-                         TextWrapping="Wrap" Text="Mit ThixCloud (MatCloud) sind deine Widgets und Datenquellen auf allen PCs und Macs gleich – mit Quellen, Aussehen, Aktionen und Skripten. Token, Passwörter und API-Schlüssel bleiben auf dem jeweiligen Gerät; ein Skript von einem anderen Gerät läuft erst, wenn du es hier erlaubst." />
+                         TextWrapping="Wrap" Text="Mit MatCloud sind deine Widgets und Datenquellen auf allen PCs und Macs gleich – mit Quellen, Aussehen, Aktionen und Skripten. Token, Passwörter und API-Schlüssel bleiben auf dem jeweiligen Gerät; ein Skript von einem anderen Gerät läuft erst, wenn du es hier erlaubst." />
               <controls:InfoBar x:Name="CloudMessage" />
 
               <!-- Not connected: sign in, in the browser (every account, also MatIdentity) or with user name and password -->

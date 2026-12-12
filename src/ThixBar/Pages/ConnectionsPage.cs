@@ -183,7 +183,7 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         };
         _deleteButton.Click += async (_, _) => await DeleteAsync();
         return PageLayout.List("Datenquellen",
-            "Home Assistant, UniFi-Konsolen, FRITZ!Boxen und Web-Dienste, aus denen Widgets lesen. Adresse und Einstellungen gehen mit ThixCloud auf alle Geräte – Token, Passwörter und Schlüssel nie: die gibst du auf jedem Computer einmal ein.",
+            "Home Assistant, UniFi-Konsolen, FRITZ!Boxen und Web-Dienste, aus denen Widgets lesen. Adresse und Einstellungen gehen mit MatCloud auf alle Geräte – Token, Passwörter und Schlüssel nie: die gibst du auf jedem Computer einmal ein.",
             _toolbar, _message, _table, new ActionBar { Children = { _newButton, _editButton, _testButton, _deleteButton } }, _count);
     }
 

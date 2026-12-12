@@ -225,7 +225,7 @@ public sealed class WidgetsPage : UserControl, IBarPage
         _deleteButton.Click += async (_, _) => await DeleteAsync();
         var actions = new ActionBar { Children = { _newButton, _editButton, _leftButton, _rightButton, _duplicateButton, _pauseButton, _hideButton, _deleteButton } };
         return PageLayout.List("Widgets",
-            "Deine Widgets für die Taskleiste und die Menüleiste – in der Reihenfolge der Leiste. Mit ThixCloud auf allen Geräten; Passwörter und Schlüssel bleiben auf jedem Computer.",
+            "Deine Widgets für die Taskleiste und die Menüleiste – in der Reihenfolge der Leiste. Mit MatCloud auf allen Geräten; Passwörter und Schlüssel bleiben auf jedem Computer.",
             _toolbar, _message, _table, actions, _count);
     }
 
