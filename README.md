@@ -92,6 +92,7 @@ ThixBar startet bei der Anmeldung unsichtbar mit seinen Widgets, aktualisiert si
 in der Menüleiste. **Anwendung ins Tray minimieren** (Einstellungen › Allgemein, auch beim Installieren gefragt, an als Standard): an – Schließen
 legt das Fenster weg, ThixBar läuft mit seinen Widgets weiter; auf dem Mac steht ThixBar nur bei offenem Fenster im Dock, sonst nur in der
 Menüleiste. Aus – kein Symbol im Infobereich, Schließen beendet ThixBar, auf dem Mac ein normales Programm im Dock.
+Tray-Standard (entschieden 13.12.2026): Tray **an**, Autostart **an**; fehlt der Wert in settings.json (bestehende Installation), gilt der Standard. Auf einem Mac ungetestet.
 
 ## Wo die Widgets sitzen
 
