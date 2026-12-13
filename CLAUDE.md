@@ -230,4 +230,4 @@ tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests; TestData (+
   osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), publish (manifest `thixbar-update.json` with `installer`, rolling releases
   `release-channel` / `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository
   (Settings › Actions › General) before the first push builds anything; `gh workflow run desktop.yml --ref dev` works before that.
-- MatCloud knows the app id `bar` since contract 1.19.0. ThixLauncher lists ThixBar in its catalog (`AppCatalog`, app id `thixbar`).
+- MatCloud knows the app id `bar` since contract 1.19.0. MatLauncher lists ThixBar in its catalog (`AppCatalog`, app id `thixbar`).
