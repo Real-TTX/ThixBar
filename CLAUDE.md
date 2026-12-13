@@ -157,7 +157,7 @@ src/ThixBar            (Avalonia app)
                        `--minimize-to-tray=yes|no`, Einstellungen › Allgemein): on – the tray icon, the X hides the window, a start in the
                        background stays hidden, macOS: in the Dock only while the window is open (NSApplication activation policy, objc) –; off –
                        no tray icon, closing ends ThixBar (MainWindow.ExitRequested → App.ExitApplication), every start shows the window, an
-                       ordinary Dock app; ApplyTrayIcon on SettingsService.Changed. The same option in every Thix app (ThixLauncher asks it).
+                       ordinary Dock app; ApplyTrayIcon on SettingsService.Changed. The same option in every Thix app (MatLauncher asks it).
   MainWindow           starts where it was (MatWindow.RestorePlacement: off the screens connected now centred in its default size, maximised
                        or full screen again on the screen where it was – else the primary one – with normal bounds that fit; PlacementChanged →
                        SettingsService.Remember); MatTitleBar (in the middle "n Widgets aktiv" = pause / resume), MatNav: Widgets, Vorlagen, Datenquellen, Darstellung, Einstellungen;
