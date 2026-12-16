@@ -41,7 +41,7 @@ internal sealed class BarPreview : StackPanel
 
         _windowsFit = Fit(_windows, rightAligned: true);
         Children.Add(WindowsRow());
-        Children.Add(Row("apps", "macOS-Menüleiste", _macBand, Fit(_mac, rightAligned: true), _macClock));
+        Children.Add(Row("apps", T("macOS-Menüleiste", "macOS menu bar"), _macBand, Fit(_mac, rightAligned: true), _macClock));
         ActualThemeVariantChanged += (_, _) => ApplyBands();
         ApplyBands();
     }
@@ -57,8 +57,10 @@ internal sealed class BarPreview : StackPanel
         _windows.Show(widgets, readingOf, historyOf, settings.Style, settings.FontSize, settings.Spacing);
         _mac.Show(widgets, readingOf, historyOf, WidgetStyle.Plain, settings.FontSize + 1, Math.Max(10, settings.Spacing + 6));
         var now = AppClock.Now;
-        _windowsClock.Text = $"{now.ToString("HH:mm", WidgetFormat.German)}\n{now.ToString("dd.MM.yyyy", WidgetFormat.German)}";
-        _macClock.Text = now.ToString("ddd d. MMM  HH:mm", WidgetFormat.German);
+        var culture = WidgetFormat.Culture;
+        _windowsClock.Text = $"{now.ToString("t", culture)}\n{now.ToString("d", culture)}";
+        // the menu bar of macOS: "Mo. 30. Nov.  14:32", "Mon Nov 30  2:32 PM"
+        _macClock.Text = $"{now.ToString("ddd " + culture.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM"), culture)}  {now.ToString("t", culture)}";
         PlaceWindowsStrip(settings.Placement);
         ApplyBands();
     }
@@ -159,7 +161,7 @@ internal sealed class BarPreview : StackPanel
         Grid.SetColumn(_windowsClock, 3);
         content.Children.Add(_windowsClock);
         PlaceWindowsStrip(SettingsService.Get().Placement);
-        return Row("monitor", "Windows-Taskleiste", _windowsBand, content);
+        return Row("monitor", T("Windows-Taskleiste", "Windows task bar"), _windowsBand, content);
     }
 
     /// <summary>More widgets than the band is wide: the row gets smaller, never cut off.</summary>

@@ -162,8 +162,8 @@ internal sealed class EnergyFlowView : StackPanel
     private static readonly Point HomeAt = new(DiagramWidth - 54, 150);
     private static readonly Point BatteryAt = new(DiagramWidth / 2, 256);
 
-    private readonly ToggleButton _now = new() { Content = "Jetzt", Padding = new Thickness(14, 4) };
-    private readonly ToggleButton _today = new() { Content = "Heute", Padding = new Thickness(14, 4) };
+    private readonly ToggleButton _now = new() { Content = T("Jetzt", "Now"), Padding = new Thickness(14, 4) };
+    private readonly ToggleButton _today = new() { Content = T("Heute", "Today"), Padding = new Thickness(14, 4) };
     private readonly TextBlock _summary = new() { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly FlowLines _lines = new() { Width = DiagramWidth, Height = DiagramHeight };
     private readonly Canvas _nodes = new() { Width = DiagramWidth, Height = DiagramHeight };
@@ -178,8 +178,8 @@ internal sealed class EnergyFlowView : StackPanel
         Spacing = 10;
         _summary.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _extras.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-        AutomationProperties.SetName(_now, "Leistung jetzt");
-        AutomationProperties.SetName(_today, "Energie heute");
+        AutomationProperties.SetName(_now, T("Leistung jetzt", "Power now"));
+        AutomationProperties.SetName(_today, T("Energie heute", "Energy today"));
         _now.Click += (_, _) => Choose(today: false);
         _today.Click += (_, _) => Choose(today: true);
         var switcher = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _now, _today } };
@@ -232,7 +232,7 @@ internal sealed class EnergyFlowView : StackPanel
         _today.IsEnabled = flow.HasToday;
         var figures = _showToday ? flow.Today : flow.Now;
         var unit = _showToday ? "kWh" : "kW";
-        _summary.Text = EnergyDashboard.SelfSufficiency(figures) is { } share && flow.HasGrid ? $"Autarkie {WidgetFormat.Number(share * 100, 0)} %" : "";
+        _summary.Text = EnergyDashboard.SelfSufficiency(figures) is { } share && flow.HasGrid ? F("Autarkie {0} %", "Self-sufficiency {0} %", WidgetFormat.Number(share * 100, 0)) : "";
         _lines.Show(flow, figures, dark);
 
         _nodes.Children.Clear();
@@ -243,7 +243,7 @@ internal sealed class EnergyFlowView : StackPanel
 
         if (flow.HasGrid)
         {
-            AddNode(GridAt, "plug", WidgetColor.Blue, "Netz",
+            AddNode(GridAt, "plug", WidgetColor.Blue, T("Netz", "Grid"),
                 [("→ " + Amount(figures.GridImport, unit), WidgetColor.Blue), ("← " + Amount(figures.GridExport, unit), WidgetColor.Violet)], dark);
         }
 
@@ -257,25 +257,26 @@ internal sealed class EnergyFlowView : StackPanel
 
             lines.Add(("↓ " + Amount(figures.BatteryIn, unit), WidgetColor.Pink));
             lines.Add(("↑ " + Amount(figures.BatteryOut, unit), WidgetColor.Teal));
-            AddNode(BatteryAt, figures.BatteryIn > figures.BatteryOut ? "battery-charging" : "battery", WidgetColor.Teal, "Akku", lines, dark);
+            AddNode(BatteryAt, figures.BatteryIn > figures.BatteryOut ? "battery-charging" : "battery", WidgetColor.Teal, T("Akku", "Battery"), lines, dark);
         }
 
-        AddNode(HomeAt, "home", WidgetColor.Accent, "Haus", [(Amount(figures.Home, unit), WidgetColor.Default)], dark, ring: true);
+        AddNode(HomeAt, "home", WidgetColor.Accent, T("Haus", "Home"), [(Amount(figures.Home, unit), WidgetColor.Default)], dark, ring: true);
 
         var extras = new List<string>();
         if (flow.GasToday is { } gas)
         {
-            extras.Add($"Gas heute {WidgetFormat.Number(gas, 2)} {flow.GasUnit}".Trim());
+            extras.Add(F("Gas heute {0} {1}", "Gas today {0} {1}", WidgetFormat.Number(gas, 2), flow.GasUnit).Trim());
         }
 
         if (flow.WaterToday is { } water)
         {
-            extras.Add($"Wasser heute {WidgetFormat.Number(water, 2)} {flow.WaterUnit}".Trim());
+            extras.Add(F("Wasser heute {0} {1}", "Water today {0} {1}", WidgetFormat.Number(water, 2), flow.WaterUnit).Trim());
         }
 
         if (!flow.HasLive)
         {
-            extras.Add("Für „Jetzt“ trage im Energie-Dashboard von Home Assistant Leistungssensoren ein (ab 2025.12).");
+            extras.Add(T("Für „Jetzt“ trage im Energie-Dashboard von Home Assistant Leistungssensoren ein (ab 2025.12).",
+                "For “Now”, add power sensors to the energy dashboard of Home Assistant (2025.12 or later)."));
         }
 
         _extras.Text = string.Join(" · ", extras);
@@ -343,7 +344,7 @@ internal sealed class EnergyFlowView : StackPanel
 
         var top = shown.Max(device => device.Amount!.Value);
         var unit = _showToday ? "kWh" : "kW";
-        _devices.Children.Add(new TextBlock { Text = "Geräte", FontSize = MatTokens.Type.FsSm, FontWeight = FontWeight.SemiBold });
+        _devices.Children.Add(new TextBlock { Text = T("Geräte", "Devices"), FontSize = MatTokens.Type.FsSm, FontWeight = FontWeight.SemiBold });
         foreach (var (name, amount) in shown)
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("140,*,Auto"), ColumnSpacing = 10 };

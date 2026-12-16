@@ -112,7 +112,9 @@ public partial class App : Application
     {
         if (await Task.Run(() => SyncService.ConnectFromLauncherAsync()) is { } account)
         {
-            Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden", $"ThixBar gleicht deine Widgets und Datenquellen jetzt mit der MatCloud ab (Konto {account}, angemeldet von MatLauncher)."));
+            Ui.Post(() => _trayIcon?.ShowNotification(T("Mit der MatCloud verbunden", "Connected to MatCloud"),
+                F("ThixBar gleicht deine Widgets und Datenquellen jetzt mit der MatCloud ab (Konto {0}, angemeldet von MatLauncher).",
+                    "ThixBar now syncs your widgets and data sources with MatCloud (account {0}, signed in by MatLauncher).", account)));
         }
     }
 
@@ -169,7 +171,8 @@ public partial class App : Application
             _trayIcon?.SetUpdateAvailable(result.IsUpdateAvailable);
             if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && !SettingsService.Get().InstallUpdatesAutomatically)
             {
-                _trayIcon?.ShowNotification("Update verfügbar", $"ThixBar {manifest.Version} kann installiert werden (Einstellungen › Updates).");
+                _trayIcon?.ShowNotification(T("Update verfügbar", "Update available"),
+                    F("ThixBar {0} kann installiert werden (Einstellungen › Updates).", "ThixBar {0} can be installed (Settings › Updates).", manifest.Version));
             }
         };
         UpdateCoordinator.Start();
@@ -210,7 +213,7 @@ public partial class App : Application
         }
 
         var widget = change.Widget;
-        var text = change.Reading.Status == WidgetStatus.Error ? change.Reading.Error : $"{change.Reading.Text} – über der kritischen Schwelle.";
+        var text = change.Reading.Status == WidgetStatus.Error ? change.Reading.Error : F("{0} – über der kritischen Schwelle.", "{0} – above the critical threshold.", change.Reading.Text);
         Ui.Post(() => MatNotification.Show(widget.Name, text, isWarning: true, () => ShowWidget(widget.Id)));
     }
 
@@ -486,6 +489,7 @@ public partial class App : Application
             return;
         }
 
-        _trayIcon?.ShowNotification("Unerwarteter Fehler", $"{e.Exception.Message} – Details im Protokoll ({AppPaths.LogDirectory}).", isWarning: true);
+        _trayIcon?.ShowNotification(T("Unerwarteter Fehler", "Unexpected error"),
+            F("{0} – Details im Protokoll ({1}).", "{0} – details in the log ({1}).", e.Exception.Message, AppPaths.LogDirectory), isWarning: true);
     }
 }

@@ -39,7 +39,7 @@ internal sealed class EntityPickerDialog : MatWindow
     private readonly List<string> _checked = [];
     private readonly TextBox _search;
     private readonly ComboBox _room = new() { MinWidth = 190 };
-    private readonly Button _reload = PageLayout.Button("refresh", "Neu laden");
+    private readonly Button _reload = PageLayout.Button("refresh", T("Neu laden", "Reload"));
     private readonly WrapPanel _chips = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
     private readonly Dictionary<EntityType, ToggleButton> _typeChips = [];
     private readonly ToggleButton _allChip;
@@ -58,9 +58,9 @@ internal sealed class EntityPickerDialog : MatWindow
         _mode = mode;
         Title = mode switch
         {
-            EntityPickerMode.Room => "Raum auswählen",
-            EntityPickerMode.Several => "Entitäten auswählen",
-            _ => "Entität auswählen",
+            EntityPickerMode.Room => T("Raum auswählen", "Choose a room"),
+            EntityPickerMode.Several => T("Entitäten auswählen", "Choose entities"),
+            _ => T("Entität auswählen", "Choose an entity"),
         };
         Width = 780;
         Height = 640;
@@ -80,17 +80,17 @@ internal sealed class EntityPickerDialog : MatWindow
 
         _search = new TextBox
         {
-            Watermark = mode == EntityPickerMode.Room ? "Raum suchen – Name oder was darin ist" : "Suchen – Name, ID oder Raum",
+            Watermark = mode == EntityPickerMode.Room ? T("Raum suchen – Name oder was darin ist", "Search rooms – name or what is in it") : T("Suchen – Name, ID oder Raum", "Search – name, ID or room"),
             Theme = Ui.Theme("MatSearchBox"),
         };
-        AutomationProperties.SetName(_search, "Suchen");
+        AutomationProperties.SetName(_search, T("Suchen", "Search"));
         _search.TextChanged += (_, _) => Refresh();
-        AutomationProperties.SetName(_room, "Raum");
-        ToolTip.SetTip(_room, "Nur die Entitäten eines Raums");
+        AutomationProperties.SetName(_room, T("Raum", "Room"));
+        ToolTip.SetTip(_room, T("Nur die Entitäten eines Raums", "Only the entities of a room"));
         _room.SelectionChanged += (_, _) => Refresh();
         _room.ItemTemplate = new FuncDataTemplate<RoomFilter>((filter, _) => new IconLabel { Icon = filter?.AreaId is null ? "grid-small" : "home", Text = filter?.Name ?? "" });
         _reload.Click += async (_, _) => await ReloadAsync();
-        ToolTip.SetTip(_reload, "Entitäten, Zustände und Räume neu aus Home Assistant lesen");
+        ToolTip.SetTip(_reload, T("Entitäten, Zustände und Räume neu aus Home Assistant lesen", "Read entities, states and rooms from Home Assistant again"));
 
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 10, Margin = new Thickness(0, 0, 0, 10) };
         top.Children.Add(_search);
@@ -99,7 +99,7 @@ internal sealed class EntityPickerDialog : MatWindow
         Grid.SetColumn(_reload, 2);
         top.Children.Add(_reload);
 
-        _allChip = Chip("grid-small", "Alle", null);
+        _allChip = Chip("grid-small", T("Alle", "All"), null);
         _chips.Children.Add(_allChip);
         foreach (var type in Types)
         {
@@ -118,7 +118,7 @@ internal sealed class EntityPickerDialog : MatWindow
             ItemContainerTheme = Ui.Theme(mode == EntityPickerMode.Room ? "MatCardRow" : "MatChoiceRow"),
             ItemTemplate = new FuncDataTemplate<object>((item, _) => item is null ? new Panel() : Build(item), supportsRecycling: false),
         };
-        AutomationProperties.SetName(_list, mode == EntityPickerMode.Room ? "Räume" : "Entitäten");
+        AutomationProperties.SetName(_list, mode == EntityPickerMode.Room ? T("Räume", "Rooms") : T("Entitäten", "Entities"));
         _list.ContainerPrepared += (_, e) => PrepareContainer(e.Container, e.Index >= 0 && e.Index < _list.ItemCount ? _list.Items[e.Index] : e.Container.DataContext);
         _list.SelectionChanged += (_, _) => OnSelectionChanged();
         _list.DoubleTapped += (_, e) =>
@@ -136,9 +136,9 @@ internal sealed class EntityPickerDialog : MatWindow
             }
         };
 
-        _take = PageLayout.Primary("check", "Übernehmen");
+        _take = PageLayout.Primary("check", T("Übernehmen", "Apply"));
         _take.Click += (_, _) => Take();
-        var cancel = PageLayout.Button("x", "Abbrechen");
+        var cancel = PageLayout.Button("x", T("Abbrechen", "Cancel"));
         cancel.Click += (_, _) => Close();
 
         var head = new TextBlock { Text = Title, FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 12) };
@@ -269,11 +269,11 @@ internal sealed class EntityPickerDialog : MatWindow
     /// <summary>The rooms to keep to: every room, each room, "Ohne Raum" – hidden when the rooms are unknown.</summary>
     private void LoadRooms()
     {
-        var filters = new List<RoomFilter> { new(null, "Alle Räume") };
+        var filters = new List<RoomFilter> { new(null, T("Alle Räume", "All rooms")) };
         filters.AddRange(_catalog.Rooms.Select(room => new RoomFilter(room.Id, room.Name)));
         if (_catalog.Rooms.Count > 0 && _catalog.Entities.Any(entity => entity.AreaId.Length == 0))
         {
-            filters.Add(new RoomFilter("", "Ohne Raum"));
+            filters.Add(new RoomFilter("", T("Ohne Raum", "No room")));
         }
 
         var current = (_room.SelectedItem as RoomFilter)?.AreaId;
@@ -347,9 +347,11 @@ internal sealed class EntityPickerDialog : MatWindow
         var shown = _list.Items.Cast<object>().Count(item => item is EntityItem or RoomItem);
         _count.Text = _mode switch
         {
-            EntityPickerMode.Room => $"{Texts.Count(shown, "Raum", "Räume")} von {_catalog.Rooms.Count}",
-            EntityPickerMode.Several => $"{shown} von {Texts.Count(_catalog.Entities.Count, "Entität", "Entitäten")} · {_checked.Count} gewählt",
-            _ => $"{shown} von {Texts.Count(_catalog.Entities.Count, "Entität", "Entitäten")} · ↑ ↓ wählen, Enter übernimmt, Esc schließt",
+            EntityPickerMode.Room => F("{0} von {1}", "{0} of {1}", Texts.Count(shown, "Raum", "room", "Räume", "rooms"), _catalog.Rooms.Count),
+            EntityPickerMode.Several => F("{0} von {1} · {2} gewählt", "{0} of {1} · {2} chosen",
+                shown, Texts.Count(_catalog.Entities.Count, "Entität", "entity", "Entitäten", "entities"), _checked.Count),
+            _ => F("{0} von {1} · ↑ ↓ wählen, Enter übernimmt, Esc schließt", "{0} of {1} · ↑ ↓ choose, Enter applies, Esc closes",
+                shown, Texts.Count(_catalog.Entities.Count, "Entität", "entity", "Entitäten", "entities")),
         };
         _take.IsEnabled = _mode == EntityPickerMode.Several ? _checked.Count > 0 || Current.Length > 0 : Current.Length > 0;
     }
@@ -365,7 +367,7 @@ internal sealed class EntityPickerDialog : MatWindow
         }
         catch (BusinessException exception)
         {
-            _note.Text = $"Neu laden ging nicht: {exception.Message}";
+            _note.Text = F("Neu laden ging nicht: {0}", "Could not reload: {0}", exception.Message);
             _note.IsVisible = true;
         }
         finally

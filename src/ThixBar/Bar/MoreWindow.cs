@@ -14,7 +14,7 @@ internal sealed class MoreWindow : BarPopup
 
     public MoreWindow(IReadOnlyCollection<Guid> widgets)
     {
-        Title = "ThixBar – Weitere Widgets";
+        Title = T("ThixBar – Weitere Widgets", "ThixBar – More widgets");
         _strip = new BarStrip { Only = widgets.ToHashSet() };
         _strip.Orientation = Orientation.Vertical;
         _strip.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -25,7 +25,7 @@ internal sealed class MoreWindow : BarPopup
             Margin = new Thickness(12, 10, 12, 12),
             Spacing = 8,
             MinWidth = 180,
-            Children = { new IconLabel { Icon = "chevron-up", Text = "Weitere Widgets" }, _strip },
+            Children = { new IconLabel { Icon = "chevron-up", Text = T("Weitere Widgets", "More widgets") }, _strip },
         };
     }
 

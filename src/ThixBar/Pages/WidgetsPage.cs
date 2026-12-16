@@ -18,20 +18,25 @@ namespace ThixBar.Pages;
 /// </summary>
 public sealed class WidgetsPage : UserControl, IBarPage
 {
-    private static readonly string[] Filters = ["Alle", "Aktiv", "Pausiert", "Hier ausgeblendet", "Dieser Computer", "Home Assistant", "UniFi", "FRITZ!Box", "Web / REST-API", "Skripte"];
-    private static readonly string[] Sorts = ["Reihenfolge der Leiste", "Nach Name", "Nach Quelle", "Zuletzt geändert"];
+    private static string[] Filters =>
+    [
+        T("Alle", "All"), T("Aktiv", "Active"), T("Pausiert", "Paused"), T("Hier ausgeblendet", "Hidden here"), T("Dieser Computer", "This computer"), "Home Assistant", "UniFi", "FRITZ!Box",
+        T("Web / REST-API", "Web / REST API"), T("Skripte", "Scripts"),
+    ];
 
-    private readonly ListToolbar _toolbar = new("Widgets suchen", Filters, Sorts);
+    private static string[] Sorts => [T("Reihenfolge der Leiste", "Order of the bar"), T("Nach Name", "By name"), T("Nach Quelle", "By source"), T("Zuletzt geändert", "Last changed")];
+
+    private readonly ListToolbar _toolbar = new(T("Widgets suchen", "Search widgets"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Neues Widget");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _leftButton = PageLayout.Button("chevron-left", "Nach links");
-    private readonly Button _rightButton = PageLayout.Button("chevron-right", "Nach rechts");
-    private readonly Button _duplicateButton = PageLayout.Button("copy", "Duplizieren");
-    private readonly Button _pauseButton = PageLayout.Button("pause", "Pausieren");
-    private readonly Button _hideButton = PageLayout.Button("eye-off", "Hier ausblenden");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Neues Widget", "New widget"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _leftButton = PageLayout.Button("chevron-left", T("Nach links", "Move left"));
+    private readonly Button _rightButton = PageLayout.Button("chevron-right", T("Nach rechts", "Move right"));
+    private readonly Button _duplicateButton = PageLayout.Button("copy", T("Duplizieren", "Duplicate"));
+    private readonly Button _pauseButton = PageLayout.Button("pause", T("Pausieren", "Pause"));
+    private readonly Button _hideButton = PageLayout.Button("eye-off", T("Hier ausblenden", "Hide here"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Dictionary<Guid, WidgetChip> _chips = [];
     private readonly Control _listView;
@@ -44,14 +49,15 @@ public sealed class WidgetsPage : UserControl, IBarPage
         _table = new DataTable(
         [
             new TableColumn("Widget", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((Widget)row).Name, Second((Widget)row), IconOf((Widget)row))),
-            new TableColumn("In der Leiste", new GridLength(3, GridUnitType.Star), row => ChipOf((Widget)row)),
-            new TableColumn("Aktualisiert", new GridLength(100), row => DataTable.Text(Texts.Interval(((Widget)row).IntervalSeconds), muted: true)),
-            new TableColumn("Zustand", new GridLength(120), row => StateOf((Widget)row)),
+            new TableColumn(T("In der Leiste", "In the bar"), new GridLength(3, GridUnitType.Star), row => ChipOf((Widget)row)),
+            new TableColumn(T("Aktualisiert", "Refreshes"), new GridLength(100), row => DataTable.Text(Texts.Interval(((Widget)row).IntervalSeconds), muted: true)),
+            new TableColumn(T("Zustand", "State"), new GridLength(120), row => StateOf((Widget)row)),
             new TableColumn("Cloud", new GridLength(140), row => DataTable.Text(Texts.CloudState(((Widget)row).SyncState), muted: true)),
         ], "Widgets")
         {
             KeyOf = row => ((Widget)row).Id,
-            EmptyText = "Noch keine Widgets. Lege eines mit „Neues Widget“ an – aus einer Vorlage für CPU, Netzwerk, Home Assistant, UniFi, FRITZ!Box, REST-APIs oder Skripte.",
+            EmptyText = T("Noch keine Widgets. Lege eines mit „Neues Widget“ an – aus einer Vorlage für CPU, Netzwerk, Home Assistant, UniFi, FRITZ!Box, REST-APIs oder Skripte.",
+                "No widgets yet. Create one with “New widget” – from a template for CPU, network, Home Assistant, UniFi, FRITZ!Box, REST APIs or scripts."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowEdit((Widget)row);
@@ -182,7 +188,9 @@ public sealed class WidgetsPage : UserControl, IBarPage
         var list = shown.ToList();
         _chips.Clear();
         _table.Items = list.Cast<object>().ToList();
-        _count.Text = list.Count == _widgets.Count ? Texts.Count(_widgets.Count, "Widget", "Widgets") : $"{list.Count} von {_widgets.Count} Widgets";
+        _count.Text = list.Count == _widgets.Count
+            ? Texts.Count(_widgets.Count, "Widget", "widget", "Widgets", "widgets")
+            : F("{0} von {1} Widgets", "{0} of {1} widgets", list.Count, _widgets.Count);
         UpdateActions();
     }
 
@@ -209,23 +217,28 @@ public sealed class WidgetsPage : UserControl, IBarPage
             var copy = WidgetService.Duplicate(widget.Id);
             Load();
             _table.SelectedItem = _widgets.FirstOrDefault(other => other.Id == copy.Id);
-            return $"„{copy.Name}“ ist angelegt.";
+            return F("„{0}“ ist angelegt.", "“{0}” has been created.", copy.Name);
         });
         _pauseButton.Click += (_, _) => Do(widget =>
         {
             WidgetService.SetEnabled(widget.Id, !widget.IsEnabled);
-            return widget.IsEnabled ? $"„{widget.Name}“ ist pausiert – auf allen Geräten." : $"„{widget.Name}“ ist wieder aktiv.";
+            return widget.IsEnabled
+                ? F("„{0}“ ist pausiert – auf allen Geräten.", "“{0}” is paused – on every device.", widget.Name)
+                : F("„{0}“ ist wieder aktiv.", "“{0}” is active again.", widget.Name);
         });
         _hideButton.Click += (_, _) => Do(widget =>
         {
             var hide = !WidgetService.IsHiddenHere(widget.Id);
             WidgetService.SetHiddenHere(widget.Id, hide);
-            return hide ? $"„{widget.Name}“ ist auf diesem Computer ausgeblendet (die anderen Geräte zeigen es weiter)." : $"„{widget.Name}“ ist hier wieder zu sehen.";
+            return hide
+                ? F("„{0}“ ist auf diesem Computer ausgeblendet (die anderen Geräte zeigen es weiter).", "“{0}” is hidden on this computer (the other devices still show it).", widget.Name)
+                : F("„{0}“ ist hier wieder zu sehen.", "“{0}” shows here again.", widget.Name);
         });
         _deleteButton.Click += async (_, _) => await DeleteAsync();
         var actions = new ActionBar { Children = { _newButton, _editButton, _leftButton, _rightButton, _duplicateButton, _pauseButton, _hideButton, _deleteButton } };
         return PageLayout.List("Widgets",
-            "Deine Widgets für die Taskleiste und die Menüleiste – in der Reihenfolge der Leiste. Mit MatCloud auf allen Geräten; Passwörter und Schlüssel bleiben auf jedem Computer.",
+            T("Deine Widgets für die Taskleiste und die Menüleiste – in der Reihenfolge der Leiste. Mit MatCloud auf allen Geräten; Passwörter und Schlüssel bleiben auf jedem Computer.",
+                "Your widgets for the task bar and the menu bar – in the order of the bar. With MatCloud on every device; passwords and keys stay on each computer."),
             _toolbar, _message, _table, actions, _count);
     }
 
@@ -242,12 +255,12 @@ public sealed class WidgetsPage : UserControl, IBarPage
         _rightButton.IsEnabled = !locked && index >= 0 && index < _widgets.Count - 1;
         _duplicateButton.IsEnabled = !locked && widget is not null;
         _pauseButton.IsEnabled = !locked && widget is not null;
-        _pauseButton.Content = new IconLabel { Icon = widget is { IsEnabled: false } ? "play" : "pause", Text = widget is { IsEnabled: false } ? "Aktivieren" : "Pausieren" };
-        Avalonia.Automation.AutomationProperties.SetName(_pauseButton, widget is { IsEnabled: false } ? "Aktivieren" : "Pausieren");
+        _pauseButton.Content = new IconLabel { Icon = widget is { IsEnabled: false } ? "play" : "pause", Text = widget is { IsEnabled: false } ? T("Aktivieren", "Resume") : T("Pausieren", "Pause") };
+        Avalonia.Automation.AutomationProperties.SetName(_pauseButton, widget is { IsEnabled: false } ? T("Aktivieren", "Resume") : T("Pausieren", "Pause"));
         _hideButton.IsEnabled = widget is not null;
         var hidden = widget is not null && WidgetService.IsHiddenHere(widget.Id);
-        _hideButton.Content = new IconLabel { Icon = hidden ? "eye" : "eye-off", Text = hidden ? "Hier einblenden" : "Hier ausblenden" };
-        Avalonia.Automation.AutomationProperties.SetName(_hideButton, hidden ? "Hier einblenden" : "Hier ausblenden");
+        _hideButton.Content = new IconLabel { Icon = hidden ? "eye" : "eye-off", Text = hidden ? T("Hier einblenden", "Show here") : T("Hier ausblenden", "Hide here") };
+        Avalonia.Automation.AutomationProperties.SetName(_hideButton, hidden ? T("Hier einblenden", "Show here") : T("Hier ausblenden", "Hide here"));
         _deleteButton.IsEnabled = !locked && widget is not null;
     }
 
@@ -287,7 +300,9 @@ public sealed class WidgetsPage : UserControl, IBarPage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Widget löschen?", $"„{widget.Name}“ verschwindet aus der Leiste – auf allen Geräten der Cloud.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Widget löschen?", "Delete widget?"),
+                F("„{0}“ verschwindet aus der Leiste – auf allen Geräten der Cloud.", "“{0}” disappears from the bar – on every device of the cloud.", widget.Name), T("Löschen", "Delete"),
+                isDestructive: true))
         {
             return;
         }
@@ -295,7 +310,7 @@ public sealed class WidgetsPage : UserControl, IBarPage
         try
         {
             WidgetService.Delete(widget.Id);
-            _message.Show($"Das Widget „{widget.Name}“ ist gelöscht.", InfoSeverity.Success);
+            _message.Show(F("Das Widget „{0}“ ist gelöscht.", "The widget “{0}” has been deleted.", widget.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -310,7 +325,7 @@ public sealed class WidgetsPage : UserControl, IBarPage
     private static string Second(Widget widget)
     {
         var line = widget.Description.Length > 0 ? widget.Description : Texts.SourceLine(widget);
-        return WidgetService.IsHiddenHere(widget.Id) ? $"{line} · hier ausgeblendet"
+        return WidgetService.IsHiddenHere(widget.Id) ? F("{0} · hier ausgeblendet", "{0} · hidden here", line)
             : !WidgetService.IsForThisSystem(widget) ? $"{line} · {Texts.PlatformName(widget.Platforms)}"
             : line;
     }
@@ -340,7 +355,7 @@ public sealed class WidgetsPage : UserControl, IBarPage
         var reading = WidgetEngine.ReadingOf(widget.Id);
         var status = !widget.IsEnabled ? WidgetStatus.Paused : reading?.Status ?? WidgetStatus.Unknown;
         var untrusted = ScriptTrust.CodeOf(widget).Count > 0 && !ScriptTrust.IsTrusted(widget);
-        var text = untrusted ? "Skript nicht erlaubt" : Texts.StatusName(status);
+        var text = untrusted ? T("Skript nicht erlaubt", "Script not allowed") : Texts.StatusName(status);
         var token = untrusted ? "--mat-warning" : status switch
         {
             WidgetStatus.Ok => "--mat-success",

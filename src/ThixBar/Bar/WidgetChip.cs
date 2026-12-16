@@ -233,9 +233,9 @@ internal sealed class WidgetChip : Border
         }
 
         var solar = Node("Solar", "sun");
-        var home = Node("Haus", "home");
-        var grid = Node("Netz", "plug");
-        var battery = Node("Akku", figures.BatteryIn > figures.BatteryOut ? "battery-charging" : "battery");
+        var home = Node(T("Haus", "Home"), "home");
+        var grid = Node(T("Netz", "Grid"), "plug");
+        var battery = Node(T("Akku", "Battery"), figures.BatteryIn > figures.BatteryOut ? "battery-charging" : "battery");
         if (solar is not null)
         {
             _content.Children.Add(solar);
@@ -385,7 +385,7 @@ internal sealed class WidgetChip : Border
         var on = WidgetPalette.ColorOf(WidgetFormat.SeriesColor(value, index), dark);
         var pill = new SwitchPill { Width = Math.Round(FontSize * 2.4), Height = Math.Round(FontSize * 1.35), VerticalAlignment = VerticalAlignment.Center };
         pill.Show(entity?.IsOn == true, entity?.IsAvailable ?? false, on, TrackOf(look, dark, strong: true), WidgetPalette.ColorOf(WidgetColor.Default, !dark));
-        AutomationProperties.SetName(pill, entity?.IsOn == true ? "an" : "aus");
+        AutomationProperties.SetName(pill, entity?.IsOn == true ? T("an", "on") : T("aus", "off"));
         _content.Children.Add(pill);
         if (look.TextPlacement == TextPlacement.Beside)
         {

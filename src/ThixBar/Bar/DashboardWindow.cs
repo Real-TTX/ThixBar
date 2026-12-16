@@ -48,11 +48,11 @@ internal sealed class DashboardWindow : Window
         var name = new TextBlock { Text = widget.Name, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         var icon = new MatIcon { Icon = "home", Size = 18, VerticalAlignment = VerticalAlignment.Center };
         icon.Use(MatIcon.ForegroundProperty, "Mat.AccentText");
-        var reload = IconButton("refresh", "Neu laden");
+        var reload = IconButton("refresh", T("Neu laden", "Reload"));
         reload.Click += (_, _) => _browser?.Reload();
-        var external = IconButton("external", "Im Browser öffnen");
+        var external = IconButton("external", T("Im Browser öffnen", "Open in browser"));
         external.Click += (_, _) => OpenInBrowser();
-        var close = IconButton("x", "Schließen");
+        var close = IconButton("x", T("Schließen", "Close"));
         close.Click += (_, _) => CloseOnce();
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"), ColumnSpacing = 6, Margin = new Thickness(12, 8) };
         head.Children.Add(icon);
@@ -134,7 +134,8 @@ internal sealed class DashboardWindow : Window
         var browser = Browsers.Factory();
         if (browser is null)
         {
-            _message.Show("Auf diesem System gibt es keinen eingebauten Browser – „Im Browser öffnen“ zeigt das Dashboard.", InfoSeverity.Warning);
+            _message.Show(T("Auf diesem System gibt es keinen eingebauten Browser – „Im Browser öffnen“ zeigt das Dashboard.",
+                "This system has no built-in browser – “Open in browser” shows the dashboard."), InfoSeverity.Warning);
             return;
         }
 
@@ -145,11 +146,13 @@ internal sealed class DashboardWindow : Window
             await browser.StartAsync(new BrowserOptions(_address, Path.Combine(AppPaths.DataDirectory, "webview"), script, certificateOrigin));
             if (script.Length == 0)
             {
-                _message.Show("Auf diesem Computer ist für die Datenquelle kein Token gespeichert – Home Assistant fragt nach der Anmeldung.", InfoSeverity.Info);
+                _message.Show(T("Auf diesem Computer ist für die Datenquelle kein Token gespeichert – Home Assistant fragt nach der Anmeldung.",
+                    "No token is saved for the data source on this computer – Home Assistant asks you to sign in."), InfoSeverity.Info);
             }
             else if (OperatingSystem.IsMacOS() && certificateOrigin.Length > 0)
             {
-                _message.Show("Ein selbstsigniertes Zertifikat lässt der Browser des Mac hier nicht zu – bleibt die Seite leer, zeigt „Im Browser öffnen“ das Dashboard.", InfoSeverity.Info);
+                _message.Show(T("Ein selbstsigniertes Zertifikat lässt der Browser des Mac hier nicht zu – bleibt die Seite leer, zeigt „Im Browser öffnen“ das Dashboard.",
+                    "The Mac’s browser does not allow a self-signed certificate here – if the page stays empty, “Open in browser” shows the dashboard."), InfoSeverity.Info);
             }
         }
         catch (BusinessException exception)
@@ -193,7 +196,7 @@ internal sealed class DashboardWindow : Window
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            _message.Show($"Der Browser ließ sich nicht öffnen ({exception.Message}).", InfoSeverity.Error);
+            _message.Show(F("Der Browser ließ sich nicht öffnen ({0}).", "The browser could not be opened ({0}).", exception.Message), InfoSeverity.Error);
         }
     }
 

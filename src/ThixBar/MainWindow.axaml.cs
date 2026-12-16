@@ -55,10 +55,10 @@ public partial class MainWindow : MatWindow
 
         var command = Ui.CommandKey.Name;
         _navWidgets = new MatNavItem("layers", "Widgets", $"{command}+1");
-        _navTemplates = new MatNavItem("template", "Vorlagen", $"{command}+2");
-        _navConnections = new MatNavItem("database", "Datenquellen", $"{command}+3");
-        _navBar = new MatNavItem("palette", "Darstellung", $"{command}+4");
-        _navSettings = new MatNavItem("settings", "Einstellungen", $"{command}+,");
+        _navTemplates = new MatNavItem("template", T("Vorlagen", "Templates"), $"{command}+2");
+        _navConnections = new MatNavItem("database", T("Datenquellen", "Data sources"), $"{command}+3");
+        _navBar = new MatNavItem("palette", T("Darstellung", "Display"), $"{command}+4");
+        _navSettings = new MatNavItem("settings", T("Einstellungen", "Settings"), $"{command}+,");
         Sidebar.Items.AddRange([_navWidgets, _navTemplates, _navConnections, _navBar]);
         Sidebar.Settings = _navSettings;
         Sidebar.Version = AppInfo.Version;
@@ -314,11 +314,13 @@ public partial class MainWindow : MatWindow
         var count = WidgetEngine.Widgets.Count;
         var shown = SettingsService.Get().ShowBar;
         StatusIcon.Icon = WidgetEngine.IsPaused ? "play" : "pause";
-        StatusText.Text = WidgetEngine.IsPaused ? "Pausiert – fortsetzen"
-            : !shown ? $"{Texts.Count(count, "Widget", "Widgets")} · ausgeblendet"
-            : count == 0 ? "Noch keine Widgets" : $"{Texts.Count(count, "Widget", "Widgets")} aktiv";
-        ToolTip.SetTip(StatusButton, WidgetEngine.IsPaused ? "Alle Widgets wieder aktualisieren" : "Alle Widgets anhalten (die Werte bleiben stehen)");
-        AutomationProperties.SetName(StatusButton, WidgetEngine.IsPaused ? "Widgets fortsetzen" : "Widgets pausieren");
+        StatusText.Text = WidgetEngine.IsPaused ? T("Pausiert – fortsetzen", "Paused – resume")
+            : !shown ? F("{0} · ausgeblendet", "{0} · hidden", Texts.Count(count, "Widget", "widget", "Widgets", "widgets"))
+            : count == 0 ? T("Noch keine Widgets", "No widgets yet") : F("{0} aktiv", "{0} active", Texts.Count(count, "Widget", "widget", "Widgets", "widgets"));
+        ToolTip.SetTip(StatusButton, WidgetEngine.IsPaused
+            ? T("Alle Widgets wieder aktualisieren", "Refresh all widgets again")
+            : T("Alle Widgets anhalten (die Werte bleiben stehen)", "Pause all widgets (the values stay as they are)"));
+        AutomationProperties.SetName(StatusButton, WidgetEngine.IsPaused ? T("Widgets fortsetzen", "Resume widgets") : T("Widgets pausieren", "Pause widgets"));
         Title = "ThixBar";
     }
 
@@ -359,12 +361,12 @@ public partial class MainWindow : MatWindow
         var status = SyncService.Status;
         (CloudText.Text, var dot) = status.State switch
         {
-            CloudState.Online => ($"Synchronisiert · {cloud.UserName}", "Mat.Success"),
-            CloudState.Syncing => ("Synchronisiere …", "Mat.Accent"),
-            CloudState.Connecting => ("Verbinde …", "Mat.Accent"),
-            CloudState.Offline => ("Cloud nicht erreichbar", "Mat.Warning"),
-            CloudState.SignedOut => ("Abgemeldet – neu anmelden", "Mat.Danger"),
-            _ => cloud.IsConnected ? ("Cloud verbunden", "Mat.Success") : ("Mit MatCloud verbinden", (string?)null),
+            CloudState.Online => (F("Synchronisiert · {0}", "Synced · {0}", cloud.UserName), "Mat.Success"),
+            CloudState.Syncing => (T("Synchronisiere …", "Syncing …"), "Mat.Accent"),
+            CloudState.Connecting => (T("Verbinde …", "Connecting …"), "Mat.Accent"),
+            CloudState.Offline => (T("Cloud nicht erreichbar", "Cloud not reachable"), "Mat.Warning"),
+            CloudState.SignedOut => (T("Abgemeldet – neu anmelden", "Signed out – sign in again"), "Mat.Danger"),
+            _ => cloud.IsConnected ? (T("Cloud verbunden", "Cloud connected"), "Mat.Success") : (T("Mit MatCloud verbinden", "Connect to MatCloud"), (string?)null),
         };
         CloudDot.IsVisible = dot is not null;
         if (dot is not null)
@@ -372,7 +374,7 @@ public partial class MainWindow : MatWindow
             CloudDot.Use(Shape.FillProperty, dot);
         }
 
-        var tip = status.LastSync is { } last ? $"{status.Message} (zuletzt {last:HH:mm:ss})" : status.Message;
+        var tip = status.LastSync is { } last ? F("{0} (zuletzt {1:HH:mm:ss})", "{0} (last {1:HH:mm:ss})", status.Message, last) : status.Message;
         ToolTip.SetTip(CloudStatus, IsSidebarCollapsed ? $"{CloudText.Text}\n{tip}" : tip);
         AutomationProperties.SetName(CloudStatus, CloudText.Text);
     }

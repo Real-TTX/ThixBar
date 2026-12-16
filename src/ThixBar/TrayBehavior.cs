@@ -15,15 +15,17 @@ namespace ThixBar;
 internal static class TrayBehavior
 {
     /// <summary>The words of the option – the same in Einstellungen, the setup and MatLauncher's install dialog.</summary>
-    public const string Title = "Anwendung ins Tray minimieren";
+    public static string Title => T("Anwendung ins Tray minimieren", "Minimize to tray");
 
     /// <summary>The setting as it is stored.</summary>
     public static bool MinimizeToTray => SettingsService.Get().MinimizeToTray;
 
     /// <summary>What the option does on this system.</summary>
     public static string Description => OperatingSystem.IsMacOS()
-        ? "Beim Schließen läuft ThixBar in der Menüleiste weiter, ohne Symbol im Dock – aus: Schließen beendet ThixBar"
-        : "Beim Schließen läuft ThixBar im Infobereich der Taskleiste weiter – aus: kein Symbol dort, Schließen beendet ThixBar";
+        ? T("Beim Schließen läuft ThixBar in der Menüleiste weiter, ohne Symbol im Dock – aus: Schließen beendet ThixBar",
+            "When you close it, ThixBar keeps running in the menu bar, without an icon in the Dock – off: closing quits ThixBar")
+        : T("Beim Schließen läuft ThixBar im Infobereich der Taskleiste weiter – aus: kein Symbol dort, Schließen beendet ThixBar",
+            "When you close it, ThixBar keeps running in the notification area of the task bar – off: no icon there, closing quits ThixBar");
 
     /// <summary>Shows or hides the tray icon as the setting says (at start and after every change in Einstellungen).</summary>
     public static void ApplyTrayIcon()

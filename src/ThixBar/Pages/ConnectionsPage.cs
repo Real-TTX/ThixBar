@@ -16,16 +16,16 @@ namespace ThixBar.Pages;
 /// </summary>
 public sealed class ConnectionsPage : UserControl, IBarPage
 {
-    private static readonly string[] Filters = ["Alle", "Home Assistant", "UniFi", "FRITZ!Box", "Web-Dienste", "Ohne Schlüssel auf diesem Computer"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach Art", "Zuletzt geändert"];
+    private static string[] Filters => [T("Alle", "All"), "Home Assistant", "UniFi", "FRITZ!Box", T("Web-Dienste", "Web services"), T("Ohne Schlüssel auf diesem Computer", "No key on this computer")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach Art", "By kind"), T("Zuletzt geändert", "Last changed")];
 
-    private readonly ListToolbar _toolbar = new("Datenquellen suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Datenquellen suchen", "Search data sources"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Neue Datenquelle");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _testButton = PageLayout.Button("plug", "Verbindung testen");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Neue Datenquelle", "New data source"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _testButton = PageLayout.Button("plug", T("Verbindung testen", "Test connection"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly ConnectionForm _form = new();
@@ -36,15 +36,16 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         this.Use(BackgroundProperty, "Mat.Surface");
         _table = new DataTable(
         [
-            new TableColumn("Datenquelle", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((Connection)row).Name, ((Connection)row).Url, Texts.ConnectionIcon(((Connection)row).Kind))),
-            new TableColumn("Art", new GridLength(150), row => DataTable.Badge(Texts.ConnectionKindName(((Connection)row).Kind))),
-            new TableColumn("Auf diesem Computer", new GridLength(200), row => DataTable.Text(SecretText((Connection)row), muted: true)),
-            new TableColumn("Widgets", new GridLength(90), row => DataTable.Text(UsedBy((Connection)row).ToString(WidgetFormat.German), muted: true)),
+            new TableColumn(T("Datenquelle", "Data source"), new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((Connection)row).Name, ((Connection)row).Url, Texts.ConnectionIcon(((Connection)row).Kind))),
+            new TableColumn(T("Art", "Kind"), new GridLength(150), row => DataTable.Badge(Texts.ConnectionKindName(((Connection)row).Kind))),
+            new TableColumn(T("Auf diesem Computer", "On this computer"), new GridLength(200), row => DataTable.Text(SecretText((Connection)row), muted: true)),
+            new TableColumn("Widgets", new GridLength(90), row => DataTable.Text(UsedBy((Connection)row).ToString(WidgetFormat.Culture), muted: true)),
             new TableColumn("Cloud", new GridLength(150), row => DataTable.Text(Texts.CloudState(((Connection)row).SyncState), muted: true)),
-        ], "Datenquellen")
+        ], T("Datenquellen", "Data sources"))
         {
             KeyOf = row => ((Connection)row).Id,
-            EmptyText = "Noch keine Datenquellen. Lege eine für Home Assistant, eine UniFi-Konsole, eine FRITZ!Box oder einen Web-Dienst an – Widgets lesen dann daraus.",
+            EmptyText = T("Noch keine Datenquellen. Lege eine für Home Assistant, eine UniFi-Konsole, eine FRITZ!Box oder einen Web-Dienst an – Widgets lesen dann daraus.",
+                "No data sources yet. Create one for Home Assistant, a UniFi console, a FRITZ!Box or a web service – widgets then read from it."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowEdit((Connection)row);
@@ -150,7 +151,9 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         };
         var list = shown.ToList();
         _table.Items = list.Cast<object>().ToList();
-        _count.Text = list.Count == _connections.Count ? Texts.Count(_connections.Count, "Datenquelle", "Datenquellen") : $"{list.Count} von {_connections.Count} Datenquellen";
+        _count.Text = list.Count == _connections.Count
+            ? Texts.Count(_connections.Count, "Datenquelle", "data source", "Datenquellen", "data sources")
+            : F("{0} von {1} Datenquellen", "{0} of {1} data sources", list.Count, _connections.Count);
         UpdateActions();
     }
 
@@ -171,7 +174,7 @@ public sealed class ConnectionsPage : UserControl, IBarPage
                 return;
             }
 
-            _message.Show($"Teste „{connection.Name}“ …", InfoSeverity.Info);
+            _message.Show(F("Teste „{0}“ …", "Testing “{0}” …", connection.Name), InfoSeverity.Info);
             try
             {
                 _message.Show(await ConnectionService.TestAsync(ConnectionService.ToInput(connection), connection.Id), InfoSeverity.Success);
@@ -182,8 +185,9 @@ public sealed class ConnectionsPage : UserControl, IBarPage
             }
         };
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        return PageLayout.List("Datenquellen",
-            "Home Assistant, UniFi-Konsolen, FRITZ!Boxen und Web-Dienste, aus denen Widgets lesen. Adresse und Einstellungen gehen mit MatCloud auf alle Geräte – Token, Passwörter und Schlüssel nie: die gibst du auf jedem Computer einmal ein.",
+        return PageLayout.List(T("Datenquellen", "Data sources"),
+            T("Home Assistant, UniFi-Konsolen, FRITZ!Boxen und Web-Dienste, aus denen Widgets lesen. Adresse und Einstellungen gehen mit MatCloud auf alle Geräte – Token, Passwörter und Schlüssel nie: die gibst du auf jedem Computer einmal ein.",
+                "Home Assistant, UniFi consoles, FRITZ!Boxes and web services that widgets read from. Address and settings go to every device with MatCloud – tokens, passwords and keys never: you enter them once on each computer."),
             _toolbar, _message, _table, new ActionBar { Children = { _newButton, _editButton, _testButton, _deleteButton } }, _count);
     }
 
@@ -206,8 +210,9 @@ public sealed class ConnectionsPage : UserControl, IBarPage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Datenquelle löschen?",
-                $"„{connection.Name}“ wird gelöscht – auf allen Geräten der Cloud, mit dem Schlüssel dieses Computers.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Datenquelle löschen?", "Delete data source?"),
+                F("„{0}“ wird gelöscht – auf allen Geräten der Cloud, mit dem Schlüssel dieses Computers.",
+                    "“{0}” will be deleted – on every device of the cloud, with this computer’s key.", connection.Name), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -215,7 +220,7 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         try
         {
             ConnectionService.Delete(connection.Id);
-            _message.Show($"Die Datenquelle „{connection.Name}“ ist gelöscht.", InfoSeverity.Success);
+            _message.Show(F("Die Datenquelle „{0}“ ist gelöscht.", "The data source “{0}” has been deleted.", connection.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -232,16 +237,19 @@ public sealed class ConnectionsPage : UserControl, IBarPage
         _ => true,
     };
 
-    private static string SecretText(Connection connection) => !NeedsSecret(connection) ? connection.Kind == ConnectionKind.FritzBox ? connection.HasSecret ? "Kennwort gespeichert" : "ohne Anmeldung (UPnP)" : "ohne Schlüssel"
+    private static string SecretText(Connection connection) => !NeedsSecret(connection)
+        ? connection.Kind == ConnectionKind.FritzBox
+            ? connection.HasSecret ? T("Kennwort gespeichert", "Password saved") : T("ohne Anmeldung (UPnP)", "no sign-in (UPnP)")
+            : T("ohne Schlüssel", "no key")
         : connection.HasSecret ? connection.Kind switch
         {
-            ConnectionKind.FritzBox => $"Kennwort für {connection.UserName} gespeichert",
-            ConnectionKind.HomeAssistant => "Token gespeichert",
-            ConnectionKind.UniFi when connection.UniFiAuth == UniFiAuth.ApiKey => "API-Schlüssel gespeichert",
-            ConnectionKind.UniFi => $"Passwort für {connection.UserName} gespeichert",
-            _ => "Schlüssel gespeichert",
+            ConnectionKind.FritzBox => F("Kennwort für {0} gespeichert", "Password for {0} saved", connection.UserName),
+            ConnectionKind.HomeAssistant => T("Token gespeichert", "Token saved"),
+            ConnectionKind.UniFi when connection.UniFiAuth == UniFiAuth.ApiKey => T("API-Schlüssel gespeichert", "API key saved"),
+            ConnectionKind.UniFi => F("Passwort für {0} gespeichert", "Password for {0} saved", connection.UserName),
+            _ => T("Schlüssel gespeichert", "Key saved"),
         }
-        : "Schlüssel fehlt hier – bearbeiten";
+        : T("Schlüssel fehlt hier – bearbeiten", "Key missing here – edit");
 
     private static int UsedBy(Connection connection) => WidgetService.List().Count(widget => WidgetService.UsesConnection(widget, connection.Id));
 }

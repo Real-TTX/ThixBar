@@ -81,7 +81,7 @@ public static class ScriptTrust
         AccessPolicy.EnsureScriptsAllowed();
         if (!SettingsService.Get().TrustedScripts.Contains(Key(widgetId, code)))
         {
-            throw new BusinessException("Dieses Skript kam von einem anderen Gerät. Prüfe es und erlaube es auf diesem Computer (Widget bearbeiten › „Skript erlauben“).", "Script");
+            throw new BusinessException(T("Dieses Skript kam von einem anderen Gerät. Prüfe es und erlaube es auf diesem Computer (Widget bearbeiten › „Skript erlauben“).", "This script came from another device. Check it and allow it on this computer (Edit widget › “Allow script”)."), "Script");
         }
     }
 

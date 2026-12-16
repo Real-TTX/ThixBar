@@ -27,7 +27,7 @@ public static class InstallService
     public const string ExitSignalName = "ThixBar.Exit";
 
     /// <summary>The comment of the Start menu entry and the desktop shortcut (their tooltip).</summary>
-    internal const string ShortcutDescription = "Widgets für die Taskleiste: Computerwerte, Home Assistant, UniFi, REST-APIs und Skripte";
+    internal static string ShortcutDescription => T("Widgets für die Taskleiste: Computerwerte, Home Assistant, UniFi, REST-APIs und Skripte", "Widgets for the task bar: computer values, Home Assistant, UniFi, REST APIs and scripts");
 
     private const string DefaultUninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThixBar";
 
@@ -78,25 +78,25 @@ public static class InstallService
     {
         var isUpdate = IsInstalled;
         var wanted = (choices ?? new InstallChoices()).Over(isUpdate ? InstallerOptions.Current() : InstallerOptions.Defaults);
-        log(isUpdate ? $"Aktualisiere ThixBar in {ProgramFolder}" : $"Installiere ThixBar nach {ProgramFolder}");
+        log(isUpdate ? F("Aktualisiere ThixBar in {0}", "Updating ThixBar in {0}", ProgramFolder) : F("Installiere ThixBar nach {0}", "Installing ThixBar to {0}", ProgramFolder));
         StopRunningInstances(log);
 
         Directory.CreateDirectory(ProgramFolder);
         if (!IsInstalledExecutable(sourceExecutable))
         {
             CopyWithRetry(sourceExecutable, InstalledExecutable);
-            log("Programmdatei kopiert");
+            log(T("Programmdatei kopiert", "Program file copied"));
         }
 
         CreateShortcut(StartMenuShortcut, ShortcutDescription);
-        log("Startmenü-Eintrag angelegt");
+        log(T("Startmenü-Eintrag angelegt", "Start menu entry created"));
 
         // also an update writes them again: the autostart points at the installed file
         InstallerOptions.Apply(wanted, InstalledExecutable, log);
 
         WriteUninstallEntry();
-        log("Eintrag unter „Installierte Apps“ geschrieben");
-        log(isUpdate ? "Update abgeschlossen" : "Installation abgeschlossen");
+        log(T("Eintrag unter „Installierte Apps“ geschrieben", "Entry written under “Installed apps”"));
+        log(isUpdate ? T("Update abgeschlossen", "Update finished") : T("Installation abgeschlossen", "Installation finished"));
     }
 
     /// <summary>
@@ -106,33 +106,33 @@ public static class InstallService
     /// </summary>
     public static bool Uninstall(bool deleteUserData, Action<string> log)
     {
-        log("Entferne ThixBar");
+        log(T("Entferne ThixBar", "Removing ThixBar"));
         StopRunningInstances(log);
 
         AutostartService.RemoveEntry();
-        log("Autostart entfernt");
+        log(T("Autostart entfernt", "Start at sign-in removed"));
 
         DeleteFile(StartMenuShortcut);
         DeleteFile(DesktopShortcut);
-        log("Verknüpfungen entfernt");
+        log(T("Verknüpfungen entfernt", "Shortcuts removed"));
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
-        log("Eintrag unter „Installierte Apps“ entfernt");
+        log(T("Eintrag unter „Installierte Apps“ entfernt", "Entry under “Installed apps” removed"));
 
         if (deleteUserData)
         {
             DeleteUserData();
-            log("Einstellungen, Widgets, Datenquellen und Protokolle gelöscht");
+            log(T("Einstellungen, Widgets, Datenquellen und Protokolle gelöscht", "Settings, widgets, data sources and logs deleted"));
         }
 
         var runsFromProgramFolder = (Environment.ProcessPath ?? "").StartsWith(ProgramFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         if (runsFromProgramFolder)
         {
-            log("Programmordner wird nach dem Schließen gelöscht");
+            log(T("Programmordner wird nach dem Schließen gelöscht", "The program folder is deleted after closing"));
             return true;
         }
 
         DeleteFolder(ProgramFolder);
-        log("Programmordner gelöscht");
+        log(T("Programmordner gelöscht", "Program folder deleted"));
         return false;
     }
 
@@ -166,7 +166,7 @@ public static class InstallService
             return;
         }
 
-        log("Beende das laufende ThixBar");
+        log(T("Beende das laufende ThixBar", "Quitting the running ThixBar"));
         if (_testLocations is null && EventWaitHandle.TryOpenExisting(ExitSignalName, out var exitSignal))
         {
             exitSignal.Set();

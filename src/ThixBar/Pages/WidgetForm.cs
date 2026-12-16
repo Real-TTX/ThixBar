@@ -33,18 +33,18 @@ public sealed class WidgetForm : UserControl
     private readonly TabControl _tabs = new();
 
     // Allgemein
-    private readonly TextBox _name = FormFields.TextBox("z. B. CPU, Netzwerk, Wohnzimmer");
-    private readonly TextBox _description = FormFields.TextBox("Was das Widget zeigt (die zweite Zeile in Listen und im Fenster)");
-    private readonly CheckBox _enabled = FormFields.Check("Aktiv – auf allen Geräten lesen und zeigen");
+    private readonly TextBox _name = FormFields.TextBox(T("z. B. CPU, Netzwerk, Wohnzimmer", "e.g. CPU, Network, Living room"));
+    private readonly TextBox _description = FormFields.TextBox(T("Was das Widget zeigt (die zweite Zeile in Listen und im Fenster)", "What the widget shows (the second line in lists and in the window)"));
+    private readonly CheckBox _enabled = FormFields.Check(T("Aktiv – auf allen Geräten lesen und zeigen", "Active – read and show on every device"));
     private readonly ComboBox _platforms = new() { ItemsSource = Enum.GetValues<WidgetPlatforms>().Select(Texts.PlatformName).ToList(), MinWidth = 260 };
     private readonly NumericUpDown _interval = new() { Minimum = WidgetService.MinIntervalSeconds, Maximum = WidgetService.MaxIntervalSeconds, Increment = 5, FormatString = "0", MinWidth = 160 };
 
     // Werte
     private readonly StackPanel _values = new();
-    private readonly Button _addValue = PageLayout.Button("plus", "Wert hinzufügen");
-    private readonly TextBox _headerValue = new() { PasswordChar = '●', Watermark = "Bleibt auf diesem Computer" };
+    private readonly Button _addValue = PageLayout.Button("plus", T("Wert hinzufügen", "Add value"));
+    private readonly TextBox _headerValue = new() { PasswordChar = '●', Watermark = T("Bleibt auf diesem Computer", "Stays on this computer") };
     private readonly MatFormField _headerValueField;
-    private readonly Button _trust = PageLayout.Button("shield", "Skript erlauben");
+    private readonly Button _trust = PageLayout.Button("shield", T("Skript erlauben", "Allow script"));
 
     // Darstellung
     private readonly ComboBox _visual = new() { ItemsSource = Visuals, MinWidth = 260 };
@@ -53,34 +53,34 @@ public sealed class WidgetForm : UserControl
     private readonly NumericUpDown _chartWidth = new() { Minimum = 16, Maximum = 240, Increment = 4, FormatString = "0", MinWidth = 130 };
     private readonly NumericUpDown _graphPoints = new() { Minimum = 10, Maximum = WidgetEngine.HistoryLength, Increment = 5, FormatString = "0", MinWidth = 130 };
     private readonly NumericUpDown _thickness = new() { Minimum = 1, Maximum = 12, Increment = 0.5m, FormatString = "0.#", MinWidth = 130 };
-    private readonly CheckBox _sharedScale = FormFields.Check("Eine Skala für alle Werte (sonst jeder Wert seine eigene)");
+    private readonly CheckBox _sharedScale = FormFields.Check(T("Eine Skala für alle Werte (sonst jeder Wert seine eigene)", "One scale for all values (otherwise each value its own)"));
     private readonly MatFormField _graphStyleField;
     private readonly MatFormField _chartWidthField;
     private readonly MatFormField _graphPointsField;
     private readonly MatFormField _thicknessField;
     private readonly MatFormField _textPlacementField;
     private readonly IconChoice _icon = new();
-    private readonly CheckBox _showIcon = FormFields.Check("Symbol zeigen");
-    private readonly TextBox _label = FormFields.TextBox("z. B. CPU");
-    private readonly ColorChoice _iconColor = new("Farbe des Symbols");
-    private readonly ColorChoice _labelColor = new("Farbe der Beschriftung");
-    private readonly ColorChoice _textColor = new("Farbe des Texts");
-    private readonly ColorChoice _background = new("Hintergrund", allowNone: true);
-    private readonly ColorChoice _track = new("Grund von Kurve, Balken und Ring", allowNone: true);
+    private readonly CheckBox _showIcon = FormFields.Check(T("Symbol zeigen", "Show icon"));
+    private readonly TextBox _label = FormFields.TextBox(T("z. B. CPU", "e.g. CPU"));
+    private readonly ColorChoice _iconColor = new(T("Farbe des Symbols", "Color of the icon"));
+    private readonly ColorChoice _labelColor = new(T("Farbe der Beschriftung", "Color of the label"));
+    private readonly ColorChoice _textColor = new(T("Farbe des Texts", "Color of the text"));
+    private readonly ColorChoice _background = new(T("Hintergrund", "Background"), allowNone: true);
+    private readonly ColorChoice _track = new(T("Grund von Kurve, Balken und Ring", "Ground of graph, bars and ring"), allowNone: true);
     private readonly NumericUpDown _fontSize = new() { Minimum = 0, Maximum = 24, Increment = 0.5m, FormatString = "0.#", MinWidth = 130 };
-    private readonly CheckBox _bold = FormFields.Check("Werte fett");
-    private readonly CheckBox _compact = FormFields.Check("Kompakt (enger)");
+    private readonly CheckBox _bold = FormFields.Check(T("Werte fett", "Bold values"));
+    private readonly CheckBox _compact = FormFields.Check(T("Kompakt (enger)", "Compact (tighter)"));
 
     // Aktionen
     private readonly ActionEditor _click = new(isQuick: false, field: "Click");
     private readonly StackPanel _quickActions = new() { Spacing = 10 };
-    private readonly Button _addQuickAction = PageLayout.Button("plus", "Schnellaktion hinzufügen");
+    private readonly Button _addQuickAction = PageLayout.Button("plus", T("Schnellaktion hinzufügen", "Add quick action"));
 
     // Vorschau und Knöpfe
     private readonly BarPreview _preview = new(live: false);
     private readonly TextBlock _previewState = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _testButton = PageLayout.Button("play", "Jetzt testen");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _testButton = PageLayout.Button("play", T("Jetzt testen", "Test now"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer _liveTimer = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -99,16 +99,20 @@ public sealed class WidgetForm : UserControl
     public WidgetForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_name, "Name des Widgets");
-        AutomationProperties.SetName(_visual, "Darstellung");
+        AutomationProperties.SetName(_name, T("Name des Widgets", "Name of the widget"));
+        AutomationProperties.SetName(_visual, T("Darstellung", "Display"));
         _visual.ItemTemplate = new FuncDataTemplate<WidgetVisual>((visual, _) => new IconLabel { Icon = Texts.VisualIcon(visual), Text = Texts.VisualName(visual) });
-        _headerValueField = FormFields.Field("Wert des Headers", _headerValue, "WebSecret", "Für die Web-Werte ohne Datenquelle, die einen Header senden – er bleibt auf diesem Computer (nie in der Cloud).");
+        _headerValueField = FormFields.Field(T("Wert des Headers", "Value of the header"), _headerValue, "WebSecret",
+            T("Für die Web-Werte ohne Datenquelle, die einen Header senden – er bleibt auf diesem Computer (nie in der Cloud).",
+                "For the web values without a data source that send a header – it stays on this computer (never in the cloud)."));
 
         var general = FormFields.Column(
-            FormFields.Field("Name", _name, nameof(WidgetInput.Name)),
-            FormFields.Field("Beschreibung", _description, nameof(WidgetInput.Description)),
-            FormFields.Field("Aktualisieren alle … Sekunden", _interval, nameof(WidgetInput.IntervalSeconds), "Alle Werte des Widgets werden zusammen gelesen."),
-            FormFields.Field("Systeme", _platforms, "Platforms", "Auf welchen Computern es läuft – ein PowerShell-Skript zum Beispiel nur unter Windows."),
+            FormFields.Field(T("Name", "Name"), _name, nameof(WidgetInput.Name)),
+            FormFields.Field(T("Beschreibung", "Description"), _description, nameof(WidgetInput.Description)),
+            FormFields.Field(T("Aktualisieren alle … Sekunden", "Refresh every … seconds"), _interval, nameof(WidgetInput.IntervalSeconds),
+                T("Alle Werte des Widgets werden zusammen gelesen.", "All values of the widget are read together.")),
+            FormFields.Field(T("Systeme", "Systems"), _platforms, "Platforms",
+                T("Auf welchen Computern es läuft – ein PowerShell-Skript zum Beispiel nur unter Windows.", "Which computers it runs on – a PowerShell script, for example, only on Windows.")),
             _enabled);
 
         _addValue.Click += (_, _) =>
@@ -124,7 +128,8 @@ public sealed class WidgetForm : UserControl
         _trust.Click += (_, _) => Trust();
         var valuesIntro = new TextBlock
         {
-            Text = "Ein Widget zeigt einen oder mehrere Werte – jeder mit seiner Quelle: zum Beispiel drei Entitäten derselben Home-Assistant-Datenquelle, Download und Upload, mehrere Laufwerke.",
+            Text = T("Ein Widget zeigt einen oder mehrere Werte – jeder mit seiner Quelle: zum Beispiel drei Entitäten derselben Home-Assistant-Datenquelle, Download und Upload, mehrere Laufwerke.",
+                "A widget shows one or more values – each with its own source: for example three entities of the same Home Assistant data source, download and upload, several drives."),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 12, 0, 10),
             MaxWidth = 680,
@@ -137,25 +142,32 @@ public sealed class WidgetForm : UserControl
             Children = { valuesIntro, _trust, _values, _addValue, FormFields.Column(_headerValueField) },
         };
 
-        _graphStyleField = FormFields.Field("Kurve", _graphStyle, "GraphStyle");
-        _chartWidthField = FormFields.Field("Breite (Pixel)", _chartWidth, "Chart");
-        _graphPointsField = FormFields.Field("Messungen in der Kurve", _graphPoints, "Chart");
-        _thicknessField = FormFields.Field("Stärke (Pixel)", _thickness, "Chart");
-        _textPlacementField = FormFields.Field("Text", _textPlacement, "TextPlacement");
+        _graphStyleField = FormFields.Field(T("Kurve", "Graph"), _graphStyle, "GraphStyle");
+        _chartWidthField = FormFields.Field(T("Breite (Pixel)", "Width (pixels)"), _chartWidth, "Chart");
+        _graphPointsField = FormFields.Field(T("Messungen in der Kurve", "Readings in the graph"), _graphPoints, "Chart");
+        _thicknessField = FormFields.Field(T("Stärke (Pixel)", "Thickness (pixels)"), _thickness, "Chart");
+        _textPlacementField = FormFields.Field(T("Text", "Text"), _textPlacement, "TextPlacement");
         var visualOptions = new WrapPanel { Orientation = Orientation.Horizontal, Children = { Spaced(_graphStyleField), Spaced(_textPlacementField), Spaced(_chartWidthField), Spaced(_graphPointsField), Spaced(_thicknessField) } };
         var colors = new WrapPanel
         {
-            Children = { Labelled("Symbol", _iconColor), Labelled("Beschriftung", _labelColor), Labelled("Text", _textColor), Labelled("Hintergrund", _background), Labelled("Grund", _track) },
+            Children =
+            {
+                Labelled(T("Symbol", "Icon"), _iconColor), Labelled(T("Beschriftung", "Label"), _labelColor), Labelled(T("Text", "Text"), _textColor),
+                Labelled(T("Hintergrund", "Background"), _background), Labelled(T("Grund", "Ground"), _track),
+            },
         };
         var look = FormFields.Column(
-            FormFields.Field("Darstellung", _visual, "Visual", "Wie das Widget seine Werte zeigt – die Werte selbst (Farbe, Format, Skala) stellst du unter „Werte“ ein."),
+            FormFields.Field(T("Darstellung", "Display"), _visual, "Visual",
+                T("Wie das Widget seine Werte zeigt – die Werte selbst (Farbe, Format, Skala) stellst du unter „Werte“ ein.",
+                    "How the widget shows its values – the values themselves (color, format, scale) you set under “Values”.")),
             visualOptions,
             _sharedScale,
-            FormFields.Field("Symbol", _icon, "Icon"),
+            FormFields.Field(T("Symbol", "Icon"), _icon, "Icon"),
             _showIcon,
-            FormFields.Field("Beschriftung", _label, "Label", "Ein Wort vor den Werten."),
-            FormFields.Field("Farben", colors, "Colors", "Automatisch folgt der Taskleiste (hell und dunkel); eine eigene Farbe bleibt in beiden gleich."),
-            FormFields.Field("Schriftgröße", _fontSize, "FontSize", "0: die Größe der Leiste (Darstellung › Schriftgröße)."),
+            FormFields.Field(T("Beschriftung", "Label"), _label, "Label", T("Ein Wort vor den Werten.", "A word before the values.")),
+            FormFields.Field(T("Farben", "Colors"), colors, "Colors",
+                T("Automatisch folgt der Taskleiste (hell und dunkel); eine eigene Farbe bleibt in beiden gleich.", "Automatic follows the task bar (light and dark); a custom color stays the same in both.")),
+            FormFields.Field(T("Schriftgröße", "Font size"), _fontSize, "FontSize", T("0: die Größe der Leiste (Darstellung › Schriftgröße).", "0: the size of the bar (Display › Font size).")),
             _bold,
             _compact);
 
@@ -166,21 +178,21 @@ public sealed class WidgetForm : UserControl
         };
         var actions = FormFields.Column(
             _click,
-            new TextBlock { Text = "Schnellaktionen im Fenster des Widgets", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 14, 0, 8) },
+            new TextBlock { Text = T("Schnellaktionen im Fenster des Widgets", "Quick actions in the widget’s window"), FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 14, 0, 8) },
             _quickActions,
             _addQuickAction);
 
         _tabs.ItemsSource = new[]
         {
-            PageLayout.Tab("Allgemein", general),
-            PageLayout.Tab("Werte", values),
-            PageLayout.Tab("Darstellung", look),
-            PageLayout.Tab("Aktionen", actions),
+            PageLayout.Tab(T("Allgemein", "General"), general),
+            PageLayout.Tab(T("Werte", "Values"), values),
+            PageLayout.Tab(T("Darstellung", "Display"), look),
+            PageLayout.Tab(T("Aktionen", "Actions"), actions),
         };
 
         _previewState.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         var previewHead = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        previewHead.Children.Add(new IconLabel { Icon = "eye", Text = "Live-Vorschau" });
+        previewHead.Children.Add(new IconLabel { Icon = "eye", Text = T("Live-Vorschau", "Live preview") });
         var previewCard = new Border
         {
             Padding = new Thickness(16, 12),
@@ -200,7 +212,7 @@ public sealed class WidgetForm : UserControl
             if (Save() is { } widget)
             {
                 CancelTest();
-                Closed?.Invoke(this, new FormResult($"Das Widget „{widget.Name}“ ist gespeichert.", widget.Id));
+                Closed?.Invoke(this, new FormResult(F("Das Widget „{0}“ ist gespeichert.", "The widget “{0}” has been saved.", widget.Name), widget.Id));
             }
         };
         _testButton.Click += async (_, _) => await TestAsync();
@@ -381,23 +393,26 @@ public sealed class WidgetForm : UserControl
             AddQuickAction(action);
         }
 
-        _title.Text = widget is null ? "Neues Widget" : widget.Name;
+        _title.Text = widget is null ? T("Neues Widget", "New widget") : widget.Name;
         _subtitle.Text = widget is null
-            ? input.TemplateId.Length > 0 && TemplateService.Find(input.TemplateId) is { } template ? $"Aus der Vorlage „{template.Name}“ – {template.Description}" : "Ein Widget für die Taskleiste und die Menüleiste – mit MatCloud auf allen Geräten."
+            ? input.TemplateId.Length > 0 && TemplateService.Find(input.TemplateId) is { } template
+                ? F("Aus der Vorlage „{0}“ – {1}", "From the template “{0}” – {1}", template.Name, template.Description)
+                : T("Ein Widget für die Taskleiste und die Menüleiste – mit MatCloud auf allen Geräten.", "A widget for the task bar and the menu bar – with MatCloud on every device.")
             : $"{Texts.SourceLine(widget)} · {Texts.CloudState(widget.SyncState)}";
         _deleteButton.IsVisible = widget is not null;
         var locked = AccessPolicy.IsConfigurationLocked;
         _saveButton.IsEnabled = _deleteButton.IsEnabled = !locked;
         if (locked)
         {
-            _message.Show("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).", InfoSeverity.Warning);
+            _message.Show(T("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).",
+                "The settings were locked by an administrator (policy LockConfiguration)."), InfoSeverity.Warning);
         }
 
         _tabs.SelectedIndex = 0;
         _loading = false;
         _previewState.Text = _lastReading is { } shown
-            ? $"Werte aus der Leiste, gelesen {Texts.Ago(shown.Time)} – „Jetzt testen“ liest die Quellen neu."
-            : "„Jetzt testen“ liest die Quellen einmal und zeigt hier die Werte.";
+            ? F("Werte aus der Leiste, gelesen {0} – „Jetzt testen“ liest die Quellen neu.", "Values from the bar, read {0} – “Test now” reads the sources again.", Texts.Ago(shown.Time))
+            : T("„Jetzt testen“ liest die Quellen einmal und zeigt hier die Werte.", "“Test now” reads the sources once and shows the values here.");
         ApplyVisibility();
         if (_lastReading is { } known)
         {
@@ -481,7 +496,7 @@ public sealed class WidgetForm : UserControl
         if (!quiet)
         {
             FormErrors.ShowError(this, null, "");
-            _previewState.Text = "Wird gelesen …";
+            _previewState.Text = T("Wird gelesen …", "Reading …");
         }
 
         try
@@ -509,8 +524,9 @@ public sealed class WidgetForm : UserControl
             ShowReadingsInCards(reading);
 
             _previewState.Text = reading.Status == WidgetStatus.Error
-                ? $"Die Quellen antworten nicht: {reading.Error}"
-                : $"Gelesen um {reading.Time.ToLocalTime():HH:mm:ss} · {reading.Text}{(IsLocal() ? " · liest alle 2 s neu, solange die Seite offen ist" : "")}";
+                ? F("Die Quellen antworten nicht: {0}", "The sources do not answer: {0}", reading.Error)
+                : F("Gelesen um {0:HH:mm:ss} · {1}", "Read at {0:HH:mm:ss} · {1}", reading.Time.ToLocalTime(), reading.Text)
+                  + (IsLocal() ? T(" · liest alle 2 s neu, solange die Seite offen ist", " · reads again every 2 s while the page is open") : "");
         }
         catch (BusinessException exception)
         {
@@ -665,7 +681,7 @@ public sealed class WidgetForm : UserControl
             reading = new WidgetReading
             {
                 WidgetId = preview.Id,
-                Segments = [new ReadingSegment(preview.Look.Label.Length > 0 ? preview.Look.Label : "Jetzt testen", WidgetColor.Muted)],
+                Segments = [new ReadingSegment(preview.Look.Label.Length > 0 ? preview.Look.Label : T("Jetzt testen", "Test now"), WidgetColor.Muted)],
                 Values = preview.Values.Select(value => new ValueReading { Label = value.Label, Text = "…", Color = WidgetColor.Muted }).ToList(),
             };
         }
@@ -712,7 +728,9 @@ public sealed class WidgetForm : UserControl
         _chartWidthField.IsVisible = visual is WidgetVisual.Graph or WidgetVisual.Bars;
         _thicknessField.IsVisible = visual is WidgetVisual.Graph or WidgetVisual.Bars or WidgetVisual.Gauge;
         _textPlacementField.IsVisible = visual is WidgetVisual.Graph or WidgetVisual.Bars or WidgetVisual.Gauge or WidgetVisual.Switch;
-        _thicknessField.Label = visual == WidgetVisual.Graph ? "Linienstärke (Pixel)" : visual == WidgetVisual.Bars ? "Höhe eines Balkens (Pixel)" : "Stärke des Rings (Pixel)";
+        _thicknessField.Label = visual == WidgetVisual.Graph ? T("Linienstärke (Pixel)", "Line thickness (pixels)")
+            : visual == WidgetVisual.Bars ? T("Höhe eines Balkens (Pixel)", "Height of a bar (pixels)")
+            : T("Stärke des Rings (Pixel)", "Thickness of the ring (pixels)");
         _headerValueField.IsVisible = ValueEditors.Any(editor => editor.HasOwnHeader);
         var untrusted = _widget is { } widget && ScriptTrust.CodeOf(widget).Count > 0 && !ScriptTrust.IsTrusted(widget);
         _trust.IsVisible = untrusted && !AccessPolicy.AreScriptsDisabled;
@@ -730,7 +748,7 @@ public sealed class WidgetForm : UserControl
         {
             WidgetService.TrustScripts(_widget.Id);
             _widget = WidgetService.Get(_widget.Id);
-            _message.Show("Die Skripte laufen jetzt auch auf diesem Computer.", InfoSeverity.Success);
+            _message.Show(T("Die Skripte laufen jetzt auch auf diesem Computer.", "The scripts now run on this computer too."), InfoSeverity.Success);
             ApplyVisibility();
         }
         catch (BusinessException exception)
@@ -756,8 +774,9 @@ public sealed class WidgetForm : UserControl
 
     private async Task NewConnectionAsync(ConnectionKind kind)
     {
-        if (await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Neue Datenquelle anlegen?",
-                "Das Widget ist noch nicht gespeichert. Speichere es zuerst – oder lege die Datenquelle jetzt an und komm danach hierher zurück.", "Datenquelle anlegen")
+        if (await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Neue Datenquelle anlegen?", "Create a new data source?"),
+                T("Das Widget ist noch nicht gespeichert. Speichere es zuerst – oder lege die Datenquelle jetzt an und komm danach hierher zurück.",
+                    "The widget is not saved yet. Save it first – or create the data source now and come back here afterwards."), T("Datenquelle anlegen", "Create data source"))
             && Ui.WindowOf(this) is MainWindow window)
         {
             window.ShowNewConnection(kind);
@@ -790,7 +809,9 @@ public sealed class WidgetForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Widget löschen?", $"„{widget.Name}“ verschwindet aus der Leiste – auf allen Geräten der Cloud.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Widget löschen?", "Delete widget?"),
+                F("„{0}“ verschwindet aus der Leiste – auf allen Geräten der Cloud.", "“{0}” disappears from the bar – on every device of the cloud.", widget.Name), T("Löschen", "Delete"),
+                isDestructive: true))
         {
             return;
         }
@@ -799,7 +820,7 @@ public sealed class WidgetForm : UserControl
         {
             WidgetService.Delete(widget.Id);
             CancelTest();
-            Closed?.Invoke(this, new FormResult($"Das Widget „{widget.Name}“ ist gelöscht.", null));
+            Closed?.Invoke(this, new FormResult(F("Das Widget „{0}“ ist gelöscht.", "The widget “{0}” has been deleted.", widget.Name), null));
         }
         catch (BusinessException exception)
         {

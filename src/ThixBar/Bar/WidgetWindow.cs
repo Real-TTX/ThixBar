@@ -23,7 +23,7 @@ internal sealed class WidgetWindow : BarPopup
     private readonly MatIcon _icon = new() { Size = 22 };
     private readonly TextBlock _name = new() { FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _source = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly ToggleSwitch _enabled = new() { OnContent = "Aktiv", OffContent = "Pausiert", VerticalAlignment = VerticalAlignment.Center };
+    private readonly ToggleSwitch _enabled = new() { OnContent = T("Aktiv", "Active"), OffContent = T("Pausiert", "Paused"), VerticalAlignment = VerticalAlignment.Center };
     private readonly WrapPanel _tiles = new() { Orientation = Orientation.Horizontal };
     private readonly EnergyFlowView _energy = new();
     private readonly Border _energyCard = Card();
@@ -37,10 +37,10 @@ internal sealed class WidgetWindow : BarPopup
     private readonly Grid _details = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16, RowSpacing = 6 };
     private readonly Border _detailsCard = Card();
     private readonly InfoBar _message = new();
-    private readonly Button _trustButton = PageLayout.Button("shield", "Skript erlauben");
+    private readonly Button _trustButton = PageLayout.Button("shield", T("Skript erlauben", "Allow script"));
     private readonly WrapPanel _quickActions = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock _footer = new() { FontSize = MatTokens.Type.FsSm };
-    private readonly Button _refresh = PageLayout.Button("refresh", "Aktualisieren");
+    private readonly Button _refresh = PageLayout.Button("refresh", T("Aktualisieren", "Refresh"));
     private bool _loading;
 
     public WidgetWindow(Guid widgetId)
@@ -58,7 +58,7 @@ internal sealed class WidgetWindow : BarPopup
         header.Children.Add(title);
         Grid.SetColumn(_enabled, 2);
         header.Children.Add(_enabled);
-        AutomationProperties.SetName(_enabled, "Widget aktiv");
+        AutomationProperties.SetName(_enabled, T("Widget aktiv", "Widget active"));
         _enabled.IsCheckedChanged += (_, _) => SetEnabled(_enabled.IsChecked == true);
 
         _chartCard.Child = new StackPanel { Children = { _chart, _legend } };
@@ -73,14 +73,14 @@ internal sealed class WidgetWindow : BarPopup
         _trustButton.Click += (_, _) => Trust();
 
         _refresh.Click += async (_, _) => await WidgetEngine.RefreshAsync(_widgetId);
-        var edit = PageLayout.Button("edit", "Bearbeiten");
+        var edit = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
         edit.Click += (_, _) =>
         {
             CloseOnce();
             App.Instance.ShowMainWindow(window => window.ShowWidget(_widgetId));
         };
-        var hide = PageLayout.Button("eye-off", "Ausblenden");
-        ToolTip.SetTip(hide, "Nur auf diesem Computer ausblenden – die anderen Geräte zeigen es weiter.");
+        var hide = PageLayout.Button("eye-off", T("Ausblenden", "Hide"));
+        ToolTip.SetTip(hide, T("Nur auf diesem Computer ausblenden – die anderen Geräte zeigen es weiter.", "Hide only on this computer – the other devices keep showing it."));
         hide.Click += (_, _) =>
         {
             Run(() => WidgetService.SetHiddenHere(_widgetId, true));
@@ -181,7 +181,7 @@ internal sealed class WidgetWindow : BarPopup
             }
 
             var swatch = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(3), Background = WidgetPalette.Brush(WidgetFormat.SeriesColor(values[index], index), dark), VerticalAlignment = VerticalAlignment.Center };
-            var name = new TextBlock { Text = values[index].Label.Length > 0 ? values[index].Label : $"Wert {index + 1}", FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center };
+            var name = new TextBlock { Text = values[index].Label.Length > 0 ? values[index].Label : F("Wert {0}", "Value {0}", index + 1), FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center };
             name.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
             _legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 14, 0), Children = { swatch, name } });
         }
@@ -211,7 +211,8 @@ internal sealed class WidgetWindow : BarPopup
         }
         else if (untrusted)
         {
-            _message.Show("Dieses Widget enthält ein Skript oder Programm von einem anderen Gerät. Es läuft hier erst, wenn du es erlaubst.", InfoSeverity.Warning);
+            _message.Show(T("Dieses Widget enthält ein Skript oder Programm von einem anderen Gerät. Es läuft hier erst, wenn du es erlaubst.",
+                "This widget contains a script or program from another device. It runs here only once you allow it."), InfoSeverity.Warning);
         }
         else
         {
@@ -231,8 +232,9 @@ internal sealed class WidgetWindow : BarPopup
         _quickActions.IsVisible = widget.QuickActions.Count > 0;
         _refresh.IsVisible = widget.QuickActions.All(action => action.Kind != ActionKind.Refresh);
         _footer.Text = reading is null
-            ? $"Wird gelesen … · {Texts.Interval(widget.IntervalSeconds)}"
-            : $"Aktualisiert {Texts.Ago(reading.Time)} · {Texts.Interval(widget.IntervalSeconds)}{(WidgetEngine.IsPaused ? " · alle Widgets pausiert" : "")}";
+            ? F("Wird gelesen … · {0}", "Reading … · {0}", Texts.Interval(widget.IntervalSeconds))
+            : F("Aktualisiert {0} · {1}", "Updated {0} · {1}", Texts.Ago(reading.Time), Texts.Interval(widget.IntervalSeconds))
+              + (WidgetEngine.IsPaused ? T(" · alle Widgets pausiert", " · all widgets paused") : "");
     }
 
     /// <summary>A tile per value (at most eight): its name, the value in its colour, a bar of its scale when it has one.</summary>
@@ -256,7 +258,7 @@ internal sealed class WidgetWindow : BarPopup
         {
             var value = values[place];
             var index = shown[place];
-            var caption = value.Label.Length > 0 ? value.Label : reading is null ? "Wert" : Texts.StatusName(value.Status);
+            var caption = value.Label.Length > 0 ? value.Label : reading is null ? T("Wert", "Value") : Texts.StatusName(value.Status);
             if (value.Status is WidgetStatus.Warning or WidgetStatus.Critical && value.Label.Length > 0)
             {
                 caption += $" · {Texts.StatusName(value.Status)}";

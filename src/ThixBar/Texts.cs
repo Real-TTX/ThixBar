@@ -4,32 +4,35 @@ using ThixBar.Core.Models;
 
 namespace ThixBar;
 
-/// <summary>The German words of the model values (sources, metrics, colours, actions, states).</summary>
+/// <summary>The words of the model values (sources, metrics, colours, actions, states), German and English.</summary>
 internal static class Texts
 {
     /// <summary>"vor 3 Min." / "Heute, 14:28" …</summary>
     public static string Ago(DateTimeOffset value)
     {
         var span = AppClock.UtcNow - value.ToUniversalTime();
-        return span.TotalSeconds < 10 ? "gerade eben"
-            : span.TotalMinutes < 1 ? $"vor {(int)span.TotalSeconds} s"
-            : span.TotalMinutes < 60 ? $"vor {(int)span.TotalMinutes} Min."
+        return span.TotalSeconds < 10 ? T("gerade eben", "just now")
+            : span.TotalMinutes < 1 ? F("vor {0} s", "{0} s ago", (int)span.TotalSeconds)
+            : span.TotalMinutes < 60 ? F("vor {0} Min.", "{0} min ago", (int)span.TotalMinutes)
             : Ui.FormatTime(value);
     }
 
     /// <summary>"1 Widget", "3 Widgets".</summary>
     public static string Count(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{Ui.FormatCount(count)} {many}";
 
+    /// <summary>"1 Widget" / "1 widget", "3 Widgets" / "3 widgets": the words as German and English pairs.</summary>
+    public static string Count(int count, string oneDe, string oneEn, string manyDe, string manyEn) => Count(count, T(oneDe, oneEn), T(manyDe, manyEn));
+
     public static string SourceName(WidgetSource source) => source switch
     {
-        WidgetSource.System => "Dieser Computer",
+        WidgetSource.System => T("Dieser Computer", "This computer"),
         WidgetSource.HomeAssistant => "Home Assistant",
         WidgetSource.UniFi => "UniFi",
-        WidgetSource.Web => "Web / REST-API",
-        WidgetSource.Script => "Skript",
+        WidgetSource.Web => T("Web / REST-API", "Web / REST API"),
+        WidgetSource.Script => T("Skript", "Script"),
         WidgetSource.Ping => "Ping",
         WidgetSource.FritzBox => "FRITZ!Box",
-        _ => "Uhr",
+        _ => T("Uhr", "Clock"),
     };
 
     public static string SourceIcon(WidgetSource source) => source switch
@@ -46,37 +49,37 @@ internal static class Texts
 
     public static string MetricName(SystemMetric metric) => metric switch
     {
-        SystemMetric.CpuLoad => "Prozessorlast",
-        SystemMetric.CpuTemperature => "Prozessortemperatur",
-        SystemMetric.Memory => "Arbeitsspeicher",
-        SystemMetric.Network => "Netzwerk – Download",
-        SystemMetric.NetworkUp => "Netzwerk – Upload",
-        SystemMetric.Disk => "Laufwerk – belegt (%)",
-        SystemMetric.DiskFree => "Laufwerk – frei (GB)",
-        SystemMetric.Battery => "Akku",
-        _ => "Laufzeit seit dem Start",
+        SystemMetric.CpuLoad => T("Prozessorlast", "Processor load"),
+        SystemMetric.CpuTemperature => T("Prozessortemperatur", "Processor temperature"),
+        SystemMetric.Memory => T("Arbeitsspeicher", "Memory"),
+        SystemMetric.Network => T("Netzwerk – Download", "Network – download"),
+        SystemMetric.NetworkUp => T("Netzwerk – Upload", "Network – upload"),
+        SystemMetric.Disk => T("Laufwerk – belegt (%)", "Drive – used (%)"),
+        SystemMetric.DiskFree => T("Laufwerk – frei (GB)", "Drive – free (GB)"),
+        SystemMetric.Battery => T("Akku", "Battery"),
+        _ => T("Laufzeit seit dem Start", "Uptime"),
     };
 
     public static string HomeAssistantModeName(HomeAssistantMode mode) => mode switch
     {
-        HomeAssistantMode.State => "Zustand einer Entität",
-        HomeAssistantMode.Count => "Anzahl in einem Bereich (z. B. Lichter an)",
-        HomeAssistantMode.Area => "Raum (Temperatur, Lichter, alles darin)",
-        HomeAssistantMode.Energy => "Energie-Dashboard (Netz, Solar, Akku, Haus – ohne Einrichtung)",
-        _ => "Summe mehrerer Entitäten (z. B. Leistung)",
+        HomeAssistantMode.State => T("Zustand einer Entität", "State of an entity"),
+        HomeAssistantMode.Count => T("Anzahl in einem Bereich (z. B. Lichter an)", "Count in a domain (e.g. lights on)"),
+        HomeAssistantMode.Area => T("Raum (Temperatur, Lichter, alles darin)", "Room (temperature, lights, everything in it)"),
+        HomeAssistantMode.Energy => T("Energie-Dashboard (Netz, Solar, Akku, Haus – ohne Einrichtung)", "Energy dashboard (grid, solar, battery, home – no setup)"),
+        _ => T("Summe mehrerer Entitäten (z. B. Leistung)", "Sum of several entities (e.g. power)"),
     };
 
     /// <summary>The filter chips of the entity picker.</summary>
     public static string EntityTypeName(EntityType type) => type switch
     {
-        EntityType.Light => "Lichter",
-        EntityType.Switch => "Schalter",
-        EntityType.Sensor => "Sensoren",
-        EntityType.Climate => "Klima",
-        EntityType.Cover => "Abdeckungen",
-        EntityType.Media => "Medien",
-        EntityType.Person => "Personen",
-        _ => "Sonstige",
+        EntityType.Light => T("Lichter", "Lights"),
+        EntityType.Switch => T("Schalter", "Switches"),
+        EntityType.Sensor => T("Sensoren", "Sensors"),
+        EntityType.Climate => T("Klima", "Climate"),
+        EntityType.Cover => T("Abdeckungen", "Covers"),
+        EntityType.Media => T("Medien", "Media"),
+        EntityType.Person => T("Personen", "People"),
+        _ => T("Sonstige", "Other"),
     };
 
     public static string EntityTypeIcon(EntityType type) => type switch
@@ -94,30 +97,30 @@ internal static class Texts
     /// <summary>A domain of Home Assistant in words, many of them ("light" → "Lichter"); an unknown one stays as it is.</summary>
     public static string DomainName(string domain) => domain switch
     {
-        "light" => "Lichter",
-        "switch" => "Schalter",
-        "sensor" => "Sensoren",
-        "binary_sensor" => "Binärsensoren",
-        "climate" => "Thermostate",
-        "cover" => "Abdeckungen",
-        "media_player" => "Mediaplayer",
-        "person" => "Personen",
-        "device_tracker" => "Geräte-Tracker",
-        "fan" => "Ventilatoren",
-        "lock" => "Schlösser",
-        "scene" => "Szenen",
-        "script" => "Skripte",
-        "automation" => "Automationen",
-        "input_boolean" => "Schalter (Helfer)",
-        "input_number" => "Zahlen (Helfer)",
-        "input_select" => "Auswahlen (Helfer)",
-        "button" or "input_button" => "Tasten",
+        "light" => T("Lichter", "Lights"),
+        "switch" => T("Schalter", "Switches"),
+        "sensor" => T("Sensoren", "Sensors"),
+        "binary_sensor" => T("Binärsensoren", "Binary sensors"),
+        "climate" => T("Thermostate", "Thermostats"),
+        "cover" => T("Abdeckungen", "Covers"),
+        "media_player" => T("Mediaplayer", "Media players"),
+        "person" => T("Personen", "People"),
+        "device_tracker" => T("Geräte-Tracker", "Device trackers"),
+        "fan" => T("Ventilatoren", "Fans"),
+        "lock" => T("Schlösser", "Locks"),
+        "scene" => T("Szenen", "Scenes"),
+        "script" => T("Skripte", "Scripts"),
+        "automation" => T("Automationen", "Automations"),
+        "input_boolean" => T("Schalter (Helfer)", "Switches (helpers)"),
+        "input_number" => T("Zahlen (Helfer)", "Numbers (helpers)"),
+        "input_select" => T("Auswahlen (Helfer)", "Selects (helpers)"),
+        "button" or "input_button" => T("Tasten", "Buttons"),
         "update" => "Updates",
-        "weather" => "Wetter",
-        "vacuum" => "Staubsauger",
-        "camera" => "Kameras",
-        "zone" => "Zonen",
-        "sun" => "Sonne",
+        "weather" => T("Wetter", "Weather"),
+        "vacuum" => T("Staubsauger", "Vacuums"),
+        "camera" => T("Kameras", "Cameras"),
+        "zone" => T("Zonen", "Zones"),
+        "sun" => T("Sonne", "Sun"),
         _ => domain,
     };
 
@@ -131,79 +134,80 @@ internal static class Texts
 
     public static string UniFiMetricName(UniFiMetric metric) => metric switch
     {
-        UniFiMetric.WanThroughput => "WAN – Download",
-        UniFiMetric.WanUpload => "WAN – Upload",
-        UniFiMetric.Clients => "Geräte im Netz",
-        _ => "Internet-Status und Latenz",
+        UniFiMetric.WanThroughput => T("WAN – Download", "WAN – download"),
+        UniFiMetric.WanUpload => T("WAN – Upload", "WAN – upload"),
+        UniFiMetric.Clients => T("Geräte im Netz", "Devices on the network"),
+        _ => T("Internet-Status und Latenz", "Internet status and latency"),
     };
 
     public static string FritzBoxMetricName(FritzBoxMetric metric) => metric switch
     {
-        FritzBoxMetric.Throughput => "Internet-Geschwindigkeit (Download und Upload)",
+        FritzBoxMetric.Throughput => T("Internet-Geschwindigkeit (Download und Upload)", "Internet speed (download and upload)"),
         FritzBoxMetric.Download => "Download",
         FritzBoxMetric.Upload => "Upload",
-        FritzBoxMetric.Line => "Leitung (Download und Upload der Synchronisation)",
-        FritzBoxMetric.InternetStatus => "Internet-Status (online, seit wann, IP)",
-        FritzBoxMetric.Devices => "Geräte online",
-        _ => "Gästenetz (an / aus, schaltbar)",
+        FritzBoxMetric.Line => T("Leitung (Download und Upload der Synchronisation)", "Line (download and upload of the sync)"),
+        FritzBoxMetric.InternetStatus => T("Internet-Status (online, seit wann, IP)", "Internet status (online, since when, IP)"),
+        FritzBoxMetric.Devices => T("Geräte online", "Devices online"),
+        _ => T("Gästenetz (an / aus, schaltbar)", "Guest network (on / off, switchable)"),
     };
 
     /// <summary>What a guest network action does: umschalten, ein, aus.</summary>
-    public static readonly IReadOnlyList<(string Target, string Name)> GuestTargets = [("toggle", "Umschalten (an ↔ aus)"), ("on", "Einschalten"), ("off", "Ausschalten")];
+    public static IReadOnlyList<(string Target, string Name)> GuestTargets =>
+        [("toggle", T("Umschalten (an ↔ aus)", "Toggle (on ↔ off)")), ("on", T("Einschalten", "Turn on")), ("off", T("Ausschalten", "Turn off"))];
 
     public static string ShellName(ScriptShell shell) => shell switch
     {
         ScriptShell.PowerShell => OperatingSystem.IsWindows() ? "PowerShell (Windows PowerShell 5.1)" : "PowerShell",
         ScriptShell.Pwsh => "PowerShell 7 (pwsh)",
-        _ => OperatingSystem.IsWindows() ? "Eingabeaufforderung (cmd)" : "Shell (zsh)",
+        _ => OperatingSystem.IsWindows() ? T("Eingabeaufforderung (cmd)", "Command Prompt (cmd)") : "Shell (zsh)",
     };
 
     public static string PlatformName(WidgetPlatforms platforms) => platforms switch
     {
-        WidgetPlatforms.Windows => "Nur Windows",
-        WidgetPlatforms.MacOS => "Nur macOS",
-        _ => "Windows und macOS",
+        WidgetPlatforms.Windows => T("Nur Windows", "Windows only"),
+        WidgetPlatforms.MacOS => T("Nur macOS", "macOS only"),
+        _ => T("Windows und macOS", "Windows and macOS"),
     };
 
     public static string ActionName(ActionKind kind) => kind switch
     {
-        ActionKind.None => "Nichts",
-        ActionKind.ShowDetails => "Details anzeigen (Fenster)",
-        ActionKind.OpenUrl => "Web-Adresse öffnen",
-        ActionKind.RunScript => "Skript ausführen",
-        ActionKind.HomeAssistantService => "Home-Assistant-Dienst aufrufen",
-        ActionKind.Refresh => "Jetzt aktualisieren",
-        ActionKind.ToggleEntity => "Home Assistant schalten (an / aus)",
-        ActionKind.HomeAssistantDashboard => "Home-Assistant-Dashboard öffnen",
-        ActionKind.FritzBoxGuestNetwork => "FRITZ!Box-Gästenetz schalten",
-        _ => "Programm oder Datei öffnen",
+        ActionKind.None => T("Nichts", "Nothing"),
+        ActionKind.ShowDetails => T("Details anzeigen (Fenster)", "Show details (window)"),
+        ActionKind.OpenUrl => T("Web-Adresse öffnen", "Open web address"),
+        ActionKind.RunScript => T("Skript ausführen", "Run script"),
+        ActionKind.HomeAssistantService => T("Home-Assistant-Dienst aufrufen", "Call Home Assistant service"),
+        ActionKind.Refresh => T("Jetzt aktualisieren", "Refresh now"),
+        ActionKind.ToggleEntity => T("Home Assistant schalten (an / aus)", "Switch Home Assistant (on / off)"),
+        ActionKind.HomeAssistantDashboard => T("Home-Assistant-Dashboard öffnen", "Open Home Assistant dashboard"),
+        ActionKind.FritzBoxGuestNetwork => T("FRITZ!Box-Gästenetz schalten", "Switch FRITZ!Box guest network"),
+        _ => T("Programm oder Datei öffnen", "Open program or file"),
     };
 
     public static string ColorName(WidgetColor color) => color.Key switch
     {
-        "Default" => "Automatisch",
-        "Accent" => "Akzent",
-        "Green" => "Grün",
-        "Blue" => "Blau",
-        "Amber" => "Gelb",
-        "Red" => "Rot",
-        "Violet" => "Violett",
-        "Teal" => "Türkis",
+        "Default" => T("Automatisch", "Automatic"),
+        "Accent" => T("Akzent", "Accent"),
+        "Green" => T("Grün", "Green"),
+        "Blue" => T("Blau", "Blue"),
+        "Amber" => T("Gelb", "Yellow"),
+        "Red" => T("Rot", "Red"),
+        "Violet" => T("Violett", "Violet"),
+        "Teal" => T("Türkis", "Teal"),
         "Pink" => "Pink",
-        "Muted" => "Grau",
-        "None" => "Keine",
+        "Muted" => T("Grau", "Gray"),
+        "None" => T("Keine", "None"),
         _ => color.Key,
     };
 
     public static string VisualName(WidgetVisual visual) => visual switch
     {
         WidgetVisual.Text => "Text",
-        WidgetVisual.Stacked => "Übereinander",
-        WidgetVisual.Graph => "Kurve",
-        WidgetVisual.Bars => "Balken",
-        WidgetVisual.Gauge => "Ring",
-        WidgetVisual.Flow => "Energiefluss",
-        _ => "Schalter",
+        WidgetVisual.Stacked => T("Übereinander", "Stacked"),
+        WidgetVisual.Graph => T("Kurve", "Graph"),
+        WidgetVisual.Bars => T("Balken", "Bars"),
+        WidgetVisual.Gauge => T("Ring", "Gauge"),
+        WidgetVisual.Flow => T("Energiefluss", "Energy flow"),
+        _ => T("Schalter", "Switch"),
     };
 
     public static string VisualIcon(WidgetVisual visual) => visual switch
@@ -219,24 +223,24 @@ internal static class Texts
 
     public static string GraphStyleName(GraphStyle style) => style switch
     {
-        GraphStyle.Area => "Linie mit Fläche",
-        GraphStyle.Line => "Nur Linie",
-        _ => "Säulen",
+        GraphStyle.Area => T("Linie mit Fläche", "Line with area"),
+        GraphStyle.Line => T("Nur Linie", "Line only"),
+        _ => T("Säulen", "Columns"),
     };
 
     public static string TextPlacementName(TextPlacement placement) => placement switch
     {
-        TextPlacement.Beside => "Daneben",
-        TextPlacement.Inside => "Darauf / darin",
-        _ => "Ohne Text",
+        TextPlacement.Beside => T("Daneben", "Beside"),
+        TextPlacement.Inside => T("Darauf / darin", "On it / inside"),
+        _ => T("Ohne Text", "No text"),
     };
 
     public static string ConnectionKindName(ConnectionKind kind) => kind switch
     {
         ConnectionKind.HomeAssistant => "Home Assistant",
-        ConnectionKind.UniFi => "UniFi-Konsole",
+        ConnectionKind.UniFi => T("UniFi-Konsole", "UniFi console"),
         ConnectionKind.FritzBox => "FRITZ!Box",
-        _ => "Web-Dienst",
+        _ => T("Web-Dienst", "Web service"),
     };
 
     public static string ConnectionIcon(ConnectionKind kind) => kind switch
@@ -249,23 +253,25 @@ internal static class Texts
 
     public static string PlacementName(BarPlacement placement) => placement switch
     {
-        BarPlacement.TaskbarRight => "Taskleiste rechts",
-        BarPlacement.TaskbarLeft => "Taskleiste links",
-        BarPlacement.FloatingBottomRight => "Schwebend unten rechts",
-        _ => "Schwebend oben",
+        BarPlacement.TaskbarRight => T("Taskleiste rechts", "Task bar, right"),
+        BarPlacement.TaskbarLeft => T("Taskleiste links", "Task bar, left"),
+        BarPlacement.FloatingBottomRight => T("Schwebend unten rechts", "Floating, bottom right"),
+        _ => T("Schwebend oben", "Floating, top"),
     };
 
-    public static string StyleName(WidgetStyle style) => style == WidgetStyle.Chip ? "Kacheln mit Hintergrund" : "Schlicht wie die Symbole des Systems";
+    public static string StyleName(WidgetStyle style) => style == WidgetStyle.Chip
+        ? T("Kacheln mit Hintergrund", "Tiles with a background")
+        : T("Schlicht wie die Symbole des Systems", "Plain like the system’s icons");
 
     /// <summary>The state of a widget in words: "OK", "Warnung", "Kritisch", "Fehler", "Pausiert".</summary>
     public static string StatusName(WidgetStatus status) => status switch
     {
         WidgetStatus.Ok => "OK",
-        WidgetStatus.Warning => "Warnung",
-        WidgetStatus.Critical => "Kritisch",
-        WidgetStatus.Error => "Keine Antwort",
-        WidgetStatus.Paused => "Pausiert",
-        _ => "Wartet",
+        WidgetStatus.Warning => T("Warnung", "Warning"),
+        WidgetStatus.Critical => T("Kritisch", "Critical"),
+        WidgetStatus.Error => T("Keine Antwort", "No answer"),
+        WidgetStatus.Paused => T("Pausiert", "Paused"),
+        _ => T("Wartet", "Waiting"),
     };
 
     /// <summary>The theme token of a status (the dot of a row).</summary>
@@ -282,14 +288,15 @@ internal static class Texts
     {
         if (widget.Values.Count == 0)
         {
-            return "Keine Werte";
+            return T("Keine Werte", "No values");
         }
 
         var line = ValueLine(widget.Values[0]);
         var sources = widget.Values.Select(value => (value.Source, value.ConnectionId)).Distinct().Count();
         return widget.Values.Count == 1 ? line
-            : sources == 1 ? $"{line} · {widget.Values.Count} Werte"
-            : $"{line} · + {widget.Values.Count - 1} {(widget.Values.Count == 2 ? "Wert" : "Werte")}";
+            : sources == 1 ? F("{0} · {1} Werte", "{0} · {1} values", line, widget.Values.Count)
+            : widget.Values.Count == 2 ? F("{0} · + 1 Wert", "{0} · + 1 value", line)
+            : F("{0} · + {1} Werte", "{0} · + {1} values", line, widget.Values.Count - 1);
     }
 
     /// <summary>"Home Assistant · Zuhause · light.kueche", the source of one value.</summary>
@@ -299,13 +306,13 @@ internal static class Texts
         var what = value.Source switch
         {
             WidgetSource.System => value.System.Metric is SystemMetric.Disk or SystemMetric.DiskFree && value.System.Target == "*"
-                ? $"{MetricName(value.System.Metric)} · alle Laufwerke"
+                ? $"{MetricName(value.System.Metric)} · {T("alle Laufwerke", "every drive")}"
                 : MetricName(value.System.Metric),
             WidgetSource.HomeAssistant => value.HomeAssistant.Mode switch
             {
                 HomeAssistantMode.Count => $"{value.HomeAssistant.Domain} = {value.HomeAssistant.CountedState}",
-                HomeAssistantMode.Area => $"Raum {value.HomeAssistant.Area}",
-                HomeAssistantMode.Energy => "Energie-Dashboard",
+                HomeAssistantMode.Area => F("Raum {0}", "Room {0}", value.HomeAssistant.Area),
+                HomeAssistantMode.Energy => T("Energie-Dashboard", "Energy dashboard"),
                 _ => string.Join(", ", value.HomeAssistant.Entities.Take(2)),
             },
             WidgetSource.UniFi => UniFiMetricName(value.UniFi.Metric),
@@ -313,7 +320,7 @@ internal static class Texts
             WidgetSource.Web => value.Web.JsonPath.Length > 0 ? value.Web.JsonPath : value.Web.Url,
             WidgetSource.Script => ShellName(value.Script.Shell),
             WidgetSource.Ping => value.Ping.Host,
-            _ => value.Clock.TimeZone.Length > 0 ? value.Clock.TimeZone : "Ortszeit",
+            _ => value.Clock.TimeZone.Length > 0 ? value.Clock.TimeZone : T("Ortszeit", "Local time"),
         };
         return string.Join(" · ", new[] { SourceName(value.Source), connection, what }.Where(part => !string.IsNullOrEmpty(part)));
     }
@@ -321,18 +328,18 @@ internal static class Texts
     /// <summary>"alle 30 s", "jede Minute", "alle 5 Min.".</summary>
     public static string Interval(int seconds) => seconds switch
     {
-        < 60 => $"alle {seconds} s",
-        60 => "jede Minute",
-        < 3600 when seconds % 60 == 0 => $"alle {seconds / 60} Min.",
-        3600 => "jede Stunde",
-        _ when seconds % 3600 == 0 => $"alle {seconds / 3600} Std.",
-        _ => $"alle {seconds} s",
+        < 60 => F("alle {0} s", "every {0} s", seconds),
+        60 => T("jede Minute", "every minute"),
+        < 3600 when seconds % 60 == 0 => F("alle {0} Min.", "every {0} min", seconds / 60),
+        3600 => T("jede Stunde", "every hour"),
+        _ when seconds % 3600 == 0 => F("alle {0} Std.", "every {0} h", seconds / 3600),
+        _ => F("alle {0} s", "every {0} s", seconds),
     };
 
-    public static string CloudState(SyncState state) => !SyncService.IsConnected ? "Nur hier (keine Cloud)" : state switch
+    public static string CloudState(SyncState state) => !SyncService.IsConnected ? T("Nur hier (keine Cloud)", "Only here (no cloud)") : state switch
     {
-        SyncState.Synced => "In der Cloud",
-        SyncState.Pending => "Wartet auf die Cloud",
-        _ => "Nur auf diesem Gerät",
+        SyncState.Synced => T("In der Cloud", "In the cloud"),
+        SyncState.Pending => T("Wartet auf die Cloud", "Waiting for the cloud"),
+        _ => T("Nur auf diesem Gerät", "Only on this device"),
     };
 }

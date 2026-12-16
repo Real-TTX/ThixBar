@@ -189,26 +189,26 @@ internal sealed class EntityRow : Border
         switch (entity.Domain)
         {
             case "climate":
-                var minus = IconButton("minus", "Kälter");
-                var plus = IconButton("plus", "Wärmer");
+                var minus = IconButton("minus", T("Kälter", "Cooler"));
+                var plus = IconButton("plus", T("Wärmer", "Warmer"));
                 Target = new TextBlock { Text = TargetText(entity.TargetTemperature), FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, MinWidth = 64, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 minus.Click += (_, _) => StepTemperature(-1);
                 plus.Click += (_, _) => StepTemperature(1);
                 Buttons = [minus, plus];
                 return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { minus, Target, plus } };
             case "cover":
-                var open = IconButton("chevron-up", "Öffnen");
-                var stop = IconButton("stop", "Anhalten");
-                var close = IconButton("chevron-down", "Schließen");
+                var open = IconButton("chevron-up", T("Öffnen", "Open"));
+                var stop = IconButton("stop", T("Anhalten", "Stop"));
+                var close = IconButton("chevron-down", T("Schließen", "Close"));
                 open.Click += (_, _) => Act(() => HomeAssistantEntities.CoverAsync(_entity, "open"), _entity with { State = "opening" });
                 stop.Click += (_, _) => Act(() => HomeAssistantEntities.CoverAsync(_entity, "stop"), null);
                 close.Click += (_, _) => Act(() => HomeAssistantEntities.CoverAsync(_entity, "close"), _entity with { State = "closing" });
                 Buttons = [open, stop, close];
                 return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { open, stop, close } };
             case "media_player":
-                var back = IconButton("chevron-left", "Zurück");
-                var play = IconButton(entity.State == "playing" ? "pause" : "play", entity.State == "playing" ? "Pause" : "Abspielen");
-                var next = IconButton("chevron-right", "Weiter");
+                var back = IconButton("chevron-left", T("Zurück", "Back"));
+                var play = IconButton(entity.State == "playing" ? "pause" : "play", entity.State == "playing" ? "Pause" : T("Abspielen", "Play"));
+                var next = IconButton("chevron-right", T("Weiter", "Next"));
                 back.Click += (_, _) => Act(() => HomeAssistantEntities.MediaAsync(_entity, "previous"), null);
                 play.Click += (_, _) => Act(() => HomeAssistantEntities.MediaAsync(_entity, "play_pause"), _entity with { State = _entity.State == "playing" ? "paused" : "playing" });
                 next.Click += (_, _) => Act(() => HomeAssistantEntities.MediaAsync(_entity, "next"), null);
@@ -216,7 +216,7 @@ internal sealed class EntityRow : Border
                 return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { back, play, next } };
             case "fritzbox":
                 Toggle = new ToggleSwitch { IsChecked = entity.IsOn, OnContent = "", OffContent = "", MinWidth = 0 };
-                AutomationProperties.SetName(Toggle, $"{entity.Name} schalten");
+                AutomationProperties.SetName(Toggle, F("{0} schalten", "Switch {0}", entity.Name));
                 Toggle.IsCheckedChanged += (_, _) =>
                 {
                     if (!_loading)
@@ -227,13 +227,13 @@ internal sealed class EntityRow : Border
                 };
                 return Toggle;
             case var domain when HomeAssistantEntities.CanRun(domain):
-                var run = PageLayout.Button("play", "Ausführen");
+                var run = PageLayout.Button("play", T("Ausführen", "Run"));
                 run.Click += (_, _) => Act(() => HomeAssistantEntities.RunAsync(_entity), null);
                 Buttons = [run];
                 return run;
             case var domain when HomeAssistantEntities.CanSwitch(domain):
                 Toggle = new ToggleSwitch { IsChecked = entity.IsOn, OnContent = "", OffContent = "", MinWidth = 0 };
-                AutomationProperties.SetName(Toggle, $"{entity.Name} schalten");
+                AutomationProperties.SetName(Toggle, F("{0} schalten", "Switch {0}", entity.Name));
                 Toggle.IsCheckedChanged += (_, _) =>
                 {
                     if (!_loading)
@@ -261,7 +261,7 @@ internal sealed class EntityRow : Border
         {
             case "light" when entity.CanDim:
                 Slider = HeldSlider(new Slider { Minimum = 0, Maximum = 100, Value = entity.IsOn ? entity.Brightness ?? 100 : 0, SmallChange = 1, LargeChange = 10 });
-                AutomationProperties.SetName(Slider, $"{entity.Name} dimmen");
+                AutomationProperties.SetName(Slider, F("{0} dimmen", "Dim {0}", entity.Name));
                 Slider.ValueChanged += (_, e) =>
                 {
                     if (_loading)
@@ -270,13 +270,13 @@ internal sealed class EntityRow : Border
                     }
 
                     var percent = Math.Round(e.NewValue);
-                    _state.Text = percent <= 0 ? "aus" : $"an · {percent:0} %";
+                    _state.Text = percent <= 0 ? T("aus", "off") : F("an · {0:0} %", "on · {0:0} %", percent);
                     Later(() => Send(() => HomeAssistantEntities.SetBrightnessAsync(_entity, percent), _entity with { State = percent > 0 ? "on" : "off", Brightness = percent }));
                 };
                 return Slider;
             case "media_player" when entity.Volume is not null:
                 Slider = HeldSlider(new Slider { Minimum = 0, Maximum = 100, Value = entity.Volume ?? 0, SmallChange = 2, LargeChange = 10 });
-                AutomationProperties.SetName(Slider, $"{entity.Name} Lautstärke");
+                AutomationProperties.SetName(Slider, F("{0} Lautstärke", "{0} volume", entity.Name));
                 Slider.ValueChanged += (_, e) =>
                 {
                     if (!_loading)
@@ -401,28 +401,28 @@ internal sealed class EntityRow : Border
     {
         if (!entity.IsAvailable)
         {
-            return "nicht verfügbar";
+            return T("nicht verfügbar", "unavailable");
         }
 
         return entity.Domain switch
         {
-            "light" when entity.IsOn && entity.CanDim && entity.Brightness is { } level => $"an · {level:0} %",
+            "light" when entity.IsOn && entity.CanDim && entity.Brightness is { } level => F("an · {0:0} %", "on · {0:0} %", level),
             "climate" => $"{(entity.CurrentTemperature is { } current ? $"{WidgetFormat.Number(current, 1)} °C · " : "")}{WidgetSources.StateWord(entity.State)}",
             "cover" when entity.Position is { } position => $"{WidgetSources.StateWord(entity.State)} · {position:0} %",
-            "scene" or "script" or "button" or "input_button" => "ausführen",
+            "scene" or "script" or "button" or "input_button" => T("ausführen", "run"),
             _ => $"{WidgetSources.StateWord(entity.State)} {entity.Unit}".Trim(),
         };
     }
 
     private static string ModeName(string mode) => mode switch
     {
-        "off" => "Aus",
-        "heat" => "Heizen",
-        "cool" => "Kühlen",
-        "heat_cool" => "Heizen / Kühlen",
-        "auto" => "Automatisch",
-        "dry" => "Entfeuchten",
-        "fan_only" => "Lüften",
+        "off" => T("Aus", "Off"),
+        "heat" => T("Heizen", "Heat"),
+        "cool" => T("Kühlen", "Cool"),
+        "heat_cool" => T("Heizen / Kühlen", "Heat / cool"),
+        "auto" => T("Automatisch", "Auto"),
+        "dry" => T("Entfeuchten", "Dry"),
+        "fan_only" => T("Lüften", "Fan only"),
         _ => mode,
     };
 }

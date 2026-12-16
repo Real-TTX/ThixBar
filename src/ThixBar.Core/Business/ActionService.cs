@@ -19,11 +19,11 @@ public static class ActionService
             case ActionKind.OpenUrl:
                 if (!(Uri.TryCreate(action.Target, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"))
                 {
-                    throw new BusinessException("Diese Aktion öffnet nur Web-Adressen (https://…).");
+                    throw new BusinessException(T("Diese Aktion öffnet nur Web-Adressen (https://…).", "This action only opens web addresses (https://…)."));
                 }
 
                 FileSystemActions.Open(uri.AbsoluteUri);
-                return $"{uri.Host} geöffnet";
+                return F("{0} geöffnet", "Opened {0}", uri.Host);
             case ActionKind.OpenProgram:
                 ScriptTrust.EnsureAllowed(widget.Id, ScriptTrust.ProgramOf(action) ?? "");
                 try
@@ -32,10 +32,10 @@ public static class ActionService
                 }
                 catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
                 {
-                    throw new BusinessException($"„{action.Target}“ ließ sich nicht starten ({exception.Message}).");
+                    throw new BusinessException(F("„{0}“ ließ sich nicht starten ({1}).", "“{0}” couldn’t be started ({1}).", action.Target, exception.Message));
                 }
 
-                return $"{Path.GetFileName(action.Target)} gestartet";
+                return F("{0} gestartet", "Started {0}", Path.GetFileName(action.Target));
             case ActionKind.RunScript:
                 ScriptTrust.EnsureAllowed(widget.Id, ScriptTrust.ProgramOf(action) ?? "");
                 ProcessResult result;
@@ -53,10 +53,10 @@ public static class ActionService
                 var line = result.Message.Split('\n').FirstOrDefault()?.Trim() ?? "";
                 if (!result.Succeeded)
                 {
-                    throw new BusinessException($"Das Skript endete mit Code {result.ExitCode}{(line.Length > 0 ? $": {line}" : ".")}");
+                    throw new BusinessException(F("Das Skript endete mit Code {0}{1}", "The script ended with code {0}{1}", result.ExitCode, line.Length > 0 ? $": {line}" : "."));
                 }
 
-                return line.Length > 0 ? line : "Skript ausgeführt";
+                return line.Length > 0 ? line : T("Skript ausgeführt", "Script run");
             case ActionKind.HomeAssistantService:
                 var connection = HomeAssistantConnectionOf(widget, action);
                 var entity = action.Argument.Length > 0 ? action.Argument : FittingEntityOf(widget, action.Target);
@@ -71,18 +71,18 @@ public static class ActionService
 
                 await Task.Delay(400, cancellationToken);
                 _ = WidgetEngine.RefreshAsync(widget.Id);
-                return $"{action.Target} ausgeführt";
+                return F("{0} ausgeführt", "Ran {0}", action.Target);
             case ActionKind.ToggleEntity:
                 var switched = EntityToSwitch(widget, action);
                 await HomeAssistantEntities.ToggleAsync(switched, cancellationToken);
                 await Task.Delay(300, cancellationToken);
                 _ = WidgetEngine.RefreshAsync(widget.Id);
-                return $"{switched.Name} geschaltet";
+                return F("{0} geschaltet", "Switched {0}", switched.Name);
             case ActionKind.FritzBoxGuestNetwork:
                 var fritzBox = WidgetService.FritzBoxOf(widget, action);
                 if (fritzBox == Guid.Empty)
                 {
-                    throw new BusinessException("Für diese Aktion fehlt eine FRITZ!Box-Datenquelle (Datenquellen › Neue Datenquelle).");
+                    throw new BusinessException(T("Für diese Aktion fehlt eine FRITZ!Box-Datenquelle (Datenquellen › Neue Datenquelle).", "This action needs a FRITZ!Box data source (Data sources › New data source)."));
                 }
 
                 var done = await FritzBoxActions.SetGuestNetworkAsync(fritzBox, FritzBoxActions.Wanted(action.Target), cancellationToken);
@@ -91,7 +91,7 @@ public static class ActionService
                 return done;
             case ActionKind.Refresh:
                 await WidgetEngine.RefreshAsync(widget.Id);
-                return "Aktualisiert";
+                return T("Aktualisiert", "Refreshed");
             default:
                 return "";
         }
@@ -109,8 +109,8 @@ public static class ActionService
         return all.Count switch
         {
             1 => all[0],
-            0 => throw new BusinessException("Für diese Aktion fehlt eine Home-Assistant-Datenquelle (Datenquellen › Neue Datenquelle)."),
-            _ => throw new BusinessException("Es gibt mehrere Home-Assistant-Datenquellen: wähle die der Aktion."),
+            0 => throw new BusinessException(T("Für diese Aktion fehlt eine Home-Assistant-Datenquelle (Datenquellen › Neue Datenquelle).", "This action needs a Home Assistant data source (Data sources › New data source).")),
+            _ => throw new BusinessException(T("Es gibt mehrere Home-Assistant-Datenquellen: wähle die der Aktion.", "There are several Home Assistant data sources: choose the one for this action.")),
         };
     }
 
@@ -146,7 +146,7 @@ public static class ActionService
         var entityId = action.Argument.Length > 0 ? action.Argument : widget.Values.FirstOrDefault(WidgetService.IsHomeAssistantSwitch)?.HomeAssistant.Entities[0] ?? "";
         if (entityId.Length == 0)
         {
-            throw new BusinessException("Dieses Widget hat keine Entität zum Schalten.");
+            throw new BusinessException(T("Dieses Widget hat keine Entität zum Schalten.", "This widget has no entity to switch."));
         }
 
         var known = WidgetEngine.ReadingOf(widget.Id)?.Values.SelectMany(value => value.Entities).FirstOrDefault(entity => entity.EntityId == entityId);

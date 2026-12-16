@@ -115,10 +115,10 @@ internal sealed class TrayIcon : IDisposable
         _menu.State = State;
         var widgets = WidgetEngine.Widgets;
         var failing = widgets.Count(widget => WidgetEngine.ReadingOf(widget.Id)?.Status is WidgetStatus.Error);
-        _menu.TooltipText = !SettingsService.Get().ShowBar ? "Widgets ausgeblendet"
-            : WidgetEngine.IsPaused ? "Pausiert – die Widgets werden nicht aktualisiert"
-            : failing > 0 ? $"{Texts.Count(widgets.Count, "Widget", "Widgets")} · {failing} ohne Antwort"
-            : widgets.Count == 0 ? "Bereit – noch keine Widgets" : $"{Texts.Count(widgets.Count, "Widget", "Widgets")} aktiv";
+        _menu.TooltipText = !SettingsService.Get().ShowBar ? T("Widgets ausgeblendet", "Widgets hidden")
+            : WidgetEngine.IsPaused ? T("Pausiert – die Widgets werden nicht aktualisiert", "Paused – the widgets are not refreshed")
+            : failing > 0 ? F("{0} · {1} ohne Antwort", "{0} · {1} without an answer", Texts.Count(widgets.Count, "Widget", "widget", "Widgets", "widgets"), failing)
+            : widgets.Count == 0 ? T("Bereit – noch keine Widgets", "Ready – no widgets yet") : F("{0} aktiv", "{0} active", Texts.Count(widgets.Count, "Widget", "widget", "Widgets", "widgets"));
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
         _menu.ClearOwn();
         foreach (var widget in widgets.Take(WidgetsInMenu))
@@ -134,11 +134,11 @@ internal sealed class TrayIcon : IDisposable
         }
 
         var settings = SettingsService.Get();
-        _menu.AddOwn(settings.ShowBar ? "Widgets ausblenden" : "Widgets anzeigen", () => _app.SetBarShown(!SettingsService.Get().ShowBar),
+        _menu.AddOwn(settings.ShowBar ? T("Widgets ausblenden", "Hide widgets") : T("Widgets anzeigen", "Show widgets"), () => _app.SetBarShown(!SettingsService.Get().ShowBar),
             enabled: !AccessPolicy.IsConfigurationLocked);
-        _menu.AddOwn("Alle aktualisieren", WidgetEngine.RefreshAll, enabled: widgets.Count > 0);
-        _menu.AddOwn(WidgetEngine.IsPaused ? "Fortsetzen" : "Pausieren", () => WidgetEngine.SetPaused(!WidgetEngine.IsPaused));
-        _menu.AddOwn("Neues Widget …", () => _app.ShowMainWindow(window => window.ShowTemplates()), enabled: !AccessPolicy.IsConfigurationLocked);
+        _menu.AddOwn(T("Alle aktualisieren", "Refresh all"), WidgetEngine.RefreshAll, enabled: widgets.Count > 0);
+        _menu.AddOwn(WidgetEngine.IsPaused ? T("Fortsetzen", "Resume") : T("Pausieren", "Pause"), () => WidgetEngine.SetPaused(!WidgetEngine.IsPaused));
+        _menu.AddOwn(T("Neues Widget …", "New widget …"), () => _app.ShowMainWindow(window => window.ShowTemplates()), enabled: !AccessPolicy.IsConfigurationLocked);
     }
 
     private static string Short(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";

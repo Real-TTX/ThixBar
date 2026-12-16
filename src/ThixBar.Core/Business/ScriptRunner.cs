@@ -35,7 +35,7 @@ public static partial class ScriptRunner
         if (!result.Succeeded)
         {
             var message = FirstLine(result.Error.Trim().Length > 0 ? result.Error : result.Output);
-            throw new SourceException($"Das Skript endete mit Code {result.ExitCode}{(message.Length > 0 ? $": {message}" : ".")}");
+            throw new SourceException(F("Das Skript endete mit Code {0}", "The script ended with code {0}", result.ExitCode) + (message.Length > 0 ? $": {message}" : "."));
         }
 
         return ParseOutputs(result.Output);
@@ -71,7 +71,7 @@ public static partial class ScriptRunner
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new SourceException($"Das Skript lief länger als {timeout.TotalSeconds:0} Sekunden und wurde beendet.");
+            throw new SourceException(F("Das Skript lief länger als {0:0} Sekunden und wurde beendet.", "The script ran longer than {0:0} seconds and was stopped.", timeout.TotalSeconds));
         }
         finally
         {
@@ -222,8 +222,8 @@ public static partial class ScriptRunner
     private static string FindPwsh() =>
         ProcessRunner.Find("pwsh", "/usr/local/bin/pwsh", "/opt/homebrew/bin/pwsh", @"C:\Program Files\PowerShell\7\pwsh.exe")
         ?? throw new SourceException(OperatingSystem.IsMacOS()
-            ? "PowerShell 7 ist auf diesem Mac nicht installiert (brew install powershell) – oder nimm die Shell (zsh)."
-            : "PowerShell 7 (pwsh) ist auf diesem Computer nicht installiert.");
+            ? T("PowerShell 7 ist auf diesem Mac nicht installiert (brew install powershell) – oder nimm die Shell (zsh).", "PowerShell 7 is not installed on this Mac (brew install powershell) – or use the shell (zsh).")
+            : T("PowerShell 7 (pwsh) ist auf diesem Computer nicht installiert.", "PowerShell 7 (pwsh) is not installed on this computer."));
 
     private static string FirstLine(string text) => text.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0) is { } line ? Shorten(line, 120) : "";
 

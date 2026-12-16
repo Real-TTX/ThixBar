@@ -25,47 +25,49 @@ namespace ThixBar.Pages;
 internal sealed class ValueEditor : Border
 {
     private static readonly WidgetSource[] Sources = Enum.GetValues<WidgetSource>();
-    private static readonly string[] DecimalChoices = ["Automatisch", "0", "1", "2", "3", "4"];
+    private static string[] DecimalChoices => [T("Automatisch", "Automatic"), "0", "1", "2", "3", "4"];
     private static (IReadOnlyList<string> Drives, DateTime When)? _drives;
 
     private readonly List<(MatFormField Field, string Name)> _fields = [];
     private readonly TextBlock _number = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _summary = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly MatIcon _chevron = new() { Icon = "chevron-down", Size = 16, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button _up = IconButton("chevron-up", "Nach oben");
-    private readonly Button _down = IconButton("chevron-down", "Nach unten");
-    private readonly Button _remove = IconButton("trash", "Wert entfernen");
+    private readonly Button _up = IconButton("chevron-up", T("Nach oben", "Move up"));
+    private readonly Button _down = IconButton("chevron-down", T("Nach unten", "Move down"));
+    private readonly Button _remove = IconButton("trash", T("Wert entfernen", "Remove value"));
     private readonly StackPanel _body = new() { Spacing = 0, Margin = new Thickness(0, 6, 0, 0) };
 
     // Quelle
-    private readonly TextBox _label = FormFields.TextBox("z. B. Download, Wohnzimmer, C:");
+    private readonly TextBox _label = FormFields.TextBox(T("z. B. Download, Wohnzimmer, C:", "e.g. Download, Living room, C:"));
     private readonly ComboBox _source = new() { ItemsSource = Sources.Select(Texts.SourceName).ToList(), MinWidth = 260 };
     private readonly ComboBox _metric = new() { ItemsSource = Enum.GetValues<SystemMetric>().Select(Texts.MetricName).ToList(), MinWidth = 300 };
     private readonly ComboBox _drive = new() { MinWidth = 300 };
-    private readonly TextBox _adapter = FormFields.TextBox("leer: alle Adapter zusammen (z. B. Ethernet, WLAN)");
+    private readonly TextBox _adapter = FormFields.TextBox(T("leer: alle Adapter zusammen (z. B. Ethernet, WLAN)", "empty: all adapters together (e.g. Ethernet, Wi-Fi)"));
     private readonly ComboBox _haConnection = new() { MinWidth = 300 };
     private readonly ComboBox _haMode = new() { ItemsSource = Enum.GetValues<HomeAssistantMode>().Select(Texts.HomeAssistantModeName).ToList(), MinWidth = 300 };
     private readonly AutoCompleteBox _entity = new() { MinWidth = 300, FilterMode = AutoCompleteFilterMode.Custom, MinimumPrefixLength = 0, MaxDropDownHeight = 320 };
-    private readonly Button _pickEntity = PickButton("Entität auswählen");
+    private readonly Button _pickEntity = PickButton(T("Entität auswählen", "Choose entity"));
     private readonly Border _entityRow = ChosenRow();
     private readonly TextBox _entities = new()
     {
-        AcceptsReturn = true, MinHeight = 64, Watermark = "sensor.steckdose_buero_leistung (eine Entität pro Zeile)", FontFamily = MatTheme.MonoFont(), IsVisible = false,
+        AcceptsReturn = true, MinHeight = 64, Watermark = T("sensor.steckdose_buero_leistung (eine Entität pro Zeile)", "sensor.office_plug_power (one entity per line)"), FontFamily = MatTheme.MonoFont(), IsVisible = false,
     };
     private readonly WrapPanel _entityChips = new() { Orientation = Orientation.Horizontal };
-    private readonly Button _pickEntities = PickButton("Entitäten auswählen");
-    private readonly CheckBox _entitiesAsText = new() { Content = "Als Text bearbeiten", VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _pickEntities = PickButton(T("Entitäten auswählen", "Choose entities"));
+    private readonly CheckBox _entitiesAsText = new() { Content = T("Als Text bearbeiten", "Edit as text"), VerticalAlignment = VerticalAlignment.Center };
     private readonly ComboBox _domain = new() { MinWidth = 300 };
     private readonly ComboBox _countedState = new() { IsEditable = true, MinWidth = 300, PlaceholderText = "on" };
-    private readonly ComboBox _attribute = new() { IsEditable = true, MinWidth = 300, PlaceholderText = "leer: der Zustand (z. B. current_temperature)" };
-    private readonly AutoCompleteBox _area = new() { MinWidth = 300, FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 0, Watermark = "Wohnzimmer" };
-    private readonly Button _pickArea = PickButton("Raum auswählen");
+    private readonly ComboBox _attribute = new() { IsEditable = true, MinWidth = 300, PlaceholderText = T("leer: der Zustand (z. B. current_temperature)", "empty: the state (e.g. current_temperature)") };
+    private readonly AutoCompleteBox _area = new() { MinWidth = 300, FilterMode = AutoCompleteFilterMode.ContainsOrdinal, MinimumPrefixLength = 0, Watermark = T("Wohnzimmer", "Living room") };
+    private readonly Button _pickArea = PickButton(T("Raum auswählen", "Choose room"));
     private readonly Border _areaRow = ChosenRow();
     private readonly TextBlock _entityState = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _energyHint = new()
     {
-        Text = "Nichts einzustellen: ThixBar übernimmt, was im Energie-Dashboard von Home Assistant eingetragen ist – Netz, Solar, Akku, Haus, Gas, "
+        Text = T("Nichts einzustellen: ThixBar übernimmt, was im Energie-Dashboard von Home Assistant eingetragen ist – Netz, Solar, Akku, Haus, Gas, "
                + "Wasser und Geräte; die Leistung jetzt aus seinen Leistungssensoren, die Energie von heute aus seiner Statistik. Als Darstellung passt „Energiefluss“.",
+               "Nothing to set up: ThixBar takes what is entered in the energy dashboard of Home Assistant – grid, solar, battery, home, gas, "
+               + "water and devices; the power now from its power sensors, today’s energy from its statistics. “Energy flow” fits as the display."),
         FontSize = MatTokens.Type.FsSm,
         TextWrapping = TextWrapping.Wrap,
         IsVisible = false,
@@ -77,14 +79,14 @@ internal sealed class ValueEditor : Border
     private readonly TextBlock _fritzHint = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
     private readonly ComboBox _webConnection = new() { MinWidth = 300 };
     private readonly TextBox _webUrl = FormFields.TextBox("https://api.example.com/status");
-    private readonly TextBox _jsonPath = FormFields.TextBox("data.temperature – leer: die Antwort als Text", mono: true);
-    private readonly TextBox _headerName = FormFields.TextBox("z. B. Authorization");
+    private readonly TextBox _jsonPath = FormFields.TextBox(T("data.temperature – leer: die Antwort als Text", "data.temperature – empty: the answer as text"), mono: true);
+    private readonly TextBox _headerName = FormFields.TextBox(T("z. B. Authorization", "e.g. Authorization"));
     private readonly ComboBox _shell = new() { ItemsSource = Enum.GetValues<ScriptShell>().Select(Texts.ShellName).ToList(), MinWidth = 300 };
     private readonly TextBox _script = new() { AcceptsReturn = true, AcceptsTab = true, MinHeight = 160, MaxHeight = 340, TextWrapping = TextWrapping.NoWrap, FontFamily = MatTheme.MonoFont() };
     private readonly NumericUpDown _scriptTimeout = new() { Minimum = 1, Maximum = 600, Increment = 5, FormatString = "0", MinWidth = 160 };
-    private readonly TextBox _pingHost = FormFields.TextBox("1.1.1.1 oder server.local");
+    private readonly TextBox _pingHost = FormFields.TextBox(T("1.1.1.1 oder server.local", "1.1.1.1 or server.local"));
     private readonly TextBox _clockFormat = FormFields.TextBox("HH:mm");
-    private readonly TextBox _timeZone = FormFields.TextBox("Europe/Berlin – leer: die Zeit dieses Computers");
+    private readonly TextBox _timeZone = FormFields.TextBox(T("Europe/Berlin – leer: die Zeit dieses Computers", "Europe/Berlin – empty: this computer’s time"));
     private readonly Dictionary<WidgetSource, Control> _sourcePanels = [];
     private readonly MatFormField _driveField;
     private readonly MatFormField _adapterField;
@@ -98,19 +100,19 @@ internal sealed class ValueEditor : Border
 
     // Aussehen
     private readonly IconChoice _icon = new();
-    private readonly CheckBox _showLabel = FormFields.Check("Namen in der Leiste zeigen (z. B. „C: 63 %“)");
-    private readonly ColorChoice _color = new("Farbe des Werts");
-    private readonly TextBox _format = FormFields.TextBox("leer: passend zur Quelle", mono: true);
-    private readonly TextBox _unit = FormFields.TextBox("leer: die der Quelle");
-    private readonly CheckBox _showUnit = FormFields.Check("Einheit zeigen");
+    private readonly CheckBox _showLabel = FormFields.Check(T("Namen in der Leiste zeigen (z. B. „C: 63 %“)", "Show the name in the bar (e.g. “C: 63%”)"));
+    private readonly ColorChoice _color = new(T("Farbe des Werts", "Color of the value"));
+    private readonly TextBox _format = FormFields.TextBox(T("leer: passend zur Quelle", "empty: to suit the source"), mono: true);
+    private readonly TextBox _unit = FormFields.TextBox(T("leer: die der Quelle", "empty: the source’s"));
+    private readonly CheckBox _showUnit = FormFields.Check(T("Einheit zeigen", "Show unit"));
     private readonly ComboBox _decimals = new() { ItemsSource = DecimalChoices, MinWidth = 140 };
     private readonly TextBox _min = FormFields.TextBox("0");
-    private readonly TextBox _max = FormFields.TextBox("automatisch");
-    private readonly TextBox _warning = FormFields.TextBox("z. B. 75");
-    private readonly TextBox _critical = FormFields.TextBox("z. B. 90");
-    private readonly CheckBox _lowIsBad = FormFields.Check("Niedrig ist schlecht (Akku, freier Platz)");
+    private readonly TextBox _max = FormFields.TextBox(T("automatisch", "automatic"));
+    private readonly TextBox _warning = FormFields.TextBox(T("z. B. 75", "e.g. 75"));
+    private readonly TextBox _critical = FormFields.TextBox(T("z. B. 90", "e.g. 90"));
+    private readonly CheckBox _lowIsBad = FormFields.Check(T("Niedrig ist schlecht (Akku, freier Platz)", "Low is bad (battery, free space)"));
     private readonly NumericUpDown _minWidth = new() { Minimum = 0, Maximum = 20, Increment = 1, FormatString = "0", MinWidth = 130 };
-    private readonly CheckBox _showInBar = FormFields.Check("In der Leiste zeigen (sonst nur im Fenster)");
+    private readonly CheckBox _showInBar = FormFields.Check(T("In der Leiste zeigen (sonst nur im Fenster)", "Show in the bar (otherwise only in the window)"));
 
     private int _index;
     private bool _loading;
@@ -136,19 +138,19 @@ internal sealed class ValueEditor : Border
         _entityState.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _energyHint.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _chevron.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
-        AutomationProperties.SetName(_source, "Quelle");
-        AutomationProperties.SetName(_script, "Skript");
-        AutomationProperties.SetName(_label, "Name des Werts");
-        AutomationProperties.SetName(_entity, "Entität");
-        AutomationProperties.SetName(_area, "Raum");
-        AutomationProperties.SetName(_minWidth, "Mindestbreite");
-        AutomationProperties.SetName(_entities, "Entitäten als Text");
-        AutomationProperties.SetName(_domain, "Domäne");
-        AutomationProperties.SetName(_countedState, "Gezählter Zustand");
-        AutomationProperties.SetName(_attribute, "Attribut");
+        AutomationProperties.SetName(_source, T("Quelle", "Source"));
+        AutomationProperties.SetName(_script, T("Skript", "Script"));
+        AutomationProperties.SetName(_label, T("Name des Werts", "Name of the value"));
+        AutomationProperties.SetName(_entity, T("Entität", "Entity"));
+        AutomationProperties.SetName(_area, T("Raum", "Room"));
+        AutomationProperties.SetName(_minWidth, T("Mindestbreite", "Minimum width"));
+        AutomationProperties.SetName(_entities, T("Entitäten als Text", "Entities as text"));
+        AutomationProperties.SetName(_domain, T("Domäne", "Domain"));
+        AutomationProperties.SetName(_countedState, T("Gezählter Zustand", "Counted state"));
+        AutomationProperties.SetName(_attribute, T("Attribut", "Attribute"));
         _entity.ItemFilter = (search, item) => item is EntityChoice choice && HomeAssistantEntities.Matches(choice, search);
         _entity.ItemSelector = (_, item) => item is EntityChoice choice ? choice.EntityId : "";
-        _entity.Watermark = "ID tippen – z. B. light.kueche – oder auswählen";
+        _entity.Watermark = T("ID tippen – z. B. light.kueche – oder auswählen", "Type the ID – e.g. light.kitchen – or choose");
         _entity.FontFamily = MatTheme.MonoFont();
         _domain.ItemTemplate = new FuncDataTemplate<DomainChoice>((choice, _) => new TextBlock { Text = choice is null ? "" : Texts.DomainLine(choice) });
         _countedState.ItemTemplate = new FuncDataTemplate<StateChoice>((choice, _) => choice is null ? new Panel() : ChoiceLine(choice.State, $"{WidgetSources.StateWord(choice.State)} · {choice.Count}"));
@@ -178,44 +180,52 @@ internal sealed class ValueEditor : Border
         _down.Click += (_, _) => MoveRequested?.Invoke(this, 1);
         _remove.Click += (_, _) => RemoveRequested?.Invoke(this, EventArgs.Empty);
 
-        _driveField = Field("Laufwerk", _drive, "Target", "„Alle Laufwerke“ zeigt jedes Laufwerk des Computers, auf dem das Widget läuft, als eigenen Wert.");
-        _adapterField = Field("Netzwerkadapter", _adapter, "Adapter");
+        _driveField = Field(T("Laufwerk", "Drive"), _drive, "Target",
+            T("„Alle Laufwerke“ zeigt jedes Laufwerk des Computers, auf dem das Widget läuft, als eigenen Wert.", "“Every drive” shows each drive of the computer the widget runs on as a value of its own."));
+        _adapterField = Field(T("Netzwerkadapter", "Network adapter"), _adapter, "Adapter");
         var entityBox = new StackPanel { Spacing = 8, Children = { PickRow(_entity, _pickEntity), _entityRow } };
-        _entityField = Field("Entität", entityBox, "Entities",
-            "Auswählen – oder die ID tippen (Einstellungen › Entitäten in Home Assistant). Ein Licht lässt sich im Fenster schalten und dimmen, ein Thermostat einstellen.");
+        _entityField = Field(T("Entität", "Entity"), entityBox, "Entities",
+            T("Auswählen – oder die ID tippen (Einstellungen › Entitäten in Home Assistant). Ein Licht lässt sich im Fenster schalten und dimmen, ein Thermostat einstellen.",
+                "Choose – or type the ID (Settings › Entities in Home Assistant). A light can be switched and dimmed in the window, a thermostat set."));
         var entitiesBox = new StackPanel
         {
             Spacing = 8,
             Children = { _entityChips, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Children = { _pickEntities, _entitiesAsText } }, _entities },
         };
-        _entitiesField = Field("Entitäten", entitiesBox, "Entities", "Ihre Zustände werden addiert – z. B. die Leistung mehrerer Steckdosen.");
-        _domainField = Field("Domäne", _domain, "Domain", "Die Art der Entitäten, die gezählt werden – mit ihrer Anzahl in Home Assistant.");
-        _countedStateField = Field("Gezählter Zustand", _countedState, "CountedState", "Die Zustände, die es in dieser Domäne gerade gibt – oder ein eigener (on, home, playing …).");
-        _attributeField = Field("Attribut", _attribute, "Attribute", "Optional: ein Attribut statt des Zustands – daneben sein Wert jetzt.");
+        _entitiesField = Field(T("Entitäten", "Entities"), entitiesBox, "Entities", T("Ihre Zustände werden addiert – z. B. die Leistung mehrerer Steckdosen.", "Their states are added up – e.g. the power of several plugs."));
+        _domainField = Field(T("Domäne", "Domain"), _domain, "Domain", T("Die Art der Entitäten, die gezählt werden – mit ihrer Anzahl in Home Assistant.", "The kind of entities that are counted – with their number in Home Assistant."));
+        _countedStateField = Field(T("Gezählter Zustand", "Counted state"), _countedState, "CountedState",
+            T("Die Zustände, die es in dieser Domäne gerade gibt – oder ein eigener (on, home, playing …).", "The states this domain has right now – or your own (on, home, playing …)."));
+        _attributeField = Field(T("Attribut", "Attribute"), _attribute, "Attribute", T("Optional: ein Attribut statt des Zustands – daneben sein Wert jetzt.", "Optional: an attribute instead of the state – beside it its value now."));
         var areaBox = new StackPanel { Spacing = 8, Children = { PickRow(_area, _pickArea), _areaRow } };
-        _areaField = Field("Raum", areaBox, "Area", "Ein Bereich von Home Assistant: in der Leiste Temperatur und Lichter, im Fenster alles darin zum Schalten.");
-        _headerNameField = Field("Header für den Schlüssel", _headerName, "HeaderName", "Optional. Den Wert gibst du unter den Werten ein; er bleibt auf diesem Computer.");
+        _areaField = Field(T("Raum", "Room"), areaBox, "Area",
+            T("Ein Bereich von Home Assistant: in der Leiste Temperatur und Lichter, im Fenster alles darin zum Schalten.", "An area of Home Assistant: temperature and lights in the bar, everything in it to switch in the window."));
+        _headerNameField = Field(T("Header für den Schlüssel", "Header for the key"), _headerName, "HeaderName",
+            T("Optional. Den Wert gibst du unter den Werten ein; er bleibt auf diesem Computer.", "Optional. You enter the value below the values; it stays on this computer."));
 
-        _sourcePanels[WidgetSource.System] = Column(Field("Messwert", _metric, "Metric"), _driveField, _adapterField);
+        _sourcePanels[WidgetSource.System] = Column(Field(T("Messwert", "Metric"), _metric, "Metric"), _driveField, _adapterField);
         _sourcePanels[WidgetSource.HomeAssistant] = Column(
             ConnectionRow(_haConnection, ConnectionKind.HomeAssistant),
-            Field("Art", _haMode, "HaMode"), _entityField, _entitiesField, _domainField, _countedStateField, _attributeField, _areaField, _energyHint, _entityState);
-        _sourcePanels[WidgetSource.UniFi] = Column(ConnectionRow(_unifiConnection, ConnectionKind.UniFi), Field("Messwert", _unifiMetric, "UniFiMetric"));
-        _sourcePanels[WidgetSource.FritzBox] = Column(ConnectionRow(_fritzConnection, ConnectionKind.FritzBox), Field("Messwert", _fritzMetric, "FritzBoxMetric"), _fritzHint);
+            Field(T("Art", "Kind"), _haMode, "HaMode"), _entityField, _entitiesField, _domainField, _countedStateField, _attributeField, _areaField, _energyHint, _entityState);
+        _sourcePanels[WidgetSource.UniFi] = Column(ConnectionRow(_unifiConnection, ConnectionKind.UniFi), Field(T("Messwert", "Metric"), _unifiMetric, "UniFiMetric"));
+        _sourcePanels[WidgetSource.FritzBox] = Column(ConnectionRow(_fritzConnection, ConnectionKind.FritzBox), Field(T("Messwert", "Metric"), _fritzMetric, "FritzBoxMetric"), _fritzHint);
         _sourcePanels[WidgetSource.Web] = Column(
             ConnectionRow(_webConnection, ConnectionKind.Web, optional: true),
-            Field("Adresse", _webUrl, "WebUrl", "Mit Datenquelle genügt der Pfad (/api/status). Werte mit derselben Adresse fragen sie nur einmal ab."),
-            Field("JSON-Pfad", _jsonPath, "JsonPath", "Namen mit Punkt, Index in Klammern: data.sensors[0].value – leer: die erste Zeile der Antwort."),
+            Field(T("Adresse", "Address"), _webUrl, "WebUrl",
+                T("Mit Datenquelle genügt der Pfad (/api/status). Werte mit derselben Adresse fragen sie nur einmal ab.", "With a data source the path is enough (/api/status). Values with the same address ask it only once.")),
+            Field(T("JSON-Pfad", "JSON path"), _jsonPath, "JsonPath",
+                T("Namen mit Punkt, Index in Klammern: data.sensors[0].value – leer: die erste Zeile der Antwort.", "Names with a dot, an index in brackets: data.sensors[0].value – empty: the first line of the answer.")),
             _headerNameField);
         _sourcePanels[WidgetSource.Script] = Column(
-            Field("Shell", _shell, "Shell"),
-            Field("Skript", _script, "Script",
-                "Die Ausgabe wird zum Wert: eine Zeile Text (eine Zahl darin ist der Wert) – oder JSON mit text, value, unit, status, icon, color (auch als Hex-Wert), tooltip, details; mehrere Werte als {\"values\": [{\"label\": …, \"value\": …}]}."),
-            Field("Längste Laufzeit (Sekunden)", _scriptTimeout, "ScriptTimeout"));
-        _sourcePanels[WidgetSource.Ping] = Column(Field("Rechner", _pingHost, "PingHost"));
+            Field(T("Shell", "Shell"), _shell, "Shell"),
+            Field(T("Skript", "Script"), _script, "Script",
+                T("Die Ausgabe wird zum Wert: eine Zeile Text (eine Zahl darin ist der Wert) – oder JSON mit text, value, unit, status, icon, color (auch als Hex-Wert), tooltip, details; mehrere Werte als {\"values\": [{\"label\": …, \"value\": …}]}.",
+                    "The output becomes the value: a line of text (a number in it is the value) – or JSON with text, value, unit, status, icon, color (also as a hex value), tooltip, details; several values as {\"values\": [{\"label\": …, \"value\": …}]}.")),
+            Field(T("Längste Laufzeit (Sekunden)", "Longest run time (seconds)"), _scriptTimeout, "ScriptTimeout"));
+        _sourcePanels[WidgetSource.Ping] = Column(Field(T("Rechner", "Host"), _pingHost, "PingHost"));
         _sourcePanels[WidgetSource.Clock] = Column(
-            Field("Format", _clockFormat, "ClockFormat", "HH:mm · HH:mm:ss · ddd dd.MM. HH:mm"),
-            Field("Zeitzone", _timeZone, "TimeZone"));
+            Field(T("Format", "Format"), _clockFormat, "ClockFormat", T("HH:mm · HH:mm:ss · ddd dd.MM. HH:mm", "HH:mm · h:mm tt · ddd MM/dd h:mm tt")),
+            Field(T("Zeitzone", "Time zone"), _timeZone, "TimeZone"));
 
         var sources = new StackPanel();
         foreach (var panel in _sourcePanels.Values)
@@ -223,23 +233,28 @@ internal sealed class ValueEditor : Border
             sources.Children.Add(panel);
         }
 
-        var scale = Row(Labelled("Anfang", _min), Labelled("Ende", _max));
-        var thresholds = Row(Labelled("Gelb ab", _warning), Labelled("Rot ab", _critical));
-        var lookRow = Row(Labelled("Farbe", _color), Labelled("Symbol", _icon), Labelled("Nachkommastellen", _decimals), Labelled("Mindestbreite (Zeichen)", _minWidth));
-        ToolTip.SetTip(_minWidth, "0: automatisch – so breit wie der größte Wert der Skala, und nie schmaler, solange ThixBar läuft.");
+        var scale = Row(Labelled(T("Anfang", "Start"), _min), Labelled(T("Ende", "End"), _max));
+        var thresholds = Row(Labelled(T("Gelb ab", "Yellow from"), _warning), Labelled(T("Rot ab", "Red from"), _critical));
+        var lookRow = Row(Labelled(T("Farbe", "Color"), _color), Labelled(T("Symbol", "Icon"), _icon), Labelled(T("Nachkommastellen", "Decimals"), _decimals),
+            Labelled(T("Mindestbreite (Zeichen)", "Minimum width (characters)"), _minWidth));
+        ToolTip.SetTip(_minWidth, T("0: automatisch – so breit wie der größte Wert der Skala, und nie schmaler, solange ThixBar läuft.",
+            "0: automatic – as wide as the largest value of the scale, and never narrower while ThixBar runs."));
         var look = Column(
-            SectionTitle("Aussehen des Werts"),
-            Field("Darstellung", lookRow, "Look", "Automatisch: die Farbe der Leiste im Text, eine eigene Farbe je Wert in Kurven, Balken und Ringen. Über einer Schwelle wird der Wert gelb oder rot."),
+            SectionTitle(T("Aussehen des Werts", "Look of the value")),
+            Field(T("Darstellung", "Display"), lookRow, "Look",
+                T("Automatisch: die Farbe der Leiste im Text, eine eigene Farbe je Wert in Kurven, Balken und Ringen. Über einer Schwelle wird der Wert gelb oder rot.",
+                    "Automatic: the color of the bar in text, a color of its own for each value in graphs, bars and rings. Above a threshold the value turns yellow or red.")),
             _showLabel,
-            Row(Labelled("Format", _format, 280), Labelled("Einheit", _unit, 120)),
+            Row(Labelled(T("Format", "Format"), _format, 280), Labelled(T("Einheit", "Unit"), _unit, 120)),
             _showUnit,
-            Field("Skala (Balken, Ring, Kurve)", scale, "Scale", "Leer: 0 bis zum größten Wert – Prozent von 0 bis 100."),
-            Field("Schwellen", thresholds, "Thresholds"),
+            Field(T("Skala (Balken, Ring, Kurve)", "Scale (bars, ring, graph)"), scale, "Scale", T("Leer: 0 bis zum größten Wert – Prozent von 0 bis 100.", "Empty: 0 to the largest value – percent from 0 to 100.")),
+            Field(T("Schwellen", "Thresholds"), thresholds, "Thresholds"),
             _lowIsBad,
             _showInBar);
         ToolTip.SetTip(_format, WidgetFormat.Placeholders);
 
-        _body.Children.Add(Column(Field("Name", _label, "Label", "Im Fenster, in der Legende – und in der Leiste, wenn gewünscht."), Field("Quelle", _source, "Source")));
+        _body.Children.Add(Column(Field(T("Name", "Name"), _label, "Label", T("Im Fenster, in der Legende – und in der Leiste, wenn gewünscht.", "In the window, in the legend – and in the bar, if you like.")),
+            Field(T("Quelle", "Source"), _source, "Source")));
         _body.Children.Add(sources);
         _body.Children.Add(look);
         Child = new StackPanel { Children = { head, _body } };
@@ -356,8 +371,8 @@ internal sealed class ValueEditor : Border
         set
         {
             _index = value;
-            _number.Text = $"Wert {value + 1}";
-            AutomationProperties.SetName(this, $"Wert {value + 1}");
+            _number.Text = F("Wert {0}", "Value {0}", value + 1);
+            AutomationProperties.SetName(this, F("Wert {0}", "Value {0}", value + 1));
             foreach (var (formField, name) in _fields)
             {
                 FormErrors.SetField(formField, WidgetService.ValueField(value, name));
@@ -534,7 +549,7 @@ internal sealed class ValueEditor : Border
         {
             if ((box.Text ?? "").Trim().Length > 0 && ParseNumber(box.Text) is null)
             {
-                throw new BusinessException("Hier steht eine Zahl (z. B. 75 oder 1,5).", WidgetService.ValueField(_index, field));
+                throw new BusinessException(T("Hier steht eine Zahl (z. B. 75 oder 1,5).", "A number goes here (e.g. 75 or 1.5)."), WidgetService.ValueField(_index, field));
             }
         }
 
@@ -670,10 +685,12 @@ internal sealed class ValueEditor : Border
         _fritzHint.Text = (FritzBoxMetric)Math.Max(0, _fritzMetric.SelectedIndex) switch
         {
             FritzBoxMetric.Throughput or FritzBoxMetric.Download or FritzBoxMetric.Upload or FritzBoxMetric.Line or FritzBoxMetric.InternetStatus =>
-                "Ohne Anmeldung, wenn in der FRITZ!Box „Statusinformationen über UPnP übertragen“ an ist (Heimnetz › Netzwerk › Netzwerkeinstellungen) – sonst mit Benutzer und Kennwort der Datenquelle.",
+                T("Ohne Anmeldung, wenn in der FRITZ!Box „Statusinformationen über UPnP übertragen“ an ist (Heimnetz › Netzwerk › Netzwerkeinstellungen) – sonst mit Benutzer und Kennwort der Datenquelle.",
+                    "Without sign-in if “Transmit status information over UPnP” is on in the FRITZ!Box (Home Network › Network › Network Settings) – otherwise with the user and password of the data source."),
             FritzBoxMetric.GuestWifi =>
-                "Braucht Benutzer und Kennwort; zum Schalten das Recht „FRITZ!Box Einstellungen“. Als Darstellung passt „Schalter“ – ein Klick schaltet das Gästenetz.",
-            _ => "Braucht Benutzer und Kennwort der Datenquelle (FRITZ!Box › System › FRITZ!Box-Benutzer).",
+                T("Braucht Benutzer und Kennwort; zum Schalten das Recht „FRITZ!Box Einstellungen“. Als Darstellung passt „Schalter“ – ein Klick schaltet das Gästenetz.",
+                    "Needs a user and password; to switch, the right “FRITZ!Box Settings”. “Switch” fits as the display – a click switches the guest network."),
+            _ => T("Braucht Benutzer und Kennwort der Datenquelle (FRITZ!Box › System › FRITZ!Box-Benutzer).", "Needs the user and password of the data source (FRITZ!Box › System › FRITZ!Box Users)."),
         };
         _headerNameField.IsVisible = ConnectionOf(_webConnection) == Guid.Empty;
         _entityState.IsVisible = _entityState.Text is { Length: > 0 };
@@ -698,7 +715,7 @@ internal sealed class ValueEditor : Border
         {
             if (Catalog is null)
             {
-                _entityState.Text = "Entitäten werden geladen …";
+                _entityState.Text = T("Entitäten werden geladen …", "Loading entities …");
                 ApplyVisibility();
             }
 
@@ -710,7 +727,8 @@ internal sealed class ValueEditor : Border
 
             var changed = !ReferenceEquals(catalog, Catalog);
             (_catalog, _catalogConnection) = (catalog, connection);
-            if (_entityState.Text == "Entitäten werden geladen …" || _entityState.Text?.StartsWith("Die Entitäten ließen sich nicht laden", StringComparison.Ordinal) == true)
+            if (_entityState.Text == T("Entitäten werden geladen …", "Loading entities …")
+                || _entityState.Text?.StartsWith(T("Die Entitäten ließen sich nicht laden", "The entities could not be loaded"), StringComparison.Ordinal) == true)
             {
                 _entityState.Text = "";
             }
@@ -725,7 +743,7 @@ internal sealed class ValueEditor : Border
         }
         catch (BusinessException exception)
         {
-            _entityState.Text = $"Die Entitäten ließen sich nicht laden: {exception.Message}";
+            _entityState.Text = F("Die Entitäten ließen sich nicht laden: {0}", "The entities could not be loaded: {0}", exception.Message);
             ApplyVisibility();
             return null;
         }
@@ -832,7 +850,7 @@ internal sealed class ValueEditor : Border
         var catalog = Catalog;
         var entity = id.Length > 0 ? catalog?.Find(id) : null;
         _entityRow.Child = entity is not null ? EntityViews.Row(entity)
-            : catalog is not null && id.Length > 0 ? Hint($"„{id}“ kennt Home Assistant nicht – oder noch nicht: „Auswählen …“ › Neu laden.")
+            : catalog is not null && id.Length > 0 ? Hint(F("„{0}“ kennt Home Assistant nicht – oder noch nicht: „Auswählen …“ › Neu laden.", "Home Assistant does not know “{0}” – or not yet: “Choose …” › Reload.", id))
             : null;
         _entityRow.IsVisible = _entityRow.Child is not null;
     }
@@ -845,7 +863,7 @@ internal sealed class ValueEditor : Border
         var room = name.Length > 0 ? catalog?.FindRoom(name) : null;
         _areaRow.Child = room is not null ? EntityViews.RoomRow(room)
             : catalog is { RoomsProblem.Length: > 0 } ? Hint(catalog.RoomsProblem)
-            : catalog is not null && name.Length > 0 ? Hint($"Den Raum „{name}“ kennt Home Assistant nicht.")
+            : catalog is not null && name.Length > 0 ? Hint(F("Den Raum „{0}“ kennt Home Assistant nicht.", "Home Assistant does not know the room “{0}”.", name))
             : null;
         _areaRow.IsVisible = _areaRow.Child is not null;
     }
@@ -863,7 +881,7 @@ internal sealed class ValueEditor : Border
 
         if (ids.Count == 0)
         {
-            _entityChips.Children.Add(Hint("Noch keine Entität gewählt."));
+            _entityChips.Children.Add(Hint(T("Noch keine Entität gewählt.", "No entity chosen yet.")));
         }
     }
 
@@ -872,7 +890,11 @@ internal sealed class ValueEditor : Border
     /// <summary>The drives to choose: the system drive, every drive, the drives of this computer, and the one the value names.</summary>
     private void LoadDrives(string target)
     {
-        var choices = new List<DriveChoice> { new("", OperatingSystem.IsWindows() ? "Systemlaufwerk" : "Startvolume"), new("*", "Alle Laufwerke (jedes ein Wert)") };
+        var choices = new List<DriveChoice>
+        {
+            new("", OperatingSystem.IsWindows() ? T("Systemlaufwerk", "System drive") : T("Startvolume", "Startup disk")),
+            new("*", T("Alle Laufwerke (jedes ein Wert)", "Every drive (each a value)")),
+        };
         try
         {
             // asked once for every card of a while (a form with several values, a list of templates)
@@ -890,7 +912,7 @@ internal sealed class ValueEditor : Border
 
         if (target.Length > 0 && choices.All(choice => choice.Target != target))
         {
-            choices.Add(new DriveChoice(target, $"{target} (auf einem anderen Computer)"));
+            choices.Add(new DriveChoice(target, F("{0} (auf einem anderen Computer)", "{0} (on another computer)", target)));
         }
 
         _drive.ItemsSource = choices;
@@ -903,7 +925,7 @@ internal sealed class ValueEditor : Border
         _haConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.HomeAssistant).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
         _unifiConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.UniFi).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
         _fritzConnection.ItemsSource = ConnectionService.OfKind(ConnectionKind.FritzBox).Select(connection => new ConnectionChoice(connection.Id, connection.Name)).ToList();
-        _webConnection.ItemsSource = new[] { new ConnectionChoice(Guid.Empty, "Keine – eigene Adresse") }
+        _webConnection.ItemsSource = new[] { new ConnectionChoice(Guid.Empty, T("Keine – eigene Adresse", "None – own address")) }
             .Concat(ConnectionService.OfKind(ConnectionKind.Web).Select(connection => new ConnectionChoice(connection.Id, connection.Name))).ToList();
     }
 
@@ -917,15 +939,17 @@ internal sealed class ValueEditor : Border
 
     private Control ConnectionRow(ComboBox box, ConnectionKind kind, bool optional = false)
     {
-        AutomationProperties.SetName(box, $"Datenquelle {Texts.ConnectionKindName(kind)}");
-        var add = PageLayout.Button("plus", "Neue Datenquelle …");
+        AutomationProperties.SetName(box, F("Datenquelle {0}", "Data source {0}", Texts.ConnectionKindName(kind)));
+        var add = PageLayout.Button("plus", T("Neue Datenquelle …", "New data source …"));
         add.Click += (_, _) => NewConnectionRequested?.Invoke(this, kind);
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto"), ColumnSpacing = 8 };
         row.Children.Add(box);
         Grid.SetColumn(add, 1);
         row.Children.Add(add);
-        return Field("Datenquelle", row, "Connection",
-            optional ? "Optional: Adresse, Header und Schlüssel kommen dann von ihr." : "Eine Datenquelle für viele Werte: einmal anlegen, in jedem Widget wählen.");
+        return Field(T("Datenquelle", "Data source"), row, "Connection",
+            optional
+                ? T("Optional: Adresse, Header und Schlüssel kommen dann von ihr.", "Optional: address, header and key then come from it.")
+                : T("Eine Datenquelle für viele Werte: einmal anlegen, in jedem Widget wählen.", "One data source for many values: create it once, choose it in every widget."));
     }
 
     private MatFormField Field(string label, Control content, string name, string? hint = null)
@@ -969,7 +993,7 @@ internal sealed class ValueEditor : Border
     }
 
     /// <summary>"Auswählen …": opens the picker (its name says what it picks).</summary>
-    private static Button PickButton(string name) => PageLayout.Named(new Button { Content = new IconLabel { Icon = "search", Text = "Auswählen …" } }, name);
+    private static Button PickButton(string name) => PageLayout.Named(new Button { Content = new IconLabel { Icon = "search", Text = T("Auswählen …", "Choose …") } }, name);
 
     /// <summary>The field to type in with "Auswählen …" beside it.</summary>
     private static Grid PickRow(Control box, Button pick)
@@ -1028,7 +1052,7 @@ internal sealed class ValueEditor : Border
     private static double? ParseNumber(string? text) =>
         (text ?? "").Trim() is { Length: > 0 } value && double.TryParse(value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
 
-    private static string Number(double? value) => value is { } number ? number.ToString("0.##", WidgetFormat.German) : "";
+    private static string Number(double? value) => value is { } number ? number.ToString("0.##", WidgetFormat.Culture) : "";
 
     /// <summary>A data source in a choice.</summary>
     private sealed record ConnectionChoice(Guid Id, string Name)

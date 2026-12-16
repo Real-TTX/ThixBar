@@ -52,7 +52,7 @@ public static class HomeAssistantEntities
             Position = Number("current_position"),
             Volume = volume is { } loudness ? Math.Round(loudness * 100) : null,
             Changed = state.TryGetProperty("last_changed", out var changed) && DateTimeOffset.TryParse(changed.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var when)
-                ? when.ToLocalTime().ToString("dd.MM. HH:mm", WidgetFormat.German)
+                ? when.ToLocalTime().ToString($"{DayMonthPattern(WidgetFormat.Culture)} {WidgetFormat.Culture.DateTimeFormat.ShortTimePattern}", WidgetFormat.Culture)
                 : "–",
         };
     }
@@ -116,7 +116,7 @@ public static class HomeAssistantEntities
             "media_player" => CallAsync(entity, "media_player.media_play_pause", null, cancellationToken),
             "climate" => CallAsync(entity, entity.State == "off" ? "climate.turn_on" : "climate.turn_off", null, cancellationToken),
             _ when CanSwitch(entity.Domain) => CallAsync(entity, $"{entity.Domain}.toggle", null, cancellationToken),
-            _ => throw new BusinessException($"„{entity.Name}“ lässt sich nicht schalten."),
+            _ => throw new BusinessException(F("„{0}“ lässt sich nicht schalten.", "“{0}” can’t be switched.", entity.Name)),
         };
     }
 
@@ -142,7 +142,7 @@ public static class HomeAssistantEntities
     {
         if (!entity.HvacModes.Contains(mode))
         {
-            throw new BusinessException($"„{entity.Name}“ kennt den Modus „{mode}“ nicht.");
+            throw new BusinessException(F("„{0}“ kennt den Modus „{1}“ nicht.", "“{0}” doesn’t know the mode “{1}”.", entity.Name, mode));
         }
 
         return CallAsync(entity, "climate.set_hvac_mode", new() { ["hvac_mode"] = mode }, cancellationToken);
@@ -154,7 +154,7 @@ public static class HomeAssistantEntities
         "open" => CallAsync(entity, "cover.open_cover", null, cancellationToken),
         "close" => CallAsync(entity, "cover.close_cover", null, cancellationToken),
         "stop" => CallAsync(entity, "cover.stop_cover", null, cancellationToken),
-        _ => throw new BusinessException("Diesen Befehl gibt es nicht."),
+        _ => throw new BusinessException(T("Diesen Befehl gibt es nicht.", "This command doesn’t exist.")),
     };
 
     /// <summary>A media player: play/pause, next, previous.</summary>
@@ -163,7 +163,7 @@ public static class HomeAssistantEntities
         "play_pause" => CallAsync(entity, "media_player.media_play_pause", null, cancellationToken),
         "next" => CallAsync(entity, "media_player.media_next_track", null, cancellationToken),
         "previous" => CallAsync(entity, "media_player.media_previous_track", null, cancellationToken),
-        _ => throw new BusinessException("Diesen Befehl gibt es nicht."),
+        _ => throw new BusinessException(T("Diesen Befehl gibt es nicht.", "This command doesn’t exist.")),
     };
 
     /// <summary>The volume of a media player (0–100 %).</summary>
@@ -177,7 +177,7 @@ public static class HomeAssistantEntities
         "script" => CallAsync(entity, "script.turn_on", null, cancellationToken),
         "button" => CallAsync(entity, "button.press", null, cancellationToken),
         "input_button" => CallAsync(entity, "input_button.press", null, cancellationToken),
-        _ => throw new BusinessException($"„{entity.Name}“ lässt sich nicht ausführen."),
+        _ => throw new BusinessException(F("„{0}“ lässt sich nicht ausführen.", "“{0}” can’t be run.", entity.Name)),
     };
 
     /// <summary>Every entity of a data source (the form's choice) with state, room and attributes, sorted by name.</summary>
@@ -245,7 +245,8 @@ public static class HomeAssistantEntities
         }
         catch (SourceException exception)
         {
-            problem = $"Ohne Räume: {exception.Message} Die Räume liest ThixBar über die Template-API von Home Assistant, und die erlaubt nur das Token eines Administrators.";
+            problem = F("Ohne Räume: {0} Die Räume liest ThixBar über die Template-API von Home Assistant, und die erlaubt nur das Token eines Administrators.",
+                "No rooms: {0} ThixBar reads the rooms through the template API of Home Assistant, which only allows the token of an administrator.", exception.Message);
         }
 
         var entities = states.ValueKind == JsonValueKind.Array ? states.EnumerateArray().Select(ChoiceOf).Where(choice => choice.EntityId.Length > 0).ToList() : [];
@@ -349,7 +350,7 @@ public static class HomeAssistantEntities
             .GroupBy(entity => (entity.AreaId, entity.Area))
             .OrderBy(group => group.Key.AreaId.Length == 0)
             .ThenBy(group => group.Key.Area, StringComparer.CurrentCultureIgnoreCase)
-            .Select(group => new EntityGroup(group.Key.AreaId, group.Key.AreaId.Length == 0 ? "Ohne Raum" : group.Key.Area,
+            .Select(group => new EntityGroup(group.Key.AreaId, group.Key.AreaId.Length == 0 ? T("Ohne Raum", "No room") : group.Key.Area,
                 group.OrderBy(entity => Order(entity.Domain)).ThenBy(entity => entity.Name, StringComparer.CurrentCultureIgnoreCase).ToList()))
             .ToList();
 
@@ -397,7 +398,7 @@ public static class HomeAssistantEntities
         if (lights.Count > 0)
         {
             var on = lights.Count(IsOn);
-            parts.Add(lights.Count == 1 ? $"1 Licht, {(on == 1 ? "an" : "aus")}" : $"{lights.Count} Lichter, {on} an");
+            parts.Add(lights.Count == 1 ? on == 1 ? T("1 Licht, an", "1 light, on") : T("1 Licht, aus", "1 light, off") : F("{0} Lichter, {1} an", "{0} lights, {1} on", lights.Count, on));
         }
 
         var temperature = room.Entities
@@ -411,7 +412,7 @@ public static class HomeAssistantEntities
 
         if (parts.Count == 0)
         {
-            parts.Add(room.Entities.Count == 0 ? "leer" : room.Entities.Count == 1 ? "1 Gerät" : $"{room.Entities.Count} Geräte");
+            parts.Add(room.Entities.Count == 0 ? T("leer", "empty") : room.Entities.Count == 1 ? T("1 Gerät", "1 device") : F("{0} Geräte", "{0} devices", room.Entities.Count));
         }
 
         return string.Join(" · ", parts);
@@ -481,6 +482,10 @@ public static class HomeAssistantEntities
         };
     }
 
+    /// <summary>The culture's short date without the year: "dd.MM." in German ("30.11."), "M/d" in American English.</summary>
+    internal static string DayMonthPattern(CultureInfo culture) =>
+        culture.DateTimeFormat.ShortDatePattern.Replace("y", "", StringComparison.Ordinal).TrimStart('/', '-', ' ', ',', '.').TrimEnd('/', '-', ' ', ',');
+
     /// <summary>Text to search in: lower case, umlauts as two letters ("Küche" → "kueche"), "_" as a space.</summary>
     private static string Fold(string text) => text.ToLowerInvariant()
         .Replace("ä", "ae", StringComparison.Ordinal).Replace("ö", "oe", StringComparison.Ordinal).Replace("ü", "ue", StringComparison.Ordinal)
@@ -496,7 +501,7 @@ public static class HomeAssistantEntities
         var (connection, token) = Open(connectionId);
         if (!Uri.TryCreate(connection.Url, UriKind.Absolute, out var source) || source.Scheme is not ("http" or "https"))
         {
-            throw new BusinessException("Die Adresse der Datenquelle ist keine Web-Adresse (https://…).", "Connection");
+            throw new BusinessException(T("Die Adresse der Datenquelle ist keine Web-Adresse (https://…).", "The address of the data source isn’t a web address (https://…)."), "Connection");
         }
 
         var origin = source.GetLeftPart(UriPartial.Authority);
@@ -506,7 +511,7 @@ public static class HomeAssistantEntities
             : new Uri(connection.Url.TrimEnd('/') + "/" + (trimmed.Length > 0 ? trimmed.TrimStart('/') : "lovelace/0"));
         if (address.Scheme is not ("http" or "https"))
         {
-            throw new BusinessException("Das Dashboard ist keine Web-Adresse.", "Connection");
+            throw new BusinessException(T("Das Dashboard ist keine Web-Adresse.", "The dashboard isn’t a web address."), "Connection");
         }
         var tokens = JsonSerializer.Serialize(new Dictionary<string, object>
         {
@@ -540,7 +545,7 @@ public static class HomeAssistantEntities
         var connection = ConnectionService.Get(connectionId);
         if (connection is not { Kind: ConnectionKind.HomeAssistant })
         {
-            throw new BusinessException("Diese Home-Assistant-Datenquelle gibt es nicht mehr.", "Connection");
+            throw new BusinessException(T("Diese Home-Assistant-Datenquelle gibt es nicht mehr.", "This Home Assistant data source no longer exists."), "Connection");
         }
 
         return (connection, ConnectionService.SecretOf(connection.Id));

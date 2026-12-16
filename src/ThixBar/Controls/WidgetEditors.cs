@@ -19,8 +19,8 @@ internal sealed class IconChoice : ComboBox
         ItemsSource = new[] { "" }.Concat(WidgetIcons.Offered).ToList();
         MinWidth = 220;
         MaxDropDownHeight = 360;
-        ItemTemplate = new FuncDataTemplate<string>((name, _) => new IconLabel { Icon = string.IsNullOrEmpty(name) ? "x" : name, Text = string.IsNullOrEmpty(name) ? "Kein Symbol" : name });
-        AutomationProperties.SetName(this, "Symbol");
+        ItemTemplate = new FuncDataTemplate<string>((name, _) => new IconLabel { Icon = string.IsNullOrEmpty(name) ? "x" : name, Text = string.IsNullOrEmpty(name) ? T("Kein Symbol", "No icon") : name });
+        AutomationProperties.SetName(this, T("Symbol", "Icon"));
     }
 
     protected override Type StyleKeyOverride => typeof(ComboBox);
@@ -83,9 +83,9 @@ internal sealed class ColorChoice : Button
             swatches.Children.Add(pick);
         }
 
-        _flyoutContent.Children.Add(Caption("Farben des Themas (hell und dunkel)"));
+        _flyoutContent.Children.Add(Caption(T("Farben des Themas (hell und dunkel)", "Theme colors (light and dark)")));
         _flyoutContent.Children.Add(swatches);
-        _flyoutContent.Children.Add(Caption("Eigene Farbe"));
+        _flyoutContent.Children.Add(Caption(T("Eigene Farbe", "Custom color")));
         _flyout.Content = _flyoutContent;
         // the colour picker is made when it is opened the first time (a form has many colour choices)
         _flyout.Opening += (_, _) => Picker();
@@ -173,7 +173,7 @@ internal sealed class ActionEditor : Border
 
     private readonly bool _isQuick;
     private readonly ComboBox _kind = new() { MinWidth = 260 };
-    private readonly TextBox _label = FormFields.TextBox("Beschriftung des Knopfs");
+    private readonly TextBox _label = FormFields.TextBox(T("Beschriftung des Knopfs", "Label of the button"));
     private readonly IconChoice _icon = new();
     private readonly TextBox _target = FormFields.TextBox();
     private readonly TextBox _argument = FormFields.TextBox();
@@ -192,24 +192,25 @@ internal sealed class ActionEditor : Border
     private readonly MatFormField _sizeField;
     private readonly MatFormField _shellField;
     private readonly MatFormField _codeField;
-    private readonly Button _remove = PageLayout.Button("trash", "Entfernen");
+    private readonly Button _remove = PageLayout.Button("trash", T("Entfernen", "Remove"));
 
     public ActionEditor(bool isQuick, string field)
     {
         _isQuick = isQuick;
         _kind.ItemsSource = (isQuick ? QuickKinds : ClickKinds).Select(Texts.ActionName).ToList();
-        AutomationProperties.SetName(_kind, isQuick ? "Art der Schnellaktion" : "Bei Klick");
-        AutomationProperties.SetName(_connection, "Datenquelle der Aktion");
-        AutomationProperties.SetName(_guest, "Gästenetz");
-        _labelField = FormFields.Field("Beschriftung", _label, field);
-        _iconField = FormFields.Field("Symbol", _icon, field);
-        _targetField = FormFields.Field("Adresse", _target, field);
-        _argumentField = FormFields.Field("Entität", _argument, field);
-        _connectionField = FormFields.Field("Home Assistant", _connection, field, "Leer: die Datenquelle des ersten Werts von Home Assistant.");
-        _guestField = FormFields.Field("Gästenetz", _guest, field, "Braucht einen FRITZ!Box-Benutzer mit dem Recht „FRITZ!Box Einstellungen“.");
-        _sizeField = FormFields.Field("Größe des Fensters (Breite × Höhe)", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _width, new TextBlock { Text = "×", VerticalAlignment = VerticalAlignment.Center }, _height } }, field);
+        AutomationProperties.SetName(_kind, isQuick ? T("Art der Schnellaktion", "Kind of quick action") : T("Bei Klick", "On click"));
+        AutomationProperties.SetName(_connection, T("Datenquelle der Aktion", "Data source of the action"));
+        AutomationProperties.SetName(_guest, T("Gästenetz", "Guest network"));
+        _labelField = FormFields.Field(T("Beschriftung", "Label"), _label, field);
+        _iconField = FormFields.Field(T("Symbol", "Icon"), _icon, field);
+        _targetField = FormFields.Field(T("Adresse", "Address"), _target, field);
+        _argumentField = FormFields.Field(T("Entität", "Entity"), _argument, field);
+        _connectionField = FormFields.Field("Home Assistant", _connection, field, T("Leer: die Datenquelle des ersten Werts von Home Assistant.", "Empty: the data source of the first Home Assistant value."));
+        _guestField = FormFields.Field(T("Gästenetz", "Guest network"), _guest, field,
+            T("Braucht einen FRITZ!Box-Benutzer mit dem Recht „FRITZ!Box Einstellungen“.", "Needs a FRITZ!Box user with the right “FRITZ!Box Settings”."));
+        _sizeField = FormFields.Field(T("Größe des Fensters (Breite × Höhe)", "Size of the window (width × height)"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _width, new TextBlock { Text = "×", VerticalAlignment = VerticalAlignment.Center }, _height } }, field);
         _shellField = FormFields.Field("Shell", _shell, field);
-        _codeField = FormFields.Field("Skript", _code, field);
+        _codeField = FormFields.Field(T("Skript", "Script"), _code, field);
         _kind.SelectionChanged += (_, _) =>
         {
             var chosen = ConnectionOf();
@@ -227,7 +228,7 @@ internal sealed class ActionEditor : Border
         _remove.Click += (_, _) => RemoveRequested?.Invoke(this, EventArgs.Empty);
         _remove.IsVisible = isQuick;
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
-        head.Children.Add(FormFields.Field(isQuick ? "Art" : "Bei Klick", _kind, field));
+        head.Children.Add(FormFields.Field(isQuick ? T("Art", "Kind") : T("Bei Klick", "On click"), _kind, field));
         Grid.SetColumn(_remove, 1);
         _remove.VerticalAlignment = VerticalAlignment.Center;
         head.Children.Add(_remove);
@@ -286,7 +287,7 @@ internal sealed class ActionEditor : Border
     private void LoadConnections(Guid chosen)
     {
         var kind = Kind == ActionKind.FritzBoxGuestNetwork ? ConnectionKind.FritzBox : ConnectionKind.HomeAssistant;
-        var choices = new[] { new ConnectionChoice(Guid.Empty, "Die des Widgets") }
+        var choices = new[] { new ConnectionChoice(Guid.Empty, T("Die des Widgets", "The widget’s")) }
             .Concat(Core.Business.ConnectionService.OfKind(kind).Select(connection => new ConnectionChoice(connection.Id, connection.Name))).ToList();
         _connection.ItemsSource = choices;
         _connection.SelectedItem = choices.FirstOrDefault(choice => choice.Id == chosen) ?? choices[0];
@@ -321,23 +322,29 @@ internal sealed class ActionEditor : Border
         _argumentField.IsVisible = kind is ActionKind.HomeAssistantService or ActionKind.OpenProgram or ActionKind.ToggleEntity;
         _connectionField.IsVisible = UsesConnection && (_connection.ItemsSource?.Cast<object>().Count() ?? 0) > 2;
         _connectionField.Label = kind == ActionKind.FritzBoxGuestNetwork ? "FRITZ!Box" : "Home Assistant";
-        _connectionField.Hint = kind == ActionKind.FritzBoxGuestNetwork ? "Leer: die FRITZ!Box des ersten Werts der FRITZ!Box." : "Leer: die Datenquelle des ersten Werts von Home Assistant.";
+        _connectionField.Hint = kind == ActionKind.FritzBoxGuestNetwork
+            ? T("Leer: die FRITZ!Box des ersten Werts der FRITZ!Box.", "Empty: the FRITZ!Box of the first FRITZ!Box value.")
+            : T("Leer: die Datenquelle des ersten Werts von Home Assistant.", "Empty: the data source of the first Home Assistant value.");
         _guestField.IsVisible = kind == ActionKind.FritzBoxGuestNetwork;
         _sizeField.IsVisible = kind == ActionKind.HomeAssistantDashboard;
         _shellField.IsVisible = _codeField.IsVisible = kind == ActionKind.RunScript;
         (_targetField.Label, _target.Watermark, _targetField.Hint) = kind switch
         {
-            ActionKind.HomeAssistantService => ("Dienst", "light.toggle", "Bereich.Dienst, z. B. light.turn_off, switch.toggle, scene.turn_on"),
-            ActionKind.HomeAssistantDashboard => ("Dashboard", "lovelace/0 – leer: die Übersicht",
-                "Der Pfad hinter der Adresse von Home Assistant (z. B. dashboard-wohnzimmer/0). Angemeldet wird mit dem Token der Datenquelle auf diesem Computer."),
-            ActionKind.OpenProgram => ("Programm oder Datei", OperatingSystem.IsWindows() ? @"C:\Programme\…\programm.exe" : "Safari oder /Applications/….app", "Läuft erst, wenn es auf diesem Computer erlaubt ist."),
-            _ => ("Adresse", "https://…", null),
+            ActionKind.HomeAssistantService => (T("Dienst", "Service"), "light.toggle", T("Bereich.Dienst, z. B. light.turn_off, switch.toggle, scene.turn_on", "domain.service, e.g. light.turn_off, switch.toggle, scene.turn_on")),
+            ActionKind.HomeAssistantDashboard => ("Dashboard", T("lovelace/0 – leer: die Übersicht", "lovelace/0 – empty: the overview"),
+                T("Der Pfad hinter der Adresse von Home Assistant (z. B. dashboard-wohnzimmer/0). Angemeldet wird mit dem Token der Datenquelle auf diesem Computer.",
+                    "The path after the address of Home Assistant (e.g. dashboard-living-room/0). It signs in with the token of the data source on this computer.")),
+            ActionKind.OpenProgram => (T("Programm oder Datei", "Program or file"),
+                OperatingSystem.IsWindows() ? T(@"C:\Programme\…\programm.exe", @"C:\Program Files\…\program.exe") : T("Safari oder /Applications/….app", "Safari or /Applications/….app"),
+                T("Läuft erst, wenn es auf diesem Computer erlaubt ist.", "Runs only once it is allowed on this computer.")),
+            _ => (T("Adresse", "Address"), "https://…", null),
         };
         (_argumentField.Label, _argument.Watermark, _argumentField.Hint) = kind switch
         {
-            ActionKind.OpenProgram => ("Argumente", "optional", null),
-            ActionKind.ToggleEntity => ("Entität", "leer: die des Widgets (z. B. light.kueche)", "Schaltet an ↔ aus; eine Szene oder ein Skript wird ausgeführt."),
-            _ => ("Entität", "leer: die des Widgets – oder all für alle", null),
+            ActionKind.OpenProgram => (T("Argumente", "Arguments"), "optional", null),
+            ActionKind.ToggleEntity => (T("Entität", "Entity"), T("leer: die des Widgets (z. B. light.kueche)", "empty: the widget’s (e.g. light.kitchen)"),
+                T("Schaltet an ↔ aus; eine Szene oder ein Skript wird ausgeführt.", "Switches on ↔ off; a scene or a script is run.")),
+            _ => (T("Entität", "Entity"), T("leer: die des Widgets – oder all für alle", "empty: the widget’s – or all for every one"), null),
         };
     }
 

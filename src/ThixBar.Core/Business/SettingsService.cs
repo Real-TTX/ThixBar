@@ -83,22 +83,22 @@ public static class SettingsService
     {
         if (!Enum.IsDefined(settings.Theme) || !Enum.IsDefined(settings.Placement) || !Enum.IsDefined(settings.Style))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice doesn’t exist."));
         }
 
         if (settings.FontSize is < MinFontSize or > MaxFontSize || double.IsNaN(settings.FontSize))
         {
-            throw new BusinessException($"Die Schriftgröße liegt zwischen {MinFontSize:0} und {MaxFontSize:0} Punkt.", nameof(AppSettings.FontSize));
+            throw new BusinessException(F("Die Schriftgröße liegt zwischen {0:0} und {1:0} Punkt.", "The font size is between {0:0} and {1:0} points.", MinFontSize, MaxFontSize), nameof(AppSettings.FontSize));
         }
 
         if (settings.Spacing is < 0 or > 40 || double.IsNaN(settings.Spacing))
         {
-            throw new BusinessException("Der Abstand liegt zwischen 0 und 40 Pixel.", nameof(AppSettings.Spacing));
+            throw new BusinessException(T("Der Abstand liegt zwischen 0 und 40 Pixel.", "The spacing is between 0 and 40 pixels."), nameof(AppSettings.Spacing));
         }
 
         if (settings.PlacementOffset is < 0 or > MaxPlacementOffset)
         {
-            throw new BusinessException($"Der Abstand liegt zwischen 0 und {MaxPlacementOffset} Pixel.", nameof(AppSettings.PlacementOffset));
+            throw new BusinessException(F("Der Abstand liegt zwischen 0 und {0} Pixel.", "The offset is between 0 and {0} pixels.", MaxPlacementOffset), nameof(AppSettings.PlacementOffset));
         }
     }
 }

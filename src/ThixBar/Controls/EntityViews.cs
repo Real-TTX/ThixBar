@@ -40,7 +40,7 @@ internal static class EntityViews
         var names = TwoLines(room.Name, HomeAssistantEntities.RoomSummary(room), mono: false);
         Grid.SetColumn(names, 1);
         row.Children.Add(names);
-        var count = Muted(Texts.Count(room.Entities.Count, "Entität", "Entitäten"));
+        var count = Muted(Texts.Count(room.Entities.Count, "Entität", "entity", "Entitäten", "entities"));
         count.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(count, 2);
         row.Children.Add(count);
@@ -62,8 +62,8 @@ internal static class EntityViews
             MinHeight = 0,
             VerticalAlignment = VerticalAlignment.Center,
         }.Themed("MatButton.Icon");
-        PageLayout.Named(close, $"{name} entfernen");
-        ToolTip.SetTip(close, "Entfernen");
+        PageLayout.Named(close, F("{0} entfernen", "Remove {0}", name));
+        ToolTip.SetTip(close, T("Entfernen", "Remove"));
         close.Click += (_, _) => remove();
         var text = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center, FontSize = MatTokens.Type.FsSm, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(text, entity is null ? entityId : $"{entityId} · {HomeAssistantEntities.StateText(entity)}");

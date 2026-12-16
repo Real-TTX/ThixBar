@@ -234,7 +234,7 @@ internal sealed class BarStrip : StackPanel
         _more.Count = chips.Count - shown;
         _more.IsVisible = shown < chips.Count;
         _fitted = true;
-        ToolTip.SetTip(_more, _more.IsVisible ? $"Weitere Widgets: {string.Join(", ", chips.Skip(shown).Select(chip => chip.Widget?.Name))}" : null);
+        ToolTip.SetTip(_more, _more.IsVisible ? F("Weitere Widgets: {0}", "More widgets: {0}", string.Join(", ", chips.Skip(shown).Select(chip => chip.Widget?.Name))) : null);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -346,7 +346,7 @@ internal sealed class MoreChip : Border
         VerticalAlignment = VerticalAlignment.Center;
         Focusable = true;
         Cursor = new Cursor(StandardCursorType.Hand);
-        Avalonia.Automation.AutomationProperties.SetName(this, "Weitere Widgets");
+        Avalonia.Automation.AutomationProperties.SetName(this, T("Weitere Widgets", "More widgets"));
         PointerEntered += (_, _) =>
         {
             _isHovered = true;

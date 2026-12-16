@@ -39,7 +39,7 @@ public static class EnergyDashboard
         if (!flow.HasLive && !flow.HasToday && error is not null)
         {
             // nothing to show but zeros: the widget says why instead
-            throw new SourceException($"Die Statistik des Energie-Dashboards konnte nicht gelesen werden: {error}");
+            throw new SourceException(F("Die Statistik des Energie-Dashboards konnte nicht gelesen werden: {0}", "The statistics of the energy dashboard could not be read: {0}", error));
         }
 
         return Values(flow);
@@ -307,13 +307,13 @@ public static class EnergyDashboard
         }
         catch (HomeAssistantCommandException exception) when (exception.Code == "not_found")
         {
-            throw new SourceException("Das Energie-Dashboard ist in Home Assistant noch nicht eingerichtet (Einstellungen › Dashboards › Energie).");
+            throw new SourceException(T("Das Energie-Dashboard ist in Home Assistant noch nicht eingerichtet (Einstellungen › Dashboards › Energie).", "The energy dashboard is not set up in Home Assistant yet (Settings › Dashboards › Energy)."));
         }
 
         var prefs = ParsePrefs(answer);
         if (!prefs.HasGrid && !prefs.HasSolar && !prefs.HasBattery && prefs.Home.Count + prefs.HomePower.Count + prefs.Devices.Count + prefs.Gas.Count + prefs.Water.Count == 0)
         {
-            throw new SourceException("Im Energie-Dashboard von Home Assistant ist noch nichts eingerichtet (Einstellungen › Dashboards › Energie).");
+            throw new SourceException(T("Im Energie-Dashboard von Home Assistant ist noch nichts eingerichtet (Einstellungen › Dashboards › Energie).", "Nothing is set up in the energy dashboard of Home Assistant yet (Settings › Dashboards › Energy)."));
         }
 
         Prefs[connection.Id] = (prefs, AppClock.UtcNow);
@@ -653,23 +653,23 @@ public static class EnergyDashboard
         var today = flow.Today;
         if (flow.HasGrid && SelfSufficiency(today) is { } sufficiency)
         {
-            kpis.Add(new ReadingDetail("Autarkie", Percent(sufficiency)));
+            kpis.Add(new ReadingDetail(T("Autarkie", "Self-sufficiency"), Percent(sufficiency)));
         }
 
         if (flow.HasSolar && SelfConsumption(today) is { } consumption)
         {
-            kpis.Add(new ReadingDetail("Eigenverbrauch", Percent(consumption)));
+            kpis.Add(new ReadingDetail(T("Eigenverbrauch", "Self-consumption"), Percent(consumption)));
         }
 
         if (flow.HasSolar)
         {
-            kpis.Add(new ReadingDetail("Ertrag", Kwh(today.Solar)));
+            kpis.Add(new ReadingDetail(T("Ertrag", "Solar production"), Kwh(today.Solar)));
         }
 
         if (flow.HasGrid)
         {
-            kpis.Add(new ReadingDetail("Bezug", Kwh(today.GridImport)));
-            kpis.Add(new ReadingDetail("Einspeisung", Kwh(today.GridExport)));
+            kpis.Add(new ReadingDetail(T("Bezug", "Grid import"), Kwh(today.GridImport)));
+            kpis.Add(new ReadingDetail(T("Einspeisung", "Grid export"), Kwh(today.GridExport)));
         }
 
         return kpis;
@@ -687,22 +687,22 @@ public static class EnergyDashboard
 
         if (point.Home is { } home)
         {
-            parts.Add($"Haus {Kw(home)}");
+            parts.Add(F("Haus {0}", "Home {0}", Kw(home)));
         }
 
         if (point.Grid is { } grid)
         {
-            parts.Add(grid < -0.0005 ? $"Einspeisung {Kw(grid)}" : $"Bezug {Kw(grid)}");
+            parts.Add(grid < -0.0005 ? F("Einspeisung {0}", "Grid export {0}", Kw(grid)) : F("Bezug {0}", "Grid import {0}", Kw(grid)));
         }
 
         if (point.Battery is { } battery)
         {
-            parts.Add(battery < -0.0005 ? $"Akku lädt {Kw(battery)}" : battery > 0.0005 ? $"Akku entlädt {Kw(battery)}" : "Akku 0,00 kW");
+            parts.Add(battery < -0.0005 ? F("Akku lädt {0}", "Battery charging {0}", Kw(battery)) : battery > 0.0005 ? F("Akku entlädt {0}", "Battery discharging {0}", Kw(battery)) : T("Akku 0,00 kW", "Battery 0.00 kW"));
         }
 
         if (point.BatteryLevel is { } level)
         {
-            parts.Add($"Ladestand {WidgetFormat.Number(level, 0)} %");
+            parts.Add(F("Ladestand {0} %", "Charge {0} %", WidgetFormat.Number(level, 0)));
         }
 
         return string.Join(" · ", parts);
@@ -719,13 +719,13 @@ public static class EnergyDashboard
         var start = hour.Start.ToLocalTime();
         var parts = new List<string>
         {
-            $"{start.ToString("HH", CultureInfo.InvariantCulture)}–{start.AddHours(1).ToString("HH", CultureInfo.InvariantCulture)} Uhr",
-            $"Verbrauch {Kwh(figures.Home)}",
+            F("{0}–{1} Uhr", "{0}:00–{1}:00", start.ToString("HH", CultureInfo.InvariantCulture), start.AddHours(1).ToString("HH", CultureInfo.InvariantCulture)),
+            F("Verbrauch {0}", "Consumption {0}", Kwh(figures.Home)),
         };
         foreach (var (name, amount) in new[]
                  {
-                     ("aus Solar", figures.SolarToHome), ("aus dem Akku", figures.BatteryToHome), ("aus dem Netz", figures.GridToHome),
-                     ("Einspeisung", figures.GridExport), ("in den Akku", figures.BatteryIn),
+                     (T("aus Solar", "from solar"), figures.SolarToHome), (T("aus dem Akku", "from the battery"), figures.BatteryToHome), (T("aus dem Netz", "from the grid"), figures.GridToHome),
+                     (T("Einspeisung", "Grid export"), figures.GridExport), (T("in den Akku", "into the battery"), figures.BatteryIn),
                  })
         {
             if (amount > 0.0005)
@@ -796,7 +796,7 @@ public static class EnergyDashboard
         var details = Details(flow);
         var values = new List<SourceValue>
         {
-            Value("Haus", figures.Home, unit, "home", WidgetColor.Accent, flow) with { Details = details, Tooltip = Tooltip(flow) },
+            Value(T("Haus", "Home"), figures.Home, unit, "home", WidgetColor.Accent, flow) with { Details = details, Tooltip = Tooltip(flow) },
         };
         if (flow.HasSolar)
         {
@@ -806,14 +806,14 @@ public static class EnergyDashboard
         if (flow.HasGrid)
         {
             var net = figures.GridImport - figures.GridExport;
-            values.Add(Value("Netz", net, unit, "plug", net < 0 ? WidgetColor.Violet : WidgetColor.Blue, flow));
+            values.Add(Value(T("Netz", "Grid"), net, unit, "plug", net < 0 ? WidgetColor.Violet : WidgetColor.Blue, flow));
         }
 
         if (flow.HasBattery)
         {
             values.Add(flow.BatteryLevel is { } level
-                ? Value("Akku", level, "%", figures.BatteryIn > figures.BatteryOut ? "battery-charging" : "battery", WidgetColor.Teal, flow) with { Max = 100, DefaultDecimals = 0 }
-                : Value("Akku", figures.BatteryOut - figures.BatteryIn, unit, "battery", WidgetColor.Teal, flow));
+                ? Value(T("Akku", "Battery"), level, "%", figures.BatteryIn > figures.BatteryOut ? "battery-charging" : "battery", WidgetColor.Teal, flow) with { Max = 100, DefaultDecimals = 0 }
+                : Value(T("Akku", "Battery"), figures.BatteryOut - figures.BatteryIn, unit, "battery", WidgetColor.Teal, flow));
         }
 
         return values;
@@ -837,42 +837,42 @@ public static class EnergyDashboard
         string Kwh(double value) => $"{WidgetFormat.Number(value, value < 10 ? 2 : 1)} kWh";
         if (flow.HasToday)
         {
-            details.Add(new ReadingDetail("Verbrauch heute", Kwh(flow.Today.Home)));
+            details.Add(new ReadingDetail(T("Verbrauch heute", "Consumption today"), Kwh(flow.Today.Home)));
             if (flow.HasSolar)
             {
-                details.Add(new ReadingDetail("Solar heute", Kwh(flow.Today.Solar)));
+                details.Add(new ReadingDetail(T("Solar heute", "Solar today"), Kwh(flow.Today.Solar)));
             }
 
             if (flow.HasGrid)
             {
-                details.Add(new ReadingDetail("Bezug heute", Kwh(flow.Today.GridImport)));
-                details.Add(new ReadingDetail("Einspeisung heute", Kwh(flow.Today.GridExport)));
+                details.Add(new ReadingDetail(T("Bezug heute", "Grid import today"), Kwh(flow.Today.GridImport)));
+                details.Add(new ReadingDetail(T("Einspeisung heute", "Grid export today"), Kwh(flow.Today.GridExport)));
             }
 
             if (flow.HasBattery)
             {
-                details.Add(new ReadingDetail("Akku geladen / entladen", $"{Kwh(flow.Today.BatteryIn)} / {Kwh(flow.Today.BatteryOut)}"));
+                details.Add(new ReadingDetail(T("Akku geladen / entladen", "Battery charged / discharged"), $"{Kwh(flow.Today.BatteryIn)} / {Kwh(flow.Today.BatteryOut)}"));
             }
 
             if (SelfSufficiency(flow.Today) is { } share && flow.HasGrid)
             {
-                details.Add(new ReadingDetail("Autarkie heute", $"{WidgetFormat.Number(share * 100, 0)} %"));
+                details.Add(new ReadingDetail(T("Autarkie heute", "Self-sufficiency today"), $"{WidgetFormat.Number(share * 100, 0)} %"));
             }
 
             if (flow.GasToday is { } gas)
             {
-                details.Add(new ReadingDetail("Gas heute", $"{WidgetFormat.Number(gas, 2)} {flow.GasUnit}".Trim()));
+                details.Add(new ReadingDetail(T("Gas heute", "Gas today"), $"{WidgetFormat.Number(gas, 2)} {flow.GasUnit}".Trim()));
             }
 
             if (flow.WaterToday is { } water)
             {
-                details.Add(new ReadingDetail("Wasser heute", $"{WidgetFormat.Number(water, 2)} {flow.WaterUnit}".Trim()));
+                details.Add(new ReadingDetail(T("Wasser heute", "Water today"), $"{WidgetFormat.Number(water, 2)} {flow.WaterUnit}".Trim()));
             }
         }
 
         if (!flow.HasLive)
         {
-            details.Add(new ReadingDetail("Leistung jetzt", "Im Energie-Dashboard sind keine Leistungssensoren eingetragen (ab Home Assistant 2025.12)."));
+            details.Add(new ReadingDetail(T("Leistung jetzt", "Power now"), T("Im Energie-Dashboard sind keine Leistungssensoren eingetragen (ab Home Assistant 2025.12).", "No power sensors are set in the energy dashboard (Home Assistant 2025.12 and later).")));
         }
 
         return details;
@@ -881,8 +881,8 @@ public static class EnergyDashboard
     private static string Tooltip(EnergyFlow flow)
     {
         var figures = flow.HasLive ? flow.Now : flow.Today;
-        var unit = flow.HasLive ? "kW" : "kWh heute";
-        var parts = new List<string> { $"Haus {WidgetFormat.Number(figures.Home, 2)} {unit}" };
+        var unit = flow.HasLive ? "kW" : T("kWh heute", "kWh today");
+        var parts = new List<string> { F("Haus {0} {1}", "Home {0} {1}", WidgetFormat.Number(figures.Home, 2), unit) };
         if (flow.HasSolar)
         {
             parts.Add($"Solar {WidgetFormat.Number(figures.Solar, 2)} {unit}");
@@ -891,8 +891,8 @@ public static class EnergyDashboard
         if (flow.HasGrid)
         {
             parts.Add(figures.GridExport > figures.GridImport
-                ? $"Einspeisung {WidgetFormat.Number(figures.GridExport, 2)} {unit}"
-                : $"Bezug {WidgetFormat.Number(figures.GridImport, 2)} {unit}");
+                ? F("Einspeisung {0} {1}", "Grid export {0} {1}", WidgetFormat.Number(figures.GridExport, 2), unit)
+                : F("Bezug {0} {1}", "Grid import {0} {1}", WidgetFormat.Number(figures.GridImport, 2), unit));
         }
 
         return string.Join(" · ", parts);

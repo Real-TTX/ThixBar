@@ -24,20 +24,20 @@ internal sealed class WidgetMenuWindow : BarPopup
     public WidgetMenuWindow(Guid widgetId, Action showDetails)
     {
         _widgetId = widgetId;
-        Title = "Widget-Menü";
+        Title = T("Widget-Menü", "Widget menu");
         var widget = WidgetService.Get(widgetId);
         var locked = AccessPolicy.IsConfigurationLocked;
         _items.Children.Add(Header(widget?.Name ?? "Widget"));
-        _items.Children.Add(Item("eye", "Details anzeigen", () => showDetails()));
-        _items.Children.Add(Item("refresh", "Jetzt aktualisieren", () => _ = WidgetEngine.RefreshAsync(widgetId)));
-        _items.Children.Add(Item("edit", "Bearbeiten …", () => App.Instance.ShowMainWindow(window => window.ShowWidget(widgetId)), !locked));
+        _items.Children.Add(Item("eye", T("Details anzeigen", "Show details"), () => showDetails()));
+        _items.Children.Add(Item("refresh", T("Jetzt aktualisieren", "Refresh now"), () => _ = WidgetEngine.RefreshAsync(widgetId)));
+        _items.Children.Add(Item("edit", T("Bearbeiten …", "Edit …"), () => App.Instance.ShowMainWindow(window => window.ShowWidget(widgetId)), !locked));
         _items.Children.Add(Separator());
-        _items.Children.Add(Header("Aktualisieren"));
+        _items.Children.Add(Header(T("Aktualisieren", "Refresh")));
         var intervals = new WrapPanel { Margin = new Thickness(8, 0, 8, 4) };
         foreach (var seconds in Intervals)
         {
             var chosen = widget?.IntervalSeconds == seconds;
-            var button = new Button { Content = seconds < 60 ? $"{seconds} s" : $"{seconds / 60} Min.", Margin = new Thickness(0, 0, 6, 6), IsEnabled = !locked && widget is not null }
+            var button = new Button { Content = seconds < 60 ? $"{seconds} s" : F("{0} Min.", "{0} min", seconds / 60), Margin = new Thickness(0, 0, 6, 6), IsEnabled = !locked && widget is not null }
                 .Themed(chosen ? "MatButton.Primary" : "MatButton");
             button.Click += (_, _) => Do(() => SetInterval(seconds));
             intervals.Children.Add(button);
@@ -45,12 +45,12 @@ internal sealed class WidgetMenuWindow : BarPopup
 
         _items.Children.Add(intervals);
         _items.Children.Add(Separator());
-        _items.Children.Add(Item("chevron-left", "Nach links", () => WidgetService.Move(widgetId, -1), !locked));
-        _items.Children.Add(Item("chevron-right", "Nach rechts", () => WidgetService.Move(widgetId, 1), !locked));
-        _items.Children.Add(Item("pause", "Pausieren (auf allen Geräten)", () => WidgetService.SetEnabled(widgetId, false), !locked));
-        _items.Children.Add(Item("eye-off", "Auf diesem Computer ausblenden", () => WidgetService.SetHiddenHere(widgetId, true)));
+        _items.Children.Add(Item("chevron-left", T("Nach links", "Move left"), () => WidgetService.Move(widgetId, -1), !locked));
+        _items.Children.Add(Item("chevron-right", T("Nach rechts", "Move right"), () => WidgetService.Move(widgetId, 1), !locked));
+        _items.Children.Add(Item("pause", T("Pausieren (auf allen Geräten)", "Pause (on every device)"), () => WidgetService.SetEnabled(widgetId, false), !locked));
+        _items.Children.Add(Item("eye-off", T("Auf diesem Computer ausblenden", "Hide on this computer"), () => WidgetService.SetHiddenHere(widgetId, true)));
         _items.Children.Add(Separator());
-        _items.Children.Add(Item("apps", "ThixBar öffnen", () => App.Instance.ShowMainWindow(window => window.ShowWidgets())));
+        _items.Children.Add(Item("apps", T("ThixBar öffnen", "Open ThixBar"), () => App.Instance.ShowMainWindow(window => window.ShowWidgets())));
         Body = _items;
     }
 

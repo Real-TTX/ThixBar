@@ -16,11 +16,11 @@ namespace ThixBar.Pages;
 /// </summary>
 public sealed class TemplatesPage : UserControl, IBarPage
 {
-    private readonly ListToolbar _toolbar = new("Vorlagen suchen", new[] { "Alle" }.Concat(TemplateService.Categories).ToList());
+    private readonly ListToolbar _toolbar = new(T("Vorlagen suchen", "Search templates"), new[] { T("Alle", "All") }.Concat(TemplateService.Categories).ToList());
     private readonly TilePanel _tiles = new() { MinTileWidth = 280, Spacing = 14 };
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _emptyButton = PageLayout.Button("plus", "Leeres Widget");
+    private readonly Button _emptyButton = PageLayout.Button("plus", T("Leeres Widget", "Blank widget"));
     private IReadOnlyList<WidgetTemplate> _templates = [];
 
     public TemplatesPage()
@@ -29,8 +29,9 @@ public sealed class TemplatesPage : UserControl, IBarPage
         _toolbar.Changed += (_, _) => Show();
         _emptyButton.Click += (_, _) => Open(new WidgetInput { Name = "", Values = [new WidgetValue { Source = WidgetSource.System }], Look = new WidgetLook { Icon = "activity" } });
         var scroll = new ScrollViewer { Content = _tiles, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        Content = PageLayout.List("Vorlagen",
-            "Fertige Widgets zum Anpassen: Werte dieses Computers, Home Assistant, UniFi, FRITZ!Box, Web-APIs und eigene Skripte. Eine Vorlage füllt das Formular – du änderst, was du willst.",
+        Content = PageLayout.List(T("Vorlagen", "Templates"),
+            T("Fertige Widgets zum Anpassen: Werte dieses Computers, Home Assistant, UniFi, FRITZ!Box, Web-APIs und eigene Skripte. Eine Vorlage füllt das Formular – du änderst, was du willst.",
+                "Ready-made widgets to adapt: values of this computer, Home Assistant, UniFi, FRITZ!Box, web APIs and your own scripts. A template fills in the form – you change what you like."),
             _toolbar, _message, scroll, new ActionBar { Children = { _emptyButton } }, _count);
         Refresh();
     }
@@ -58,7 +59,9 @@ public sealed class TemplatesPage : UserControl, IBarPage
             _tiles.Children.Add(Tile(template));
         }
 
-        _count.Text = Shown.Count == _templates.Count ? Texts.Count(_templates.Count, "Vorlage", "Vorlagen") : $"{Shown.Count} von {_templates.Count} Vorlagen";
+        _count.Text = Shown.Count == _templates.Count
+            ? Texts.Count(_templates.Count, "Vorlage", "template", "Vorlagen", "templates")
+            : F("{0} von {1} Vorlagen", "{0} of {1} templates", Shown.Count, _templates.Count);
     }
 
     private Border Tile(WidgetTemplate template)
@@ -76,15 +79,17 @@ public sealed class TemplatesPage : UserControl, IBarPage
             .Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         var used = TemplateService.UsedBy(template.Id);
         var needs = template.NeedsConnection is { } kind
-            ? ConnectionService.OfKind(kind).Count > 0 ? $"nutzt eine {Texts.ConnectionKindName(kind)}-Datenquelle" : $"braucht eine {Texts.ConnectionKindName(kind)}-Datenquelle"
-            : template.Widget.Platforms != WidgetPlatforms.All ? Texts.PlatformName(template.Widget.Platforms) : "ohne Einrichtung";
-        var facts = new TextBlock { Text = used > 0 ? $"{needs} · {used}× in Verwendung" : needs, FontSize = MatTokens.Type.FsXs, TextWrapping = TextWrapping.Wrap }
+            ? ConnectionService.OfKind(kind).Count > 0
+                ? F("nutzt eine {0}-Datenquelle", "uses a {0} data source", Texts.ConnectionKindName(kind))
+                : F("braucht eine {0}-Datenquelle", "needs a {0} data source", Texts.ConnectionKindName(kind))
+            : template.Widget.Platforms != WidgetPlatforms.All ? Texts.PlatformName(template.Widget.Platforms) : T("ohne Einrichtung", "no setup");
+        var facts = new TextBlock { Text = used > 0 ? F("{0} · {1}× in Verwendung", "{0} · in use {1}×", needs, used) : needs, FontSize = MatTokens.Type.FsXs, TextWrapping = TextWrapping.Wrap }
             .Use(TextBlock.ForegroundProperty, "Mat.TextFaint");
-        var create = PageLayout.Primary("plus", "Anlegen");
+        var create = PageLayout.Primary("plus", T("Anlegen", "Create"));
         create.IsEnabled = !AccessPolicy.IsConfigurationLocked;
         create.HorizontalAlignment = HorizontalAlignment.Left;
         create.Click += (_, _) => Open(TemplateService.InputFor(template));
-        Avalonia.Automation.AutomationProperties.SetName(create, $"{template.Name} anlegen");
+        Avalonia.Automation.AutomationProperties.SetName(create, F("{0} anlegen", "Create {0}", template.Name));
         return new Border
         {
             Padding = new Thickness(16, 14),

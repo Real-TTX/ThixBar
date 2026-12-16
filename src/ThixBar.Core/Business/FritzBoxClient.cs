@@ -104,8 +104,9 @@ internal static class FritzBoxClient
 {
     public const int Port = 49000;
 
-    public const string UpnpOffMessage =
-        "In der FRITZ!Box unter Heimnetz › Netzwerk › Netzwerkeinstellungen „Statusinformationen über UPnP übertragen“ einschalten – oder Benutzer und Kennwort eintragen.";
+    public static string UpnpOffMessage => T(
+        "In der FRITZ!Box unter Heimnetz › Netzwerk › Netzwerkeinstellungen „Statusinformationen über UPnP übertragen“ einschalten – oder Benutzer und Kennwort eintragen.",
+        "In the FRITZ!Box, turn on “Transmit status information over UPnP” under Home Network › Network › Network Settings – or enter a user and password.");
 
     private const string UpnpCommon = "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1";
     private const string UpnpIp = "urn:schemas-upnp-org:service:WANIPConnection:1";
@@ -185,7 +186,7 @@ internal static class FritzBoxClient
             first ??= internet;
         }
 
-        return first ?? throw new SourceException("Diese FRITZ!Box nennt keine Internetverbindung (WANPPPConnection / WANIPConnection).");
+        return first ?? throw new SourceException(T("Diese FRITZ!Box nennt keine Internetverbindung (WANPPPConnection / WANIPConnection).", "This FRITZ!Box names no internet connection (WANPPPConnection / WANIPConnection)."));
     }
 
     /// <summary>The host list (TR-064: X_AVM-DE_GetHostListPath, then the XML list from the box).</summary>
@@ -195,14 +196,14 @@ internal static class FritzBoxClient
         var path = Text(answer, "NewX_AVM-DE_HostListPath");
         if (path.Length == 0)
         {
-            throw new SourceException("Die FRITZ!Box nennt keine Geräteliste.");
+            throw new SourceException(T("Die FRITZ!Box nennt keine Geräteliste.", "The FRITZ!Box names no device list."));
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, path.StartsWith('/') ? BaseOf(connection) + path : path);
         using var response = await SourceHttp.SendAsync(HttpClients.Shared(connection.AllowInvalidCertificate), request, connection.Name, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            throw new SourceException($"Die FRITZ!Box gibt die Geräteliste nicht heraus ({(int)response.StatusCode}).");
+            throw new SourceException(F("Die FRITZ!Box gibt die Geräteliste nicht heraus ({0}).", "The FRITZ!Box does not give out the device list ({0}).", (int)response.StatusCode));
         }
 
         return ParseHosts(await SourceHttp.ReadTextAsync(response, cancellationToken));
@@ -260,7 +261,7 @@ internal static class FritzBoxClient
             return session.GuestIndex = indexes.Max();
         }
 
-        throw new SourceException("Diese FRITZ!Box bietet kein Gästenetz zum Schalten an (WLAN › Gastzugang).");
+        throw new SourceException(T("Diese FRITZ!Box bietet kein Gästenetz zum Schalten an (WLAN › Gastzugang).", "This FRITZ!Box offers no guest network to switch (Wi-Fi › Guest Access)."));
     }
 
     /// <summary>The indexes of the WLANConfiguration services a tr64desc.xml lists.</summary>
@@ -301,10 +302,10 @@ internal static class FritzBoxClient
         {
             if (!upnp)
             {
-                throw new SourceException($"Die FRITZ!Box antwortet, gibt ohne Anmeldung aber keinen Status heraus. {UpnpOffMessage}");
+                throw new SourceException(F("Die FRITZ!Box antwortet, gibt ohne Anmeldung aber keinen Status heraus. {0}", "The FRITZ!Box answers but gives out no status without sign-in. {0}", UpnpOffMessage));
             }
 
-            return $"Verbunden mit {Model(session)} · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · für Geräte und Gästenetz Benutzer und Kennwort eintragen";
+            return F("Verbunden mit {0} · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · für Geräte und Gästenetz Benutzer und Kennwort eintragen", "Connected to {0} · speed without sign-in (UPnP status on) · for devices and the guest network enter a user and password", Model(session));
         }
 
         if (noDescription is not null)
@@ -314,14 +315,14 @@ internal static class FritzBoxClient
 
         var info = await ActionAsync(connection, password, "DeviceInfo:1", "GetInfo", null, cancellationToken);
         var model = Text(info, "NewModelName");
-        parts.Add($"Verbunden mit {(model.Length > 0 ? model : Model(session))}");
+        parts.Add(F("Verbunden mit {0}", "Connected to {0}", model.Length > 0 ? model : Model(session)));
         if (FritzOs(Text(info, "NewSoftwareVersion")) is { Length: > 0 } version)
         {
             parts.Add($"FRITZ!OS {version}");
         }
 
-        parts.Add(connection.UserName.Length > 0 ? $"Anmeldung als „{connection.UserName}“ OK" : "Anmeldung OK");
-        parts.Add(upnp ? "Geschwindigkeit ohne Anmeldung (UPnP-Status an)" : "Geschwindigkeit über TR-064 (UPnP-Status aus)");
+        parts.Add(connection.UserName.Length > 0 ? F("Anmeldung als „{0}“ OK", "signed in as “{0}” OK", connection.UserName) : T("Anmeldung OK", "sign-in OK"));
+        parts.Add(upnp ? T("Geschwindigkeit ohne Anmeldung (UPnP-Status an)", "speed without sign-in (UPnP status on)") : T("Geschwindigkeit über TR-064 (UPnP-Status aus)", "speed over TR-064 (UPnP status off)"));
         if (services.ContainsKey(Tr64 + "LANConfigSecurity:1"))
         {
             try
@@ -329,7 +330,7 @@ internal static class FritzBoxClient
                 var user = await ActionAsync(connection, password, "LANConfigSecurity:1", "X_AVM-DE_GetCurrentUser", null, cancellationToken);
                 if (CanChangeSettings(Text(user, "NewX_AVM-DE_CurrentUserRights")) is { } allowed)
                 {
-                    parts.Add(allowed ? "darf das Gästenetz schalten" : "ohne das Recht „FRITZ!Box Einstellungen“: Gästenetz nur lesen");
+                    parts.Add(allowed ? T("darf das Gästenetz schalten", "may switch the guest network") : T("ohne das Recht „FRITZ!Box Einstellungen“: Gästenetz nur lesen", "without the right “FRITZ!Box Settings”: guest network read only"));
                 }
             }
             catch (FritzBoxFault)
@@ -341,7 +342,7 @@ internal static class FritzBoxClient
         return string.Join(" · ", parts);
     }
 
-    private static string Model(FritzBoxSession session) => session.ModelName.Length > 0 ? session.ModelName : "der FRITZ!Box";
+    private static string Model(FritzBoxSession session) => session.ModelName.Length > 0 ? session.ModelName : T("der FRITZ!Box", "the FRITZ!Box");
 
     /// <summary>"154.08.02" → "8.02", "164.07.57" → "7.57" (the last two parts; empty: none).</summary>
     internal static string FritzOs(string softwareVersion)
@@ -387,7 +388,7 @@ internal static class FritzBoxClient
 
     /// <summary>The box gives no tr64desc.xml: no FRITZ!Box at the address, or TR-064 is off.</summary>
     internal sealed class NoTr64Exception(int status) : SourceException(
-        $"Unter dieser Adresse antwortet keine FRITZ!Box mit TR-064 (tr64desc.xml: {status}). In der FRITZ!Box unter Heimnetz › Netzwerk › Netzwerkeinstellungen „Zugriff für Anwendungen zulassen“ einschalten.");
+        F("Unter dieser Adresse antwortet keine FRITZ!Box mit TR-064 (tr64desc.xml: {0}). In der FRITZ!Box unter Heimnetz › Netzwerk › Netzwerkeinstellungen „Zugriff für Anwendungen zulassen“ einschalten.", "No FRITZ!Box with TR-064 answers at this address (tr64desc.xml: {0}). In the FRITZ!Box, turn on “Allow access for applications” under Home Network › Network › Network Settings.", status));
 
     /// <summary>An action of UPnP IGD (no sign-in).</summary>
     internal static async Task<IReadOnlyDictionary<string, string>> UpnpAsync(Connection connection, string path, string serviceType, string action, CancellationToken cancellationToken)
@@ -471,19 +472,19 @@ internal static class FritzBoxClient
     {
         if (!HasSignIn(connection, password))
         {
-            throw new SourceException($"Dafür braucht „{connection.Name}“ einen FRITZ!Box-Benutzer mit Kennwort (Datenquellen › bearbeiten › Anmeldung).");
+            throw new SourceException(F("Dafür braucht „{0}“ einen FRITZ!Box-Benutzer mit Kennwort (Datenquellen › bearbeiten › Anmeldung).", "For this “{0}” needs a FRITZ!Box user with a password (Data sources › Edit › Sign-in).", connection.Name));
         }
 
         if (password.Length == 0)
         {
-            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein Kennwort gespeichert (Datenquellen › bearbeiten).");
+            throw new SourceException(F("Für „{0}“ ist auf diesem Computer kein Kennwort gespeichert (Datenquellen › bearbeiten).", "No password for “{0}” is saved on this computer (Data sources › Edit).", connection.Name));
         }
 
         var services = await ServicesAsync(connection, cancellationToken);
         var serviceType = Tr64 + service;
         if (!services.TryGetValue(serviceType, out var control))
         {
-            throw new SourceException($"Diese FRITZ!Box bietet {service.Split(':')[0]} über TR-064 nicht an.");
+            throw new SourceException(F("Diese FRITZ!Box bietet {0} über TR-064 nicht an.", "This FRITZ!Box does not offer {0} over TR-064.", service.Split(':')[0]));
         }
 
         var session = FritzBoxSession.For(connection);
@@ -518,13 +519,13 @@ internal static class FritzBoxClient
                 var offered = response.Headers.WwwAuthenticate.Select(header => Digest.Parse(header.ToString())).FirstOrDefault(parsed => parsed is not null);
                 if (offered is null)
                 {
-                    throw new SourceException("Die FRITZ!Box lehnt die Anmeldung ab (kein Digest angeboten).");
+                    throw new SourceException(T("Die FRITZ!Box lehnt die Anmeldung ab (kein Digest angeboten).", "The FRITZ!Box rejects the sign-in (no digest offered)."));
                 }
 
                 if (fresh && !offered.Stale)
                 {
                     session.Challenge = null;
-                    throw new SourceException("Benutzer oder Kennwort der FRITZ!Box stimmen nicht (FRITZ!Box › System › FRITZ!Box-Benutzer).");
+                    throw new SourceException(T("Benutzer oder Kennwort der FRITZ!Box stimmen nicht (FRITZ!Box › System › FRITZ!Box-Benutzer).", "The user or password of the FRITZ!Box is wrong (FRITZ!Box › System › FRITZ!Box Users)."));
                 }
 
                 session.Challenge = offered;
@@ -536,13 +537,13 @@ internal static class FritzBoxClient
             var body = await SourceHttp.ReadTextAsync(response, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                throw Soap.Fault(body) ?? new SourceException($"Die FRITZ!Box antwortet {(int)response.StatusCode} auf {action}.");
+                throw Soap.Fault(body) ?? new SourceException(F("Die FRITZ!Box antwortet {0} auf {1}.", "The FRITZ!Box answers {0} to {1}.", (int)response.StatusCode, action));
             }
 
             return Soap.Parse(body, action);
         }
 
-        throw new SourceException("Die FRITZ!Box lehnt die Anmeldung ab.");
+        throw new SourceException(T("Die FRITZ!Box lehnt die Anmeldung ab.", "The FRITZ!Box rejects the sign-in."));
     }
 
     private static HttpRequestMessage SoapRequest(string url, string serviceType, string action, IReadOnlyDictionary<string, string>? arguments)
@@ -597,11 +598,11 @@ internal static class Soap
     {
         var document = Load(xml);
         var bodyElement = document.Descendants().FirstOrDefault(element => element.Name.LocalName == "Body")
-                          ?? throw new SourceException($"Die FRITZ!Box antwortet auf {action} ohne SOAP.");
-        var answer = bodyElement.Elements().FirstOrDefault() ?? throw new SourceException($"Die FRITZ!Box antwortet auf {action} leer.");
+                          ?? throw new SourceException(F("Die FRITZ!Box antwortet auf {0} ohne SOAP.", "The FRITZ!Box answers {0} without SOAP.", action));
+        var answer = bodyElement.Elements().FirstOrDefault() ?? throw new SourceException(F("Die FRITZ!Box antwortet auf {0} leer.", "The FRITZ!Box answers {0} with nothing.", action));
         if (answer.Name.LocalName == "Fault")
         {
-            throw Fault(xml) ?? new SourceException($"Die FRITZ!Box lehnt {action} ab.");
+            throw Fault(xml) ?? new SourceException(F("Die FRITZ!Box lehnt {0} ab.", "The FRITZ!Box refuses {0}.", action));
         }
 
         return answer.Elements().ToDictionary(element => element.Name.LocalName, element => element.Value.Trim(), StringComparer.Ordinal);
@@ -630,10 +631,10 @@ internal static class Soap
         var description = error.Elements().FirstOrDefault(element => element.Name.LocalName == "errorDescription")?.Value.Trim() ?? "";
         var message = code switch
         {
-            606 => "Dem FRITZ!Box-Benutzer fehlt ein Recht: für das Gästenetz „FRITZ!Box Einstellungen“ (FRITZ!Box › System › FRITZ!Box-Benutzer).",
-            401 => "Diese FRITZ!Box kennt die Aktion nicht (älteres FRITZ!OS?).",
-            820 => "Die FRITZ!Box lehnt das ab: das WLAN ist ausgeschaltet oder wird gerade umgestellt.",
-            _ => $"Die FRITZ!Box lehnt ab: {(description.Length > 0 ? description : "Fehler")} ({code}).",
+            606 => T("Dem FRITZ!Box-Benutzer fehlt ein Recht: für das Gästenetz „FRITZ!Box Einstellungen“ (FRITZ!Box › System › FRITZ!Box-Benutzer).", "The FRITZ!Box user lacks a right: for the guest network “FRITZ!Box Settings” (FRITZ!Box › System › FRITZ!Box Users)."),
+            401 => T("Diese FRITZ!Box kennt die Aktion nicht (älteres FRITZ!OS?).", "This FRITZ!Box does not know the action (older FRITZ!OS?)."),
+            820 => T("Die FRITZ!Box lehnt das ab: das WLAN ist ausgeschaltet oder wird gerade umgestellt.", "The FRITZ!Box refuses: the Wi-Fi is off or being changed right now."),
+            _ => F("Die FRITZ!Box lehnt ab: {0} ({1}).", "The FRITZ!Box refuses: {0} ({1}).", description.Length > 0 ? description : T("Fehler", "error"), code),
         };
         return new FritzBoxFault(code, description, message);
     }
@@ -647,7 +648,7 @@ internal static class Soap
         }
         catch (XmlException)
         {
-            throw new SourceException("Die FRITZ!Box antwortet kein gültiges XML.");
+            throw new SourceException(T("Die FRITZ!Box antwortet kein gültiges XML.", "The FRITZ!Box does not answer valid XML."));
         }
     }
 }

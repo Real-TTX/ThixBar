@@ -15,29 +15,29 @@ public static class FritzBoxActions
         AccessPolicy.EnsureNetworkAllowed();
         var connection = ConnectionService.Get(connectionId) is { Kind: ConnectionKind.FritzBox } found
             ? found
-            : throw new BusinessException("Diese FRITZ!Box-Datenquelle gibt es nicht mehr.");
+            : throw new BusinessException(T("Diese FRITZ!Box-Datenquelle gibt es nicht mehr.", "This FRITZ!Box data source no longer exists."));
         var password = ConnectionService.SecretOf(connection.Id);
         if (!FritzBoxClient.HasSignIn(connection, password))
         {
-            throw new BusinessException($"Das Gästenetz schaltet ThixBar nur mit einem FRITZ!Box-Benutzer: bei „{connection.Name}“ Benutzer und Kennwort eintragen (Datenquellen › bearbeiten › Anmeldung).");
+            throw new BusinessException(F("Das Gästenetz schaltet ThixBar nur mit einem FRITZ!Box-Benutzer: bei „{0}“ Benutzer und Kennwort eintragen (Datenquellen › bearbeiten › Anmeldung).", "ThixBar switches the guest network only with a FRITZ!Box user: enter a user and password for “{0}” (Data sources › Edit › Sign-in).", connection.Name));
         }
 
         if (password.Length == 0)
         {
-            throw new BusinessException($"Für „{connection.Name}“ ist auf diesem Computer kein Kennwort gespeichert (Datenquellen › bearbeiten).");
+            throw new BusinessException(F("Für „{0}“ ist auf diesem Computer kein Kennwort gespeichert (Datenquellen › bearbeiten).", "No password for “{0}” is saved on this computer (Data sources › Edit).", connection.Name));
         }
 
         try
         {
             var guest = await FritzBoxClient.GuestAsync(connection, password, cancellationToken);
             var wanted = on ?? !guest.Enabled;
-            var name = guest.Ssid.Length > 0 ? $"Gästenetz „{guest.Ssid}“" : "Gästenetz";
+            var name = guest.Ssid.Length > 0 ? F("Gästenetz „{0}“", "Guest network “{0}”", guest.Ssid) : T("Gästenetz", "Guest network");
             if (wanted != guest.Enabled)
             {
                 await FritzBoxClient.SetGuestAsync(connection, password, wanted, cancellationToken);
             }
 
-            return $"{name} {(wanted ? "eingeschaltet" : "ausgeschaltet")}";
+            return $"{name} {(wanted ? T("eingeschaltet", "turned on") : T("ausgeschaltet", "turned off"))}";
         }
         catch (SourceException exception)
         {

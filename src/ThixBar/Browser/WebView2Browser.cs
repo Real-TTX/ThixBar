@@ -53,7 +53,8 @@ internal sealed class WebView2Browser : NativeControlHost, IBrowser
         catch (Exception exception) when (exception is WebView2RuntimeNotFoundException or COMException or ArgumentException or InvalidOperationException)
         {
             Log.Warning($"WebView2: {exception.Message}");
-            throw new BusinessException("Der Browser von Windows (WebView2) fehlt oder startet nicht – „Im Browser öffnen“ zeigt das Dashboard.");
+            throw new BusinessException(T("Der Browser von Windows (WebView2) fehlt oder startet nicht – „Im Browser öffnen“ zeigt das Dashboard.",
+                "The browser of Windows (WebView2) is missing or does not start – “Open in browser” shows the dashboard."));
         }
 
         var core = _controller.CoreWebView2;

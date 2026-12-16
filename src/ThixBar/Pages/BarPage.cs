@@ -20,7 +20,7 @@ public sealed class BarPage : UserControl, IBarPage
 {
     private readonly BarPreview _preview = new(live: true);
     private readonly InfoBar _message = new();
-    private readonly ToggleSwitch _show = Switch("Widgets anzeigen");
+    private readonly ToggleSwitch _show = Switch(T("Widgets anzeigen", "Show widgets"));
     private readonly IReadOnlyList<RadioButton> _placement = Enum.GetValues<BarPlacement>().Select(placement => new RadioButton
     {
         Content = Texts.PlacementName(placement),
@@ -30,14 +30,14 @@ public sealed class BarPage : UserControl, IBarPage
     }).ToList();
     private readonly Slider _offset = new() { Minimum = 0, Maximum = 1000, TickFrequency = 10, IsSnapToTickEnabled = true, Width = 220 };
     private readonly TextBlock _offsetText = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 60 };
-    private readonly Button _offsetReset = new() { Content = "Zurücksetzen" };
-    private readonly ToggleSwitch _menuBar = Switch("Menüleiste von macOS");
+    private readonly Button _offsetReset = new() { Content = T("Zurücksetzen", "Reset") };
+    private readonly ToggleSwitch _menuBar = Switch(T("Menüleiste von macOS", "Menu bar of macOS"));
     private readonly ComboBox _style = new() { ItemsSource = Enum.GetValues<WidgetStyle>().Select(Texts.StyleName).ToList(), MinWidth = 300 };
     private readonly Slider _fontSize = new() { Minimum = SettingsService.MinFontSize, Maximum = SettingsService.MaxFontSize, TickFrequency = 0.5, IsSnapToTickEnabled = true, Width = 220 };
     private readonly TextBlock _fontSizeText = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 50 };
     private readonly Slider _spacing = new() { Minimum = 0, Maximum = 24, TickFrequency = 1, IsSnapToTickEnabled = true, Width = 220 };
     private readonly TextBlock _spacingText = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 50 };
-    private readonly ToggleSwitch _fullScreen = Switch("Im Vollbild ausblenden");
+    private readonly ToggleSwitch _fullScreen = Switch(T("Im Vollbild ausblenden", "Hide in full screen"));
     private readonly MatSettingRow _placementRow;
     private readonly MatSettingRow _offsetRow;
     private readonly MatSettingRow _menuBarRow;
@@ -46,33 +46,38 @@ public sealed class BarPage : UserControl, IBarPage
     public BarPage()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_offset, "Abstand vom Rand");
-        AutomationProperties.SetName(_style, "Stil");
-        AutomationProperties.SetName(_fontSize, "Schriftgröße");
-        AutomationProperties.SetName(_spacing, "Abstand zwischen Widgets");
+        AutomationProperties.SetName(_offset, T("Abstand vom Rand", "Distance from the edge"));
+        AutomationProperties.SetName(_style, T("Stil", "Style"));
+        AutomationProperties.SetName(_fontSize, T("Schriftgröße", "Font size"));
+        AutomationProperties.SetName(_spacing, T("Abstand zwischen Widgets", "Space between widgets"));
         _placementRow = Row(
-            "Platz unter Windows",
-            "Die Widgets weichen Start, der Suche und den Programmen in der Taskleiste von selbst aus; reicht der Platz nicht, zeigt „+n“ den Rest. "
+            T("Platz unter Windows", "Place on Windows"),
+            T("Die Widgets weichen Start, der Suche und den Programmen in der Taskleiste von selbst aus; reicht der Platz nicht, zeigt „+n“ den Rest. "
             + "Verschieben: die Widgets in der Taskleiste einfach mit der Maus ziehen. Blendet sich die Taskleiste selbst aus, sind sie nur schwebend zu sehen.",
+            "The widgets keep clear of Start, the search and the programs in the task bar by themselves; when there is not enough room, “+n” shows the rest. "
+            + "To move them, just drag the widgets in the task bar with the mouse. When the task bar hides itself, they show only floating."),
             new WrapPanel { Orientation = Orientation.Horizontal, Children = { _placement[0], _placement[1], _placement[2], _placement[3] } });
         _offsetRow = Row(
-            "Abstand vom Rand",
-            "Wie weit die Widgets vom Infobereich (rechts) bzw. vom linken Rand wegrücken. Ziehen mit der Maus stellt ihn auch ein.",
+            T("Abstand vom Rand", "Distance from the edge"),
+            T("Wie weit die Widgets vom Infobereich (rechts) bzw. vom linken Rand wegrücken. Ziehen mit der Maus stellt ihn auch ein.",
+                "How far the widgets move away from the notification area (right) or the left edge. Dragging with the mouse sets it too."),
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _offset, _offsetText, _offsetReset } });
-        _menuBarRow = Row("Menüleiste von macOS", "Jedes Widget ein eigener Eintrag in der Menüleiste. Aus: eine schwebende Leiste oben in der Mitte.", _menuBar);
+        _menuBarRow = Row(T("Menüleiste von macOS", "Menu bar of macOS"),
+            T("Jedes Widget ein eigener Eintrag in der Menüleiste. Aus: eine schwebende Leiste oben in der Mitte.", "Each widget an item of its own in the menu bar. Off: a floating bar at the top in the middle."),
+            _menuBar);
         var fontSize = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _fontSize, _fontSizeText } };
         var settings = new StackPanel
         {
             Children =
             {
-                Row("Widgets anzeigen", "Aus: ThixBar bleibt nur im Infobereich – die Werte werden weiter gelesen.", _show),
+                Row(T("Widgets anzeigen", "Show widgets"), T("Aus: ThixBar bleibt nur im Infobereich – die Werte werden weiter gelesen.", "Off: ThixBar stays in the notification area only – the values are still read."), _show),
                 _placementRow,
                 _offsetRow,
                 _menuBarRow,
-                Row("Stil", "Kacheln heben jedes Widget leicht ab, schlicht wirkt wie die Symbole des Systems.", _style),
-                Row("Schriftgröße", null, fontSize),
-                Row("Abstand zwischen Widgets", null, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _spacing, _spacingText } }),
-                Row("Im Vollbild ausblenden", "Bei Spielen, Präsentationen und Videos im Vollbild tritt die Leiste zur Seite.", _fullScreen, last: true),
+                Row(T("Stil", "Style"), T("Kacheln heben jedes Widget leicht ab, schlicht wirkt wie die Symbole des Systems.", "Tiles lift each widget slightly, plain looks like the icons of the system."), _style),
+                Row(T("Schriftgröße", "Font size"), null, fontSize),
+                Row(T("Abstand zwischen Widgets", "Space between widgets"), null, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _spacing, _spacingText } }),
+                Row(T("Im Vollbild ausblenden", "Hide in full screen"), T("Bei Spielen, Präsentationen und Videos im Vollbild tritt die Leiste zur Seite.", "With games, presentations and videos in full screen the bar steps aside."), _fullScreen, last: true),
             },
         };
         var previewCard = new Border
@@ -80,12 +85,13 @@ public sealed class BarPage : UserControl, IBarPage
             Padding = new Thickness(16, 14),
             CornerRadius = new CornerRadius(12),
             BorderThickness = new Thickness(1),
-            Child = new StackPanel { Spacing = 10, Children = { new IconLabel { Icon = "eye", Text = "Live-Vorschau" }, _preview } },
+            Child = new StackPanel { Spacing = 10, Children = { new IconLabel { Icon = "eye", Text = T("Live-Vorschau", "Live preview") }, _preview } },
         }.Use(Border.BackgroundProperty, "Mat.Surface2").Use(Border.BorderBrushProperty, "Mat.Border");
-        var title = new TextBlock { Text = "Darstellung" }.Themed("MatText.PageTitle");
+        var title = new TextBlock { Text = T("Darstellung", "Display") }.Themed("MatText.PageTitle");
         var intro = new TextBlock
         {
-            Text = "So sehen deine Widgets in der Taskleiste von Windows und in der Menüleiste des Mac aus. Ein Klick auf ein Widget öffnet sein Fenster, ein Rechtsklick sein Menü.",
+            Text = T("So sehen deine Widgets in der Taskleiste von Windows und in der Menüleiste des Mac aus. Ein Klick auf ein Widget öffnet sein Fenster, ein Rechtsklick sein Menü.",
+                "This is how your widgets look in the task bar of Windows and in the menu bar of the Mac. A click on a widget opens its window, a right click its menu."),
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 14),
         }.Themed("MatText.Muted");
@@ -157,7 +163,7 @@ public sealed class BarPage : UserControl, IBarPage
             _menuBar.IsChecked = settings.UseMenuBar;
             _style.SelectedIndex = (int)settings.Style;
             _fontSize.Value = settings.FontSize;
-            _fontSizeText.Text = $"{settings.FontSize.ToString("0.#", WidgetFormat.German)} pt";
+            _fontSizeText.Text = $"{settings.FontSize.ToString("0.#", WidgetFormat.Culture)} pt";
             _spacing.Value = settings.Spacing;
             _spacingText.Text = $"{settings.Spacing:0} px";
             _fullScreen.IsChecked = settings.HideInFullScreen;
@@ -171,7 +177,8 @@ public sealed class BarPage : UserControl, IBarPage
 
             if (locked)
             {
-                _message.Show("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).", InfoSeverity.Warning);
+                _message.Show(T("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).",
+                    "The settings were locked by an administrator (policy LockConfiguration)."), InfoSeverity.Warning);
             }
         }
         finally

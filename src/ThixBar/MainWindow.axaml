@@ -17,7 +17,7 @@
         </TextBlock>
       </mat:MatTitleBar.WordMark>
       <mat:MatTitleBar.Center>
-        <Button x:Name="StatusButton" Theme="{StaticResource MatButton.Ghost}" HorizontalAlignment="Center" AutomationProperties.Name="Widgets pausieren">
+        <Button x:Name="StatusButton" Theme="{StaticResource MatButton.Ghost}" HorizontalAlignment="Center" AutomationProperties.Name="{mat:T Widgets pausieren, Pause widgets}">
           <StackPanel Orientation="Horizontal" Spacing="10">
             <mat:MatIcon x:Name="StatusIcon" Icon="pause" Size="16" VerticalAlignment="Center" />
             <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="420" TextTrimming="CharacterEllipsis" />

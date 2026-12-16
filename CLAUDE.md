@@ -28,7 +28,8 @@ cover, scene, player – the curves of the last 120 values with legend, the deta
 pause, hide here). Numbers keep their width (the widest of their scale, never narrower while the app runs): neighbours do not jump. **Templates** for everything; **data sources** (Home Assistant,
 UniFi, FRITZ!Box, web) hold address and settings; their token / password / API key stays on each computer. **MatCloud** (the cloud of all Thix
 apps, sibling repository `../MatCloud`, app id `bar`, contract 1.19.0, the **general sync**, no module of its own) keeps widgets and data sources the
-same on every device. UI language German; code, comments and identifiers English.
+same on every device. UI in **German and English** (MatDesign docs/LANGUAGES.md): the system decides, the setting Sprache/Language (Einstellungen › Allgemein)
+overrides it at the next start; code, comments and identifiers English.
 
 Where the widgets sit:
 - **Windows:** a tool window that never takes the focus (`BarWindow`), in the task bar on its right (before the notification area) or its left
@@ -78,7 +79,7 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
   FRITZ!Box with its user and the words where the box keeps its users –, the fields of a FRITZ!Box value and its guest network switching in the bar
   and the window (the refusal of the box in words), the window and menu of a widget, the window of a room switching, dimming and setting the thermostat, the energy flow in the bar and its window with the course of today (both views, the pointer, the key figures), the bar with every control, one height, the width numbers keep and its clicks, too little room ("+n" and its window), the page Darstellung with the place, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.
-- **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) with
+- **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images [--language en]` draws every window headless (light, dark, 1x, natural size) with
   `SampleData` (data sources Zuhause, UDM Pro, Status-API, FRITZ!Box 7590 AX; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
   other), Laufwerke (every drive), Build-Status, Licht Wohnzimmer (switch), Wohnzimmer (room), Energie (the energy flow), Thermostat, New York
   (paused), FRITZ!Box Internet (up/down beside their curve), Gästenetz (switch), with readings, entities and curves, the catalog of the picker – six rooms, 36 entities, `SampleData.Catalog` – no source asked) and pinned clock 30.11.2026 14:32, version 1.0.0, computer ANNA-PC: `setup-*`,
@@ -92,11 +93,23 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - **The MatCloud contract** (`src/ThixBar.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixBar.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it. ThixBar was
   registered with contract 1.19.0 (app id `bar`).
-- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.5.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **MatDesktop** (`src/ThixBar/MatDesktop/`) is a COPY from MatDesign (0.6.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The menu of the program on macOS is MatDesktop's (`MatAppMenu.Install` in `App.Initialize`; no `UseMatAppMenu()`: the program's own
   `MacOSPlatformOptions` set `DisableDefaultApplicationMenuItems`, which the menu reads): "Über ThixBar" opens the main window on About, "Einstellungen …" (⌘,) on the settings, "ThixBar beenden" (⌘Q) ends it like the tray's "Beenden".
   The widget icons the sprite lacks (cpu, thermometer, memory, battery, zap, lightbulb, wifi …) are ThixBar's own (`Bar/WidgetIcons.cs`, installed
   as resources `MatIcon.<name>`): content of the widgets, not chrome.
+- **Texts: German and English.** Every text a person reads is a pair, German first: `T("Speichern", "Save")` / `F("{0} Widgets", "{0} widgets", n)` in `src/ThixBar`
+  (global static using of `MatDesktop.MatLanguage`; `MatLanguage.T` in a generic class with a type parameter `T`), the same in `src/ThixBar.Core` (`CoreLanguage`),
+  `{mat:T Speichern, Save}` in AXAML; `Texts.Count(n, "Vorlage", "template", "Vorlagen", "templates")`. `App.ApplyLanguage` (in `App.Initialize`, from `AppSettings.Language`;
+  `App.LanguageForTests` first) sets the cultures of the process; `Program.Main` starts with `MatRestart.WaitForPrevious`. Numbers and dates a person reads use
+  `WidgetFormat.Culture` (the culture of the language in force, de-DE formats on a German system) and the culture's patterns (`d`, `g`, `D`, `t`). Templates
+  (`TemplateService.All`, cached per language) and the sample data follow the language; a widget made from a template keeps the words it was made with. Data stays
+  as it is: what the person named (widgets, values, data sources, formats, scripts – also the scripts of the templates), what Home Assistant, UniFi and the FRITZ!Box
+  answer (entity and room names, faults), log lines and problem reports. `EnergyChart` colours the hover lines of `EnergyDashboard` by their words (both languages):
+  change them together. Never change the German text of a pair without the tests (they read German: `GermanTexts` pins the language and de-DE formats;
+  `THIXBAR_TEST_SYSTEM_CULTURE=en-US` plays an English CI runner – run the tests once with it before a push); `LanguageTests` opens every page, tab and form,
+  the form of every sample widget and template, every data source, the window and menu of every widget, the entity picker and the tray menu in English and fails
+  for a German word. Snapshots: `--language en` draws them in English (German without it); the self test runs in German.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixBar/Assets`
   (see branding/README.md). The logo is also in MatCloud (`src/MatCloud/wwwroot/img/apps/thixbar*`).
 - `THIXBAR_DATA_DIR=<folder>` runs an own instance with its own data.
@@ -189,8 +202,8 @@ src/ThixBar            (Avalonia app)
   Tray/ Setup/ Dialogs/  TrayIcon (the widgets with their values, Widgets anzeigen/ausblenden, Alle aktualisieren, Pausieren, Neues Widget), ThixBarSetup,
                        ConfirmDialog, ProblemReportDialog, EntityPickerDialog (the entities / rooms of Home Assistant: search, chips by kind with
                        counts, a room, grouped by room, live state, Neu laden; arrows, Enter, Esc, double click; ticks for a sum, cards for rooms)
-  Texts                the German words of the model values
-tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests; TestData (+ FakeServer), FakeCloud = MatCloud's general sync in memory
+  Texts                the words of the model values (German and English), Texts.Count
+tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests, LanguageTests (English), GermanTexts; TestData (+ FakeServer), FakeCloud = MatCloud's general sync in memory
 ```
 
 ## Conventions

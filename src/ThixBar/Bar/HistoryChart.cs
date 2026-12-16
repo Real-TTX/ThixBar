@@ -82,7 +82,7 @@ internal sealed class HistoryChart : Control
         {
             if (!IsCompact)
             {
-                var text = ChartPaint.Text(this, "Noch keine Werte – die Kurve füllt sich mit jeder Messung.", 12, WidgetPalette.Brush(WidgetColor.Muted, dark));
+                var text = ChartPaint.Text(this, T("Noch keine Werte – die Kurve füllt sich mit jeder Messung.", "No values yet – the graph fills with every reading."), 12, WidgetPalette.Brush(WidgetColor.Muted, dark));
                 context.DrawText(text, new Point((Bounds.Width - text.Width) / 2, (Bounds.Height - text.Height) / 2));
             }
 
@@ -266,7 +266,7 @@ internal sealed class HistoryChart : Control
         {
             foreach (var (point, align) in new[] { (_points[0], 0.0), (_points[^1], 1.0) })
             {
-                var text = ChartPaint.Text(this, point.Time.ToLocalTime().ToString("HH:mm:ss", WidgetFormat.German), 11, label);
+                var text = ChartPaint.Text(this, point.Time.ToLocalTime().ToString("HH:mm:ss", WidgetFormat.Culture), 11, label);
                 context.DrawText(text, new Point(area.Left + (area.Width - text.Width) * align, area.Bottom + 4));
             }
         }

@@ -22,17 +22,17 @@ public sealed class ConnectionForm : UserControl
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
     private readonly ComboBox _kind = new() { ItemsSource = Enum.GetValues<ConnectionKind>().Select(Texts.ConnectionKindName).ToList(), MinWidth = 260 };
-    private readonly TextBox _name = FormFields.TextBox("z. B. Zuhause");
+    private readonly TextBox _name = FormFields.TextBox(T("z. B. Zuhause", "e.g. Home"));
     private readonly TextBox _url = FormFields.TextBox("https://…");
     private readonly TextBlock _fritzHint = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm, Margin = new Avalonia.Thickness(0, 0, 0, 12) };
-    private readonly ComboBox _console = new() { ItemsSource = new[] { "UniFi-OS-Konsole (UDM, UCG, Cloud Key Gen2+)", "Klassische Network-Anwendung (Port 8443)" }, MinWidth = 360 };
+    private readonly ComboBox _console = new() { ItemsSource = new[] { T("UniFi-OS-Konsole (UDM, UCG, Cloud Key Gen2+)", "UniFi OS console (UDM, UCG, Cloud Key Gen2+)"), T("Klassische Network-Anwendung (Port 8443)", "Classic Network application (port 8443)") }, MinWidth = 360 };
     private readonly TextBox _site = FormFields.TextBox("default");
-    private readonly CheckBox _invalidCertificate = FormFields.Check("Selbst signiertes Zertifikat erlauben (üblich bei Konsolen im Heimnetz)");
-    private readonly ComboBox _auth = new() { ItemsSource = new[] { "Lokales Konto (Benutzer und Passwort)", "API-Schlüssel" }, MinWidth = 300 };
-    private readonly TextBox _userName = FormFields.TextBox("ein lokales Konto ohne Zwei-Faktor-Anmeldung");
-    private readonly TextBox _headerName = FormFields.TextBox("Authorization oder X-API-Key – leer: ohne Schlüssel");
+    private readonly CheckBox _invalidCertificate = FormFields.Check(T("Selbst signiertes Zertifikat erlauben (üblich bei Konsolen im Heimnetz)", "Allow a self-signed certificate (common for consoles in the home network)"));
+    private readonly ComboBox _auth = new() { ItemsSource = new[] { T("Lokales Konto (Benutzer und Passwort)", "Local account (user and password)"), T("API-Schlüssel", "API key") }, MinWidth = 300 };
+    private readonly TextBox _userName = FormFields.TextBox(T("ein lokales Konto ohne Zwei-Faktor-Anmeldung", "a local account without two-factor sign-in"));
+    private readonly TextBox _headerName = FormFields.TextBox(T("Authorization oder X-API-Key – leer: ohne Schlüssel", "Authorization or X-API-Key – empty: no key"));
     private readonly TextBox _secret = new() { PasswordChar = '●' };
-    private readonly CheckBox _forgetSecret = FormFields.Check("Gespeicherten Schlüssel auf diesem Computer löschen");
+    private readonly CheckBox _forgetSecret = FormFields.Check(T("Gespeicherten Schlüssel auf diesem Computer löschen", "Delete the saved key on this computer"));
     private readonly MatFormField _kindField;
     private readonly MatFormField _consoleField;
     private readonly MatFormField _siteField;
@@ -41,26 +41,27 @@ public sealed class ConnectionForm : UserControl
     private readonly MatFormField _headerField;
     private readonly MatFormField _secretField;
     private readonly MatFormField _urlField;
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _testButton = PageLayout.Button("plug", "Verbindung testen");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _testButton = PageLayout.Button("plug", T("Verbindung testen", "Test connection"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private Connection? _connection;
 
     public ConnectionForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_name, "Name der Datenquelle");
-        AutomationProperties.SetName(_secret, "Schlüssel");
-        AutomationProperties.SetName(_url, "Adresse");
-        _kindField = FormFields.Field("Art", _kind, nameof(ConnectionInput.Kind));
-        _consoleField = FormFields.Field("Konsole", _console, "Console");
-        _siteField = FormFields.Field("Standort", _site, nameof(ConnectionInput.Site), "Meist „default“ – bei mehreren Standorten der kurze Name aus der Adresse der Network-Anwendung.");
-        _authField = FormFields.Field("Anmeldung", _auth, nameof(ConnectionInput.UniFiAuth));
-        _userField = FormFields.Field("Benutzer", _userName, nameof(ConnectionInput.UserName));
-        _headerField = FormFields.Field("Header für den Schlüssel", _headerName, nameof(ConnectionInput.HeaderName));
-        _secretField = FormFields.Field("Schlüssel", _secret, nameof(ConnectionInput.Secret));
+        AutomationProperties.SetName(_name, T("Name der Datenquelle", "Name of the data source"));
+        AutomationProperties.SetName(_secret, T("Schlüssel", "Key"));
+        AutomationProperties.SetName(_url, T("Adresse", "Address"));
+        _kindField = FormFields.Field(T("Art", "Kind"), _kind, nameof(ConnectionInput.Kind));
+        _consoleField = FormFields.Field(T("Konsole", "Console"), _console, "Console");
+        _siteField = FormFields.Field(T("Standort", "Site"), _site, nameof(ConnectionInput.Site), T("Meist „default“ – bei mehreren Standorten der kurze Name aus der Adresse der Network-Anwendung.",
+            "Usually “default” – with several sites the short name from the address of the Network application."));
+        _authField = FormFields.Field(T("Anmeldung", "Sign-in"), _auth, nameof(ConnectionInput.UniFiAuth));
+        _userField = FormFields.Field(T("Benutzer", "User"), _userName, nameof(ConnectionInput.UserName));
+        _headerField = FormFields.Field(T("Header für den Schlüssel", "Header for the key"), _headerName, nameof(ConnectionInput.HeaderName));
+        _secretField = FormFields.Field(T("Schlüssel", "Key"), _secret, nameof(ConnectionInput.Secret));
 
-        _urlField = FormFields.Field("Adresse", _url, nameof(ConnectionInput.Url));
+        _urlField = FormFields.Field(T("Adresse", "Address"), _url, nameof(ConnectionInput.Url));
         var connection = FormFields.Column(
             _kindField,
             FormFields.Field("Name", _name, nameof(ConnectionInput.Name)),
@@ -69,11 +70,14 @@ public sealed class ConnectionForm : UserControl
             _siteField,
             _invalidCertificate);
         _fritzHint.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-        _fritzHint.Text = "Ohne Benutzer liest ThixBar nur, was die FRITZ!Box per UPnP verrät: die Geschwindigkeit und die Leitung – wenn unter Heimnetz › Netzwerk › "
+        _fritzHint.Text = T("Ohne Benutzer liest ThixBar nur, was die FRITZ!Box per UPnP verrät: die Geschwindigkeit und die Leitung – wenn unter Heimnetz › Netzwerk › "
                           + "Netzwerkeinstellungen „Statusinformationen über UPnP übertragen“ an ist. Für die Geräte und das Gästenetz einen Benutzer anlegen: FRITZ!Box › System › "
-                          + "FRITZ!Box-Benutzer; zum Schalten des Gästenetzes mit dem Recht „FRITZ!Box Einstellungen“. FRITZ!OS 7 und neuer verlangen meist einen Benutzer.";
+                          + "FRITZ!Box-Benutzer; zum Schalten des Gästenetzes mit dem Recht „FRITZ!Box Einstellungen“. FRITZ!OS 7 und neuer verlangen meist einen Benutzer.",
+                          "Without a user ThixBar reads only what the FRITZ!Box tells over UPnP: the speed and the line – if “Transmit status information over UPnP” is on under "
+                          + "Home Network › Network › Network Settings. For the devices and the guest network create a user: FRITZ!Box › System › FRITZ!Box Users; "
+                          + "to switch the guest network with the right “FRITZ!Box Settings”. FRITZ!OS 7 and later mostly require a user.");
         var signIn = FormFields.Column(_fritzHint, _authField, _userField, _headerField, _secretField, _forgetSecret);
-        _tabs.ItemsSource = new[] { PageLayout.Tab("Verbindung", connection), PageLayout.Tab("Anmeldung", signIn) };
+        _tabs.ItemsSource = new[] { PageLayout.Tab(T("Verbindung", "Connection"), connection), PageLayout.Tab(T("Anmeldung", "Sign-in"), signIn) };
 
         _kind.SelectionChanged += (_, _) =>
         {
@@ -91,7 +95,7 @@ public sealed class ConnectionForm : UserControl
         {
             if (Save() is { } saved)
             {
-                Closed?.Invoke(this, new FormResult($"Die Datenquelle „{saved.Name}“ ist gespeichert.", saved.Id));
+                Closed?.Invoke(this, new FormResult(F("Die Datenquelle „{0}“ ist gespeichert.", "The data source “{0}” has been saved.", saved.Name), saved.Id));
             }
         };
         _testButton.Click += async (_, _) => await TestAsync();
@@ -143,9 +147,10 @@ public sealed class ConnectionForm : UserControl
         _headerName.Text = input.HeaderName;
         _secret.Text = "";
         _forgetSecret.IsChecked = false;
-        _title.Text = connection is null ? "Neue Datenquelle" : connection.Name;
+        _title.Text = connection is null ? T("Neue Datenquelle", "New data source") : connection.Name;
         _subtitle.Text = connection is null
-            ? "Adresse und Einstellungen gehen mit MatCloud auf alle Geräte – der Schlüssel bleibt auf diesem Computer."
+            ? T("Adresse und Einstellungen gehen mit MatCloud auf alle Geräte – der Schlüssel bleibt auf diesem Computer.",
+                "Address and settings go to every device with MatCloud – the key stays on this computer.")
             : $"{Texts.ConnectionKindName(connection.Kind)} · {Texts.CloudState(connection.SyncState)}";
         _deleteButton.IsVisible = connection is not null;
         _saveButton.IsEnabled = _deleteButton.IsEnabled = !AccessPolicy.IsConfigurationLocked;
@@ -192,7 +197,7 @@ public sealed class ConnectionForm : UserControl
     public async Task TestAsync()
     {
         FormErrors.ShowError(this, null, "");
-        _message.Show("Teste die Verbindung …", InfoSeverity.Info);
+        _message.Show(T("Teste die Verbindung …", "Testing the connection …"), InfoSeverity.Info);
         _testButton.IsEnabled = false;
         try
         {
@@ -225,22 +230,28 @@ public sealed class ConnectionForm : UserControl
         var apiKey = isUniFi && _auth.SelectedIndex == 1;
         _userField.IsVisible = isUniFi && !apiKey || isFritzBox;
         (_userField.Label, _userField.Hint, _userName.Watermark) = isFritzBox
-            ? ("Benutzer (optional)", "Ein FRITZ!Box-Benutzer mit „Zugang aus dem Heimnetz“ – leer: nur der UPnP-Status.", "z. B. thixbar")
-            : ("Benutzer", null, "ein lokales Konto ohne Zwei-Faktor-Anmeldung");
-        _urlField.Hint = isFritzBox ? "Meist http://fritz.box oder http://192.168.178.1 – ThixBar fragt die Box im Heimnetz auf Port 49000 (UPnP und TR-064)." : null;
+            ? (T("Benutzer (optional)", "User (optional)"), T("Ein FRITZ!Box-Benutzer mit „Zugang aus dem Heimnetz“ – leer: nur der UPnP-Status.",
+                "A FRITZ!Box user with “Access from the home network” – empty: only the UPnP status."), T("z. B. thixbar", "e.g. thixbar"))
+            : (T("Benutzer", "User"), null, T("ein lokales Konto ohne Zwei-Faktor-Anmeldung", "a local account without two-factor sign-in"));
+        _urlField.Hint = isFritzBox
+            ? T("Meist http://fritz.box oder http://192.168.178.1 – ThixBar fragt die Box im Heimnetz auf Port 49000 (UPnP und TR-064).",
+                "Usually http://fritz.box or http://192.168.178.1 – ThixBar asks the box in the home network on port 49000 (UPnP and TR-064).")
+            : null;
         _headerField.IsVisible = kind == ConnectionKind.Web;
         _secretField.IsVisible = kind != ConnectionKind.Web || (_headerName.Text ?? "").Trim().Length > 0;
         var stored = _connection is { HasSecret: true } && _connection.Kind == kind;
         _forgetSecret.IsVisible = stored;
         (_secretField.Label, _secretField.Hint) = kind switch
         {
-            ConnectionKind.HomeAssistant => ("Langlebiges Zugriffstoken", "In Home Assistant: Profil › Sicherheit › Langlebige Zugriffstoken › Token erstellen."),
-            ConnectionKind.UniFi when apiKey => ("API-Schlüssel", "In UniFi Network: Einstellungen › Steuerungsebene › Integrationen › API-Schlüssel erstellen."),
-            ConnectionKind.UniFi => ("Passwort", "Am besten ein eigenes lokales Konto nur zum Lesen (Rolle „Nur Ansicht“)."),
-            ConnectionKind.FritzBox => ("Kennwort", "Das Kennwort des FRITZ!Box-Benutzers – es bleibt auf diesem Computer."),
-            _ => ("Wert des Headers", "z. B. „Bearer abc…“ für Authorization."),
+            ConnectionKind.HomeAssistant => (T("Langlebiges Zugriffstoken", "Long-lived access token"),
+                T("In Home Assistant: Profil › Sicherheit › Langlebige Zugriffstoken › Token erstellen.", "In Home Assistant: Profile › Security › Long-lived access tokens › Create token.")),
+            ConnectionKind.UniFi when apiKey => (T("API-Schlüssel", "API key"),
+                T("In UniFi Network: Einstellungen › Steuerungsebene › Integrationen › API-Schlüssel erstellen.", "In UniFi Network: Settings › Control Plane › Integrations › Create API Key.")),
+            ConnectionKind.UniFi => (T("Passwort", "Password"), T("Am besten ein eigenes lokales Konto nur zum Lesen (Rolle „Nur Ansicht“).", "Best a local account of its own that only reads (role “View Only”).")),
+            ConnectionKind.FritzBox => (T("Kennwort", "Password"), T("Das Kennwort des FRITZ!Box-Benutzers – es bleibt auf diesem Computer.", "The password of the FRITZ!Box user – it stays on this computer.")),
+            _ => (T("Wert des Headers", "Value of the header"), T("z. B. „Bearer abc…“ für Authorization.", "e.g. “Bearer abc…” for Authorization.")),
         };
-        _secret.Watermark = stored ? "gespeichert – leer lassen, um ihn zu behalten" : "bleibt auf diesem Computer";
+        _secret.Watermark = stored ? T("gespeichert – leer lassen, um ihn zu behalten", "saved – leave empty to keep it") : T("bleibt auf diesem Computer", "stays on this computer");
         _url.Watermark = kind switch
         {
             ConnectionKind.HomeAssistant => "http://homeassistant.local:8123",
@@ -257,8 +268,9 @@ public sealed class ConnectionForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Datenquelle löschen?",
-                $"„{connection.Name}“ wird gelöscht – auf allen Geräten der Cloud, mit dem Schlüssel dieses Computers.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Datenquelle löschen?", "Delete data source?"),
+                F("„{0}“ wird gelöscht – auf allen Geräten der Cloud, mit dem Schlüssel dieses Computers.",
+                    "“{0}” will be deleted – on every device of the cloud, with this computer’s key.", connection.Name), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -266,7 +278,7 @@ public sealed class ConnectionForm : UserControl
         try
         {
             ConnectionService.Delete(connection.Id);
-            Closed?.Invoke(this, new FormResult($"Die Datenquelle „{connection.Name}“ ist gelöscht.", null));
+            Closed?.Invoke(this, new FormResult(F("Die Datenquelle „{0}“ ist gelöscht.", "The data source “{0}” has been deleted.", connection.Name), null));
         }
         catch (BusinessException exception)
         {

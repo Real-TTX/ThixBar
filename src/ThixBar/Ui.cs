@@ -40,7 +40,7 @@ internal static class Ui
     public static Window? WindowOf(Control control) => TopLevel.GetTopLevel(control) as Window;
 
     /// <summary>Ctrl on Windows, Cmd on macOS: the modifier of the app's own shortcuts.</summary>
-    public static KeyModifiersName CommandKey => OperatingSystem.IsMacOS() ? new("⌘", Avalonia.Input.KeyModifiers.Meta) : new("Strg", Avalonia.Input.KeyModifiers.Control);
+    public static KeyModifiersName CommandKey => OperatingSystem.IsMacOS() ? new("⌘", Avalonia.Input.KeyModifiers.Meta) : new(T("Strg", "Ctrl"), Avalonia.Input.KeyModifiers.Control);
 
     /// <summary>Tests see what would be opened instead of starting the browser.</summary>
     internal static Action<string>? OpenExternalForTests { get; set; }
@@ -69,37 +69,50 @@ internal static class Ui
         }
     }
 
-    /// <summary>"vor 3 Min." / "14:28" / "Gestern, 17:56" / "12.11., 09:14" / "12.11.2025".</summary>
+    /// <summary>"vor 3 Min." / "14:28" / "Gestern, 17:56" / "12.11., 09:14" / "12.11.2025" (in English "2:28 PM", "Yesterday, 5:56 PM", "Nov 12, 9:14 AM", "11/12/2025").</summary>
     public static string FormatTime(DateTimeOffset value)
     {
         var local = value.ToLocalTime();
         var today = AppClock.Today;
         if (local.Date == today)
         {
-            return local.ToString("HH:mm");
+            return Time(local);
         }
 
         if (local.Date == today.AddDays(-1))
         {
-            return $"Gestern, {local:HH:mm}";
+            return F("Gestern, {0}", "Yesterday, {0}", Time(local));
         }
 
-        return local.Year == today.Year ? local.ToString("dd.MM., HH:mm") : local.ToString("dd.MM.yyyy");
+        return local.Year == today.Year ? $"{DayMonth(local)}, {Time(local)}" : Date(local);
     }
 
-    /// <summary>"Heute, 13:47" or "12.11.2026, 13:47".</summary>
+    /// <summary>"Heute, 13:47" or "12.11.2026, 13:47" (in English "Today, 1:47 PM" or "11/12/2026, 1:47 PM").</summary>
     public static string FormatDateTime(DateTimeOffset value)
     {
         var local = value.ToLocalTime();
         if (local.Date == AppClock.Today)
         {
-            return $"Heute, {local:HH:mm}";
+            return F("Heute, {0}", "Today, {0}", Time(local));
         }
 
-        return local.Date == AppClock.Today.AddDays(-1) ? $"Gestern, {local:HH:mm}" : local.ToString("dd.MM.yyyy, HH:mm");
+        return local.Date == AppClock.Today.AddDays(-1) ? F("Gestern, {0}", "Yesterday, {0}", Time(local)) : $"{Date(local)}, {Time(local)}";
     }
 
-    private static readonly System.Globalization.CultureInfo German = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+    /// <summary>"13:47" (the short time of the language in force: "1:47 PM" in English).</summary>
+    public static string Time(DateTimeOffset local) => local.ToString("t", ThixBar.Core.Business.WidgetFormat.Culture);
+
+    /// <summary>"12.11.2026" (the short date of the language in force: "11/12/2026" in English).</summary>
+    public static string Date(DateTimeOffset local) => local.ToString("d", ThixBar.Core.Business.WidgetFormat.Culture);
+
+    /// <summary>"12.11." in German, else the culture's day and month with a short month ("Nov 12").</summary>
+    public static string DayMonth(DateTimeOffset local)
+    {
+        var culture = ThixBar.Core.Business.WidgetFormat.Culture;
+        var pattern = IsGerman ? "dd.MM." : culture.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM");
+        return local.ToString(pattern, culture);
+    }
+
 
     /// <summary>"0 B", "512 B", "12,3 KB", "4,56 MB", "123 GB", "1,23 TB" (1 KB = 1024 B, as Explorer and Finder count on their drives).</summary>
     public static string FormatSize(long bytes)
@@ -120,7 +133,7 @@ internal static class Ui
         }
 
         var format = value >= 100 ? "0" : value >= 10 ? "0.0" : "0.00";
-        return sign + value.ToString(format, German) + " " + units[unit];
+        return sign + value.ToString(format, ThixBar.Core.Business.WidgetFormat.Culture) + " " + units[unit];
     }
 
     /// <summary>"+1,20 GB", "−340 MB", "±0 B".</summary>
@@ -132,16 +145,18 @@ internal static class Ui
     };
 
     /// <summary>"1.234.567" (German thousands).</summary>
-    public static string FormatCount(long count) => count.ToString("N0", German);
+    public static string FormatCount(long count) => count.ToString("N0", ThixBar.Core.Business.WidgetFormat.Culture);
 
     /// <summary>"12,5 %".</summary>
     public static string FormatShare(long part, long whole) =>
-        whole <= 0 ? "–" : (100.0 * part / whole).ToString(part * 1000 < whole ? "0.0" : "0.#", German) + " %";
+        whole <= 0 ? "–" : (100.0 * part / whole).ToString(part * 1000 < whole ? "0.0" : "0.#", ThixBar.Core.Business.WidgetFormat.Culture) + " %";
 
     /// <summary>"3 Min. 12 s", "45 s".</summary>
     public static string FormatDuration(TimeSpan duration) => duration.TotalSeconds < 60
         ? $"{Math.Max(0, duration.TotalSeconds):0} s"
-        : duration.TotalMinutes < 60 ? $"{(int)duration.TotalMinutes} Min. {duration.Seconds} s" : $"{(int)duration.TotalHours} Std. {duration.Minutes} Min.";
+        : duration.TotalMinutes < 60
+            ? F("{0} Min. {1} s", "{0} min {1} s", (int)duration.TotalMinutes, duration.Seconds)
+            : F("{0} Std. {1} Min.", "{0} h {1} min", (int)duration.TotalHours, duration.Minutes);
 
     /// <summary>Copies a text to the clipboard of the window of <paramref name="control"/>.</summary>
     public static async Task CopyTextAsync(Control control, string text)

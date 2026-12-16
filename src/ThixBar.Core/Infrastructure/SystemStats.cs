@@ -95,7 +95,7 @@ internal static partial class SystemStats
     {
         if (ForTests is { } fake)
         {
-            return fake.CpuTemperature ?? throw new UnavailableException("Dieser Computer meldet keine Temperatur.");
+            return fake.CpuTemperature ?? throw new UnavailableException(T("Dieser Computer meldet keine Temperatur.", "This computer reports no temperature."));
         }
 
         if (OperatingSystem.IsWindows())
@@ -103,7 +103,7 @@ internal static partial class SystemStats
             return WindowsThermalZone();
         }
 
-        throw new UnavailableException("Auf dem Mac gibt macOS die Temperatur nur mit Administratorrechten heraus – ThixBar liest sie nicht.");
+        throw new UnavailableException(T("Auf dem Mac gibt macOS die Temperatur nur mit Administratorrechten heraus – ThixBar liest sie nicht.", "On a Mac, macOS gives out the temperature only with administrator rights – ThixBar does not read it."));
     }
 
     public static MemoryState Memory()
@@ -118,7 +118,7 @@ internal static partial class SystemStats
             var status = new MemoryStatusEx { Length = (uint)Marshal.SizeOf<MemoryStatusEx>() };
             if (!GlobalMemoryStatusEx(ref status))
             {
-                throw new UnavailableException("Der Speicher ließ sich nicht lesen.");
+                throw new UnavailableException(T("Der Speicher ließ sich nicht lesen.", "The memory could not be read."));
             }
 
             return new MemoryState((long)status.TotalPhys, (long)(status.TotalPhys - status.AvailPhys));
@@ -129,7 +129,7 @@ internal static partial class SystemStats
             return MacMemory();
         }
 
-        throw new UnavailableException("Auf diesem System nicht verfügbar.");
+        throw new UnavailableException(T("Auf diesem System nicht verfügbar.", "Not available on this system."));
     }
 
     /// <summary>The battery, or null when the computer has none.</summary>
@@ -173,14 +173,14 @@ internal static partial class SystemStats
             var drive = new DriveInfo(root);
             if (!drive.IsReady)
             {
-                throw new UnavailableException($"Das Laufwerk {root} ist nicht bereit.");
+                throw new UnavailableException(F("Das Laufwerk {0} ist nicht bereit.", "The drive {0} is not ready.", root));
             }
 
             return new DiskState(drive.Name, drive.TotalSize, drive.AvailableFreeSpace);
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException)
         {
-            throw new UnavailableException($"Das Laufwerk {root} gibt es nicht ({exception.Message}).");
+            throw new UnavailableException(F("Das Laufwerk {0} gibt es nicht ({1}).", "The drive {0} does not exist ({1}).", root, exception.Message));
         }
     }
 
@@ -236,7 +236,7 @@ internal static partial class SystemStats
             .ToList();
         if (adapter.Length > 0 && interfaces.Count == 0)
         {
-            throw new UnavailableException($"Den Netzwerkadapter „{adapter}“ gibt es nicht (oder er ist nicht verbunden).");
+            throw new UnavailableException(F("Den Netzwerkadapter „{0}“ gibt es nicht (oder er ist nicht verbunden).", "The network adapter “{0}” does not exist (or it is not connected).", adapter));
         }
 
         long received = 0, sent = 0;
@@ -267,13 +267,13 @@ internal static partial class SystemStats
             if (!LastNetwork.TryGetValue(key, out var last) || (now - last.When).TotalSeconds > 300)
             {
                 LastNetwork[key] = (received, sent, now);
-                return new NetworkState(0, 0, interfaces.Count == 1 ? interfaces[0].Name : "Alle Adapter");
+                return new NetworkState(0, 0, interfaces.Count == 1 ? interfaces[0].Name : T("Alle Adapter", "All adapters"));
             }
 
             LastNetwork[key] = (received, sent, now);
             var seconds = Math.Max(0.2, (now - last.When).TotalSeconds);
             var state = new NetworkState(Math.Max(0, received - last.Received) / seconds, Math.Max(0, sent - last.Sent) / seconds,
-                interfaces.Count == 1 ? interfaces[0].Name : "Alle Adapter");
+                interfaces.Count == 1 ? interfaces[0].Name : T("Alle Adapter", "All adapters"));
             LastRates[key] = (state, now);
             return state;
         }
@@ -303,7 +303,7 @@ internal static partial class SystemStats
         {
             if (!GetSystemTimes(out var idle, out var kernel, out var user))
             {
-                throw new UnavailableException("Die Prozessorlast ließ sich nicht lesen.");
+                throw new UnavailableException(T("Die Prozessorlast ließ sich nicht lesen.", "The processor load could not be read."));
             }
 
             // kernel time includes the idle time
@@ -316,14 +316,14 @@ internal static partial class SystemStats
             var count = 4u;
             if (host_statistics(mach_host_self(), 3, ticks, ref count) != 0)
             {
-                throw new UnavailableException("Die Prozessorlast ließ sich nicht lesen.");
+                throw new UnavailableException(T("Die Prozessorlast ließ sich nicht lesen.", "The processor load could not be read."));
             }
 
             // user, system, idle, nice
             return (ticks[2], (ulong)ticks[0] + ticks[1] + ticks[2] + ticks[3]);
         }
 
-        throw new UnavailableException("Auf diesem System nicht verfügbar.");
+        throw new UnavailableException(T("Auf diesem System nicht verfügbar.", "Not available on this system."));
     }
 
     // ---- Windows ------------------------------------------------------------------------------------------------------
@@ -345,7 +345,7 @@ internal static partial class SystemStats
             }
         }
 
-        throw new UnavailableException("Dieser Computer meldet keine Temperatur (die Firmware hat keine Thermozone).");
+        throw new UnavailableException(T("Dieser Computer meldet keine Temperatur (die Firmware hat keine Thermozone).", "This computer reports no temperature (the firmware has no thermal zone)."));
     }
 
     [SupportedOSPlatform("windows")]
@@ -469,7 +469,7 @@ internal static partial class SystemStats
         var count = 38u;
         if (host_statistics64(mach_host_self(), 4, statistics, ref count) != 0 || total <= 0 || pageSize <= 0)
         {
-            throw new UnavailableException("Der Speicher ließ sich nicht lesen.");
+            throw new UnavailableException(T("Der Speicher ließ sich nicht lesen.", "The memory could not be read."));
         }
 
         // vm_statistics64 in natural_t units: wire_count [3], purgeable_count [22], compressor_page_count [32], internal_page_count [35]

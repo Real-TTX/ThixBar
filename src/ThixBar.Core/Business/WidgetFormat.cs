@@ -67,10 +67,11 @@ public sealed record ValueResult(WidgetValue Value, IReadOnlyList<SourceValue> A
 /// </summary>
 public static partial class WidgetFormat
 {
-    public static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
+    /// <summary>The culture of numbers and dates a person reads: the one of the language in force (MatDesign docs/LANGUAGES.md 2.6; de-DE formats on a German system).</summary>
+    public static CultureInfo Culture => CultureInfo.DefaultThreadCurrentCulture ?? CultureInfo.CurrentCulture;
 
     /// <summary>The placeholders of a format, for the form's hint.</summary>
-    public const string Placeholders = "{value} Wert · {unit} Einheit · {text} Text · {label} Name des Werts · | trennt die Formate mehrerer Antworten";
+    public static string Placeholders => T("{value} Wert · {unit} Einheit · {text} Text · {label} Name des Werts · | trennt die Formate mehrerer Antworten", "{value} value · {unit} unit · {text} text · {label} name of the value · | separates the formats of several answers");
 
     /// <summary>The colours of the values in charts when they have none of their own (the first is the accent).</summary>
     public static IReadOnlyList<WidgetColor> SeriesColors { get; } =
@@ -93,7 +94,7 @@ public static partial class WidgetFormat
                     Text = "–",
                     Color = WidgetColor.Muted,
                     Status = WidgetStatus.Error,
-                    Error = result.Error.Length > 0 ? result.Error : "Keine Antwort.",
+                    Error = result.Error.Length > 0 ? result.Error : T("Keine Antwort.", "No answer."),
                     Icon = result.Value.Look.Icon,
                     ShowLabel = result.Value.Look.ShowLabel,
                     ShowInBar = result.Value.Look.ShowInBar,
@@ -130,7 +131,7 @@ public static partial class WidgetFormat
         }
         else if (errors.Count > 0)
         {
-            tooltip += Environment.NewLine + string.Join(Environment.NewLine, errors.Select(value => $"{(value.Label.Length > 0 ? value.Label : "Wert")}: {value.Error}"));
+            tooltip += Environment.NewLine + string.Join(Environment.NewLine, errors.Select(value => $"{(value.Label.Length > 0 ? value.Label : T("Wert", "Value"))}: {value.Error}"));
         }
 
         return new WidgetReading
@@ -160,7 +161,7 @@ public static partial class WidgetFormat
         Time = time,
         Status = WidgetStatus.Paused,
         Segments = [new ReadingSegment(widget.Look.Label.Length > 0 ? widget.Look.Label : widget.Name, WidgetColor.Muted)],
-        Tooltip = $"{widget.Name}: pausiert",
+        Tooltip = F("{0}: pausiert", "{0}: paused", widget.Name),
     };
 
     /// <summary>
@@ -309,7 +310,7 @@ public static partial class WidgetFormat
     }
 
     /// <summary>A number in German ("124,6"; whole numbers with a thousands dot).</summary>
-    public static string Number(double value, int decimals) => value.ToString("N" + Math.Clamp(decimals, 0, 4), German);
+    public static string Number(double value, int decimals) => value.ToString("N" + Math.Clamp(decimals, 0, 4), Culture);
 
     /// <summary>The first number in a text: "21.5", "21,5 °C", "-3", "1.234,5" (German) or "1,234.5" (English); null: none.</summary>
     public static double? ParseNumber(string text)
@@ -343,7 +344,7 @@ public static partial class WidgetFormat
 
     /// <summary>A duration in short German ("12 T 4 h", "3 h 12 min", "45 min").</summary>
     public static string Duration(TimeSpan duration) => duration.TotalDays >= 1
-        ? $"{(int)duration.TotalDays} T {duration.Hours} h"
+        ? F("{0} T {1} h", "{0} d {1} h", (int)duration.TotalDays, duration.Hours)
         : duration.TotalHours >= 1 ? $"{(int)duration.TotalHours} h {duration.Minutes} min" : $"{Math.Max(0, (int)duration.TotalMinutes)} min";
 
     /// <summary>Bytes in German units ("12,4 GB").</summary>
@@ -357,7 +358,7 @@ public static partial class WidgetFormat
             unit++;
         }
 
-        return $"{bytes.ToString(unit == 0 ? "N0" : "N1", German)} {units[unit]}";
+        return $"{bytes.ToString(unit == 0 ? "N0" : "N1", Culture)} {units[unit]}";
     }
 
     private static string Fill(string format, double? number, string text, string unit, string label, int decimals, bool showUnit)

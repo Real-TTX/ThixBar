@@ -175,10 +175,10 @@ internal static class Snapshot
                 return;
             }
 
-            run.Progress.Report(new MatSetupReport($"Installiere ThixBar nach {ProgramFolder}", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Programmdatei kopiert", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Startmenü-Eintrag angelegt", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Autostart bei der Windows-Anmeldung eingerichtet", MatSetupStepState.Running, 65));
+            run.Progress.Report(new MatSetupReport(F("Installiere ThixBar nach {0}", "Installing ThixBar to {0}", ProgramFolder), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Programmdatei kopiert", "Program file copied"), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Startmenü-Eintrag angelegt", "Start menu entry created"), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Autostart bei der Windows-Anmeldung eingerichtet", "Autostart at Windows sign-in set up"), MatSetupStepState.Running, 65));
             await hold.Task;
         });
         window.Show();
@@ -256,7 +256,8 @@ internal static class Snapshot
                          window.ConnectionsPage.ShowEdit(ConnectionService.List().First(connection => connection.Kind == ConnectionKind.FritzBox));
                          window.ConnectionsPage.Form.Tabs.SelectedIndex = 1;
                          window.ConnectionsPage.Form.Message.Show(
-                             "Verbunden mit FRITZ!Box 7590 AX · FRITZ!OS 8.02 · Anmeldung als „thixbar“ OK · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · darf das Gästenetz schalten",
+                             T("Verbunden mit FRITZ!Box 7590 AX · FRITZ!OS 8.02 · Anmeldung als „thixbar“ OK · Geschwindigkeit ohne Anmeldung (UPnP-Status an) · darf das Gästenetz schalten",
+                                 "Connected to FRITZ!Box 7590 AX · FRITZ!OS 8.02 · signed in as “thixbar” OK · speed without sign-in (UPnP status on) · may switch the guest network"),
                              Controls.InfoSeverity.Success);
                      }),
                      ("bar", window.ShowBar),
@@ -396,7 +397,7 @@ internal static class Snapshot
 
     private static void RenderToast(string folder, string theme, SnapshotReport report)
     {
-        var toast = MatNotification.Show("Home Assistant Energie", "3,6 kW – über der kritischen Schwelle.", isWarning: true);
+        var toast = MatNotification.Show(T("Home Assistant Energie", "Home Assistant energy"), T("3,6 kW – über der kritischen Schwelle.", "3.6 kW – above the critical threshold."), isWarning: true);
         Settle(toast);
         Save(toast, folder, $"toast-{theme}.png", report);
         toast.Close();

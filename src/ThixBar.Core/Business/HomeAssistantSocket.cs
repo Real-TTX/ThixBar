@@ -26,12 +26,12 @@ internal static class HomeAssistantSocket
     {
         if (token.Length == 0)
         {
-            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).");
+            throw new SourceException(F("Für „{0}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).", "No access token for “{0}” is saved on this computer (Data sources › Edit).", connection.Name));
         }
 
         if (!Uri.TryCreate(connection.Url.TrimEnd('/') + "/api/websocket", UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
         {
-            throw new SourceException("Die Adresse der Datenquelle ist keine Web-Adresse (http://homeassistant.local:8123).");
+            throw new SourceException(T("Die Adresse der Datenquelle ist keine Web-Adresse (http://homeassistant.local:8123).", "The address of the data source is not a web address (http://homeassistant.local:8123)."));
         }
 
         if (ForTests is { } fake)
@@ -56,14 +56,14 @@ internal static class HomeAssistantSocket
             var hello = await ReceiveAsync(socket, limit.Token);
             if (TypeOf(hello) != "auth_required")
             {
-                throw new SourceException("Home Assistant hat die Anmeldung über WebSocket nicht angeboten.");
+                throw new SourceException(T("Home Assistant hat die Anmeldung über WebSocket nicht angeboten.", "Home Assistant did not offer sign-in over WebSocket."));
             }
 
             await SendAsync(socket, new JsonObject { ["type"] = "auth", ["access_token"] = token }, limit.Token);
             var auth = await ReceiveAsync(socket, limit.Token);
             if (TypeOf(auth) != "auth_ok")
             {
-                throw new SourceException("Home Assistant hat das Zugriffstoken abgelehnt (Datenquellen › bearbeiten).");
+                throw new SourceException(T("Home Assistant hat das Zugriffstoken abgelehnt (Datenquellen › bearbeiten).", "Home Assistant rejected the access token (Data sources › Edit)."));
             }
 
             var results = new List<JsonElement>(commands.Count);
@@ -82,11 +82,11 @@ internal static class HomeAssistantSocket
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new SourceException($"„{connection.Name}“ hat über WebSocket nicht rechtzeitig geantwortet.");
+            throw new SourceException(F("„{0}“ hat über WebSocket nicht rechtzeitig geantwortet.", "“{0}” did not answer over WebSocket in time.", connection.Name));
         }
         catch (Exception exception) when (exception is WebSocketException or HttpRequestException or IOException)
         {
-            throw new SourceException($"„{connection.Name}“ ist über WebSocket nicht erreichbar: {exception.Message}");
+            throw new SourceException(F("„{0}“ ist über WebSocket nicht erreichbar: {1}", "“{0}” cannot be reached over WebSocket: {1}", connection.Name, exception.Message));
         }
     }
 
@@ -132,13 +132,13 @@ internal static class HomeAssistantSocket
             var received = await socket.ReceiveAsync(buffer, cancellationToken);
             if (received.MessageType == WebSocketMessageType.Close)
             {
-                throw new SourceException("Home Assistant hat die WebSocket-Verbindung beendet.");
+                throw new SourceException(T("Home Assistant hat die WebSocket-Verbindung beendet.", "Home Assistant closed the WebSocket connection."));
             }
 
             whole.Write(buffer, 0, received.Count);
             if (whole.Length > MaxMessage)
             {
-                throw new SourceException("Die Antwort von Home Assistant ist zu groß.");
+                throw new SourceException(T("Die Antwort von Home Assistant ist zu groß.", "The answer of Home Assistant is too large."));
             }
 
             if (received.EndOfMessage)
@@ -154,7 +154,7 @@ internal static class HomeAssistantSocket
         }
         catch (JsonException)
         {
-            throw new SourceException("Home Assistant hat über WebSocket kein JSON geantwortet.");
+            throw new SourceException(T("Home Assistant hat über WebSocket kein JSON geantwortet.", "Home Assistant did not answer with JSON over WebSocket."));
         }
     }
 
@@ -179,7 +179,7 @@ internal static class HomeAssistantSocket
 
 /// <summary>Home Assistant refused a command of its WebSocket API ("not_found": "No prefs").</summary>
 internal sealed class HomeAssistantCommandException(string code, string message)
-    : SourceException(message.Length > 0 ? $"Home Assistant: {message}" : $"Home Assistant hat den Befehl abgelehnt ({code}).")
+    : SourceException(message.Length > 0 ? $"Home Assistant: {message}" : F("Home Assistant hat den Befehl abgelehnt ({0}).", "Home Assistant rejected the command ({0}).", code))
 {
     public string Code => code;
 }

@@ -26,7 +26,7 @@ internal sealed class WebKitBrowser : NativeControlHost, IBrowser
         await _view.Task;
         if (_webView == IntPtr.Zero)
         {
-            throw new BusinessException("WebKit startet auf diesem Mac nicht – „Im Browser öffnen“ zeigt das Dashboard.");
+            throw new BusinessException(T("WebKit startet auf diesem Mac nicht – „Im Browser öffnen“ zeigt das Dashboard.", "WebKit does not start on this Mac – “Open in browser” shows the dashboard."));
         }
 
         AddStartScript(options.StartScript);

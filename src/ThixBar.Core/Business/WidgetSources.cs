@@ -115,12 +115,12 @@ public static class WidgetSources
                     new SourceValue
                     {
                         Value = load, Unit = "%", Max = 100, Icon = "cpu", DefaultFormat = "{value} {unit}",
-                        Details = [new("Prozessor", $"{WidgetFormat.Number(load, 1)} %"), new("Kerne", Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture))],
+                        Details = [new(T("Prozessor", "Processor"), $"{WidgetFormat.Number(load, 1)} %"), new(T("Kerne", "Cores"), Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture))],
                     },
                 ];
             case SystemMetric.CpuTemperature:
                 var temperature = SystemStats.CpuTemperature();
-                return [new SourceValue { Value = temperature, Unit = "°C", Min = 20, Max = 100, Icon = "thermometer", DefaultFormat = "{value}{unit}", Details = [new("Temperatur", $"{WidgetFormat.Number(temperature, 1)} °C")] }];
+                return [new SourceValue { Value = temperature, Unit = "°C", Min = 20, Max = 100, Icon = "thermometer", DefaultFormat = "{value}{unit}", Details = [new(T("Temperatur", "Temperature"), $"{WidgetFormat.Number(temperature, 1)} °C")] }];
             case SystemMetric.Memory:
                 var memory = SystemStats.Memory();
                 return
@@ -128,7 +128,7 @@ public static class WidgetSources
                     new SourceValue
                     {
                         Value = memory.Percent, Unit = "%", Max = 100, Icon = "memory", DefaultFormat = "{value} {unit}",
-                        Details = [new("Belegt", WidgetFormat.Bytes(memory.Used)), new("Frei", WidgetFormat.Bytes(memory.Total - memory.Used)), new("Gesamt", WidgetFormat.Bytes(memory.Total))],
+                        Details = [new(T("Belegt", "Used"), WidgetFormat.Bytes(memory.Used)), new(T("Frei", "Free"), WidgetFormat.Bytes(memory.Total - memory.Used)), new(T("Gesamt", "Total"), WidgetFormat.Bytes(memory.Total))],
                     },
                 ];
             case SystemMetric.Network or SystemMetric.NetworkUp:
@@ -148,17 +148,17 @@ public static class WidgetSources
                 var disks = options.Target == "*" ? SystemStats.Drives() : [SystemStats.Disk(options.Target)];
                 if (disks.Count == 0)
                 {
-                    throw new UnavailableException("Auf diesem Computer ist kein Laufwerk bereit.");
+                    throw new UnavailableException(T("Auf diesem Computer ist kein Laufwerk bereit.", "No drive is ready on this computer."));
                 }
 
                 return disks.Select(disk => Disk(disk, options.Metric == SystemMetric.DiskFree, options.Target == "*")).ToList();
             case SystemMetric.Battery:
-                var battery = SystemStats.Battery() ?? throw new UnavailableException("Dieser Computer hat keinen Akku.");
-                var state = battery.Charging ? "lädt" : battery.OnPower ? "am Netz" : "Akku";
-                var details = new List<ReadingDetail> { new("Ladung", $"{WidgetFormat.Number(battery.Percent, 0)} %"), new("Zustand", state) };
+                var battery = SystemStats.Battery() ?? throw new UnavailableException(T("Dieser Computer hat keinen Akku.", "This computer has no battery."));
+                var state = battery.Charging ? T("lädt", "charging") : battery.OnPower ? T("am Netz", "plugged in") : T("Akku", "on battery");
+                var details = new List<ReadingDetail> { new(T("Ladung", "Charge"), $"{WidgetFormat.Number(battery.Percent, 0)} %"), new(T("Zustand", "State"), state) };
                 if (battery.Remaining is { } remaining)
                 {
-                    details.Add(new ReadingDetail(battery.Charging ? "Voll in" : "Restzeit", WidgetFormat.Duration(remaining)));
+                    details.Add(new ReadingDetail(battery.Charging ? T("Voll in", "Full in") : T("Restzeit", "Time left"), WidgetFormat.Duration(remaining)));
                 }
 
                 return
@@ -176,7 +176,7 @@ public static class WidgetSources
                     new SourceValue
                     {
                         Value = uptime.TotalHours, Text = WidgetFormat.Duration(uptime), Unit = "h", Icon = "clock", DefaultFormat = "{text}",
-                        Details = [new("Läuft seit", WidgetFormat.Duration(uptime)), new("Gestartet", (AppClock.Now - uptime).ToString("dd.MM.yyyy HH:mm", WidgetFormat.German))],
+                        Details = [new(T("Läuft seit", "Running for"), WidgetFormat.Duration(uptime)), new(T("Gestartet", "Started"), (AppClock.Now - uptime).ToString("g", WidgetFormat.Culture))],
                     },
                 ];
         }
@@ -195,7 +195,7 @@ public static class WidgetSources
             Icon = "hard-drive",
             DefaultFormat = "{value} {unit}",
             DefaultDecimals = free && disk.Free / gigabytes < 100 ? 1 : 0,
-            Details = [new("Laufwerk", disk.Name), new("Belegt", WidgetFormat.Bytes(disk.Used)), new("Frei", WidgetFormat.Bytes(disk.Free)), new("Gesamt", WidgetFormat.Bytes(disk.Total))],
+            Details = [new(T("Laufwerk", "Drive"), disk.Name), new(T("Belegt", "Used"), WidgetFormat.Bytes(disk.Used)), new(T("Frei", "Free"), WidgetFormat.Bytes(disk.Free)), new(T("Gesamt", "Total"), WidgetFormat.Bytes(disk.Total))],
         };
     }
 
@@ -211,7 +211,7 @@ public static class WidgetSources
 
     private static async Task<IReadOnlyList<SourceValue>> ReadHomeAssistantAsync(ReadContext context, HomeAssistantSourceOptions options, CancellationToken cancellationToken)
     {
-        var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
+        var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException(T("Die Datenquelle gibt es nicht mehr.", "The data source no longer exists."));
         var token = ConnectionService.SecretOf(connection.Id);
         switch (options.Mode)
         {
@@ -224,10 +224,10 @@ public static class WidgetSources
                 [
                     new SourceValue
                     {
-                        Value = counted.Count, Max = inDomain.Count, Icon = "home", DefaultFormat = "{value} von " + inDomain.Count,
+                        Value = counted.Count, Max = inDomain.Count, Icon = "home", DefaultFormat = T("{value} von ", "{value} of ") + inDomain.Count,
                         Details = counted.Take(12).Select(state => new ReadingDetail(FriendlyName(state), StateWord(options.CountedState))).ToList(),
                         Entities = inDomain.Take(40).Select(state => HomeAssistantEntities.StateOf(connection.Id, state)).ToList(),
-                        Tooltip = counted.Count == 0 ? $"Keine {options.Domain} im Zustand „{options.CountedState}“" : string.Join(", ", counted.Take(8).Select(FriendlyName)),
+                        Tooltip = counted.Count == 0 ? F("Keine {0} im Zustand „{1}“", "No {0} in state “{1}”", options.Domain, options.CountedState) : string.Join(", ", counted.Take(8).Select(FriendlyName)),
                     },
                 ];
             case HomeAssistantMode.Sum:
@@ -263,7 +263,7 @@ public static class WidgetSources
     private static SourceValue EntityValue(Guid connectionId, JsonElement state, string attribute)
     {
         var entity = HomeAssistantEntities.StateOf(connectionId, state);
-        var details = new List<ReadingDetail> { new("Entität", entity.Name), new("Zustand", $"{StateWord(entity.State)} {entity.Unit}".Trim()), new("Geändert", entity.Changed) };
+        var details = new List<ReadingDetail> { new(T("Entität", "Entity"), entity.Name), new(T("Zustand", "State"), $"{StateWord(entity.State)} {entity.Unit}".Trim()), new(T("Geändert", "Changed"), entity.Changed) };
         if (attribute.Length > 0)
         {
             var raw = state.TryGetProperty("attributes", out var attributes) && attributes.TryGetProperty(attribute, out var found) ? JsonPath.TextOf(found) : "–";
@@ -277,14 +277,14 @@ public static class WidgetSources
 
         if (!entity.IsAvailable)
         {
-            return new SourceValue { Text = "nicht verfügbar", Status = WidgetStatus.Warning, Icon = HomeAssistantEntities.IconOf(entity.EntityId), DefaultFormat = "{text}", Details = details, Entities = [entity] };
+            return new SourceValue { Text = T("nicht verfügbar", "unavailable"), Status = WidgetStatus.Warning, Icon = HomeAssistantEntities.IconOf(entity.EntityId), DefaultFormat = "{text}", Details = details, Entities = [entity] };
         }
 
         switch (entity.Domain)
         {
             case "climate":
                 var current = entity.CurrentTemperature ?? entity.TargetTemperature;
-                details.Add(new ReadingDetail("Soll", entity.TargetTemperature is { } target ? $"{WidgetFormat.Number(target, 1)} °C" : "–"));
+                details.Add(new ReadingDetail(T("Soll", "Target"), entity.TargetTemperature is { } target ? $"{WidgetFormat.Number(target, 1)} °C" : "–"));
                 return new SourceValue
                 {
                     Value = current, Text = StateWord(entity.State), Unit = "°C", Min = entity.MinTemperature, Max = entity.MaxTemperature, Icon = "thermometer",
@@ -294,7 +294,7 @@ public static class WidgetSources
                 var brightness = entity.IsOn ? entity.Brightness ?? 100 : 0;
                 return new SourceValue
                 {
-                    Value = brightness, Text = entity.IsOn && entity.CanDim && entity.Brightness is { } level ? $"an · {WidgetFormat.Number(level, 0)} %" : StateWord(entity.State),
+                    Value = brightness, Text = entity.IsOn && entity.CanDim && entity.Brightness is { } level ? F("an · {0} %", "on · {0} %", WidgetFormat.Number(level, 0)) : StateWord(entity.State),
                     Unit = "%", Max = 100, Icon = "lightbulb", DefaultFormat = "{text}", Details = details, Entities = [entity],
                 };
             case "switch" or "input_boolean" or "fan" or "automation" or "binary_sensor" or "lock" or "siren":
@@ -337,7 +337,7 @@ public static class WidgetSources
 
         if (ids.Count == 0)
         {
-            throw new SourceException($"Den Raum „{area}“ gibt es in Home Assistant nicht – oder ihm ist nichts zugeordnet.");
+            throw new SourceException(F("Den Raum „{0}“ gibt es in Home Assistant nicht – oder ihm ist nichts zugeordnet.", "The room “{0}” does not exist in Home Assistant – or nothing is assigned to it.", area));
         }
 
         var wanted = ids.ToHashSet(StringComparer.Ordinal);
@@ -360,30 +360,30 @@ public static class WidgetSources
 
         if (lights.Count > 0)
         {
-            parts.Add(lightsOn == 0 ? "Licht aus" : lightsOn == 1 ? "1 Licht an" : $"{lightsOn} Lichter an");
+            parts.Add(lightsOn == 0 ? T("Licht aus", "Lights off") : lightsOn == 1 ? T("1 Licht an", "1 light on") : F("{0} Lichter an", "{0} lights on", lightsOn));
         }
 
-        var details = new List<ReadingDetail> { new("Raum", area) };
+        var details = new List<ReadingDetail> { new(T("Raum", "Room"), area) };
         if (temperature is { } shown)
         {
-            details.Add(new ReadingDetail("Temperatur", $"{WidgetFormat.Number(shown, 1)} °C"));
+            details.Add(new ReadingDetail(T("Temperatur", "Temperature"), $"{WidgetFormat.Number(shown, 1)} °C"));
         }
 
         if (humidity is { } moisture)
         {
-            details.Add(new ReadingDetail("Luftfeuchte", $"{WidgetFormat.Number(moisture, 0)} %"));
+            details.Add(new ReadingDetail(T("Luftfeuchte", "Humidity"), $"{WidgetFormat.Number(moisture, 0)} %"));
         }
 
         if (lights.Count > 0)
         {
-            details.Add(new ReadingDetail("Lichter an", $"{lightsOn} von {lights.Count}"));
+            details.Add(new ReadingDetail(T("Lichter an", "Lights on"), F("{0} von {1}", "{0} of {1}", lightsOn, lights.Count)));
         }
 
         return new SourceValue
         {
             Value = temperature ?? lightsOn,
             Unit = temperature is null ? "" : "°C",
-            Text = parts.Count > 0 ? string.Join(" · ", parts) : $"{entities.Count} Geräte",
+            Text = parts.Count > 0 ? string.Join(" · ", parts) : (entities.Count == 1 ? T("1 Gerät", "1 device") : F("{0} Geräte", "{0} devices", entities.Count)),
             Icon = "home",
             DefaultFormat = "{text}",
             DefaultDecimals = 1,
@@ -429,26 +429,26 @@ public static class WidgetSources
     /// <summary>The German word of a state of Home Assistant (on → an).</summary>
     internal static string StateWord(string state) => state switch
     {
-        "on" => "an",
-        "off" => "aus",
-        "open" => "offen",
-        "opening" => "öffnet",
-        "closed" => "zu",
-        "closing" => "schließt",
-        "locked" => "abgeschlossen",
-        "unlocked" => "offen",
-        "home" => "zu Hause",
-        "not_home" => "unterwegs",
-        "playing" => "spielt",
-        "paused" => "pausiert",
-        "idle" => "bereit",
-        "heat" => "heizt",
-        "cool" => "kühlt",
-        "heat_cool" => "heizt / kühlt",
-        "auto" => "automatisch",
-        "dry" => "entfeuchtet",
-        "fan_only" => "lüftet",
-        "unavailable" or "unknown" => "nicht verfügbar",
+        "on" => T("an", "on"),
+        "off" => T("aus", "off"),
+        "open" => T("offen", "open"),
+        "opening" => T("öffnet", "opening"),
+        "closed" => T("zu", "closed"),
+        "closing" => T("schließt", "closing"),
+        "locked" => T("abgeschlossen", "locked"),
+        "unlocked" => T("offen", "unlocked"),
+        "home" => T("zu Hause", "home"),
+        "not_home" => T("unterwegs", "away"),
+        "playing" => T("spielt", "playing"),
+        "paused" => T("pausiert", "paused"),
+        "idle" => T("bereit", "idle"),
+        "heat" => T("heizt", "heating"),
+        "cool" => T("kühlt", "cooling"),
+        "heat_cool" => T("heizt / kühlt", "heating / cooling"),
+        "auto" => T("automatisch", "auto"),
+        "dry" => T("entfeuchtet", "drying"),
+        "fan_only" => T("lüftet", "fan only"),
+        "unavailable" or "unknown" => T("nicht verfügbar", "unavailable"),
         _ => state,
     };
 
@@ -456,7 +456,7 @@ public static class WidgetSources
 
     private static async Task<SourceValue> ReadUniFiAsync(ReadContext context, UniFiSourceOptions options, CancellationToken cancellationToken)
     {
-        var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
+        var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException(T("Die Datenquelle gibt es nicht mehr.", "The data source no longer exists."));
         var health = await context.OnceAsync($"unifi:{connection.Id:N}", () => UniFiClient.HealthAsync(connection, ConnectionService.SecretOf(connection.Id), cancellationToken));
         health.TryGetValue("wan", out var wan);
         health.TryGetValue("www", out var www);
@@ -468,7 +468,7 @@ public static class WidgetSources
         var status = wanStatus is null or "ok" ? (WidgetStatus?)null : WidgetStatus.Critical;
         if (wanStatus is not null)
         {
-            details.Add(new ReadingDetail("WAN", wanStatus == "ok" ? "verbunden" : wanStatus));
+            details.Add(new ReadingDetail("WAN", wanStatus == "ok" ? T("verbunden", "connected") : wanStatus));
         }
 
         if (address is not null)
@@ -478,7 +478,7 @@ public static class WidgetSources
 
         if (latency is { } ms)
         {
-            details.Add(new ReadingDetail("Latenz", $"{WidgetFormat.Number(ms, 0)} ms"));
+            details.Add(new ReadingDetail(T("Latenz", "Latency"), $"{WidgetFormat.Number(ms, 0)} ms"));
         }
 
         if (uptime is { } seconds)
@@ -495,13 +495,13 @@ public static class WidgetSources
                 var wired = (Number(lan, "num_user") ?? 0) + (Number(lan, "num_guest") ?? 0);
                 return new SourceValue
                 {
-                    Value = wireless + wired, Icon = "users", DefaultFormat = "{value} Geräte",
-                    Details = [new("WLAN", WidgetFormat.Number(wireless, 0)), new("Kabel", WidgetFormat.Number(wired, 0)), .. details],
+                    Value = wireless + wired, Icon = "users", DefaultFormat = T("{value} Geräte", "{value} devices"),
+                    Details = [new(T("WLAN", "Wi-Fi"), WidgetFormat.Number(wireless, 0)), new(T("Kabel", "Wired"), WidgetFormat.Number(wired, 0)), .. details],
                 };
             case UniFiMetric.WanStatus:
                 return new SourceValue
                 {
-                    Value = latency, Unit = "ms", Text = wanStatus == "ok" ? "online" : wanStatus ?? "unbekannt", Status = status, Icon = "globe",
+                    Value = latency, Unit = "ms", Text = wanStatus == "ok" ? "online" : wanStatus ?? T("unbekannt", "unknown"), Status = status, Icon = "globe",
                     DefaultFormat = latency is null ? "{text}" : "{text} · {value} {unit}", Details = details,
                 };
             default:
@@ -530,7 +530,7 @@ public static class WidgetSources
     /// </summary>
     private static async Task<IReadOnlyList<SourceValue>> ReadFritzBoxAsync(ReadContext context, FritzBoxSourceOptions options, CancellationToken cancellationToken)
     {
-        var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
+        var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException(T("Die Datenquelle gibt es nicht mehr.", "The data source no longer exists."));
         var password = ConnectionService.SecretOf(connection.Id);
         Task<T> Once<T>(string part, Func<Task<T>> fetch) where T : notnull => context.OnceAsync($"fritz:{connection.Id:N}:{part}", fetch);
         const double Mega = 1_000_000;
@@ -541,7 +541,7 @@ public static class WidgetSources
                 var lineDown = line.DownBits / Mega;
                 var lineUp = line.UpBits / Mega;
                 var lineStatus = line.PhysicalStatus is "" or "Up" ? (WidgetStatus?)null : WidgetStatus.Critical;
-                List<ReadingDetail> lineDetails = [new("Leitung", $"{WidgetFormat.Number(lineDown, 1)} / {WidgetFormat.Number(lineUp, 1)} Mbit/s"), new("Zustand", LinkWord(line.PhysicalStatus))];
+                List<ReadingDetail> lineDetails = [new(T("Leitung", "Line"), $"{WidgetFormat.Number(lineDown, 1)} / {WidgetFormat.Number(lineUp, 1)} Mbit/s"), new(T("Zustand", "State"), LinkWord(line.PhysicalStatus))];
                 return
                 [
                     new SourceValue { Label = "Upload", Value = lineUp, Unit = "Mbit/s", DefaultIcon = "arrow-up", DefaultColor = WidgetColor.Blue, Status = lineStatus, DefaultDecimals = 1, Icon = "activity", Details = lineDetails },
@@ -549,15 +549,15 @@ public static class WidgetSources
                 ];
             case FritzBoxMetric.InternetStatus:
                 var internet = await Once("internet", () => FritzBoxClient.InternetAsync(connection, password, cancellationToken));
-                var internetDetails = new List<ReadingDetail> { new("Verbindung", internet.IsOnline ? "verbunden" : ConnectionWord(internet.Status)) };
+                var internetDetails = new List<ReadingDetail> { new(T("Verbindung", "Connection"), internet.IsOnline ? T("verbunden", "connected") : ConnectionWord(internet.Status)) };
                 if (internet.IsOnline && internet.UptimeSeconds is { } uptime)
                 {
-                    internetDetails.Add(new ReadingDetail("Online seit", WidgetFormat.Duration(TimeSpan.FromSeconds(uptime))));
+                    internetDetails.Add(new ReadingDetail(T("Online seit", "Online for"), WidgetFormat.Duration(TimeSpan.FromSeconds(uptime))));
                 }
 
                 if (internet.ExternalIp.Length > 0)
                 {
-                    internetDetails.Add(new ReadingDetail("IP extern", internet.ExternalIp));
+                    internetDetails.Add(new ReadingDetail(T("IP extern", "External IP"), internet.ExternalIp));
                 }
 
                 return
@@ -575,8 +575,8 @@ public static class WidgetSources
                 [
                     new SourceValue
                     {
-                        Value = hosts.Active, Icon = "users", DefaultFormat = "{value} Geräte",
-                        Details = [new("WLAN", hosts.Wireless.ToString(CultureInfo.InvariantCulture)), new("LAN", hosts.Wired.ToString(CultureInfo.InvariantCulture)), new("Bekannt", hosts.Known.ToString(CultureInfo.InvariantCulture))],
+                        Value = hosts.Active, Icon = "users", DefaultFormat = T("{value} Geräte", "{value} devices"),
+                        Details = [new(T("WLAN", "Wi-Fi"), hosts.Wireless.ToString(CultureInfo.InvariantCulture)), new("LAN", hosts.Wired.ToString(CultureInfo.InvariantCulture)), new(T("Bekannt", "Known"), hosts.Known.ToString(CultureInfo.InvariantCulture))],
                         Tooltip = hosts.Names.Count == 0 ? "" : $"{connection.Name}: {string.Join(", ", hosts.Names.Take(12))}{(hosts.Names.Count > 12 ? " …" : "")}",
                     },
                 ];
@@ -588,8 +588,8 @@ public static class WidgetSources
                     new SourceValue
                     {
                         Value = guest.Enabled ? 1 : 0, Max = 1, Text = StateWord(state), Icon = "wifi", DefaultFormat = "{text}",
-                        Details = [new("Gästenetz", guest.Ssid.Length > 0 ? guest.Ssid : "–"), new("Zustand", StateWord(state))],
-                        Entities = [new EntityState { ConnectionId = connection.Id, EntityId = EntityState.FritzBoxGuestId, Name = guest.Ssid.Length > 0 ? $"Gästenetz „{guest.Ssid}“" : "Gästenetz", State = state }],
+                        Details = [new(T("Gästenetz", "Guest network"), guest.Ssid.Length > 0 ? guest.Ssid : "–"), new(T("Zustand", "State"), StateWord(state))],
+                        Entities = [new EntityState { ConnectionId = connection.Id, EntityId = EntityState.FritzBoxGuestId, Name = guest.Ssid.Length > 0 ? F("Gästenetz „{0}“", "Guest network “{0}”", guest.Ssid) : T("Gästenetz", "Guest network"), State = state }],
                     },
                 ];
         }
@@ -602,10 +602,10 @@ public static class WidgetSources
         var details = new List<ReadingDetail> { new("Download", $"{WidgetFormat.Number(down, 1)} Mbit/s"), new("Upload", $"{WidgetFormat.Number(up, 1)} Mbit/s") };
         if (maxDown is { } lineDownMax && maxUp is { } lineUpMax)
         {
-            details.Add(new ReadingDetail("Leitung", $"{WidgetFormat.Number(lineDownMax, 1)} / {WidgetFormat.Number(lineUpMax, 1)} Mbit/s"));
+            details.Add(new ReadingDetail(T("Leitung", "Line"), $"{WidgetFormat.Number(lineDownMax, 1)} / {WidgetFormat.Number(lineUpMax, 1)} Mbit/s"));
         }
 
-        details.Add(new ReadingDetail("Gelesen über", speed.ViaMonitor ? "Online-Monitor (TR-064)" : "UPnP-Status"));
+        details.Add(new ReadingDetail(T("Gelesen über", "Read via"), speed.ViaMonitor ? T("Online-Monitor (TR-064)", "online monitor (TR-064)") : T("UPnP-Status", "UPnP status")));
         SourceValue Rate(string label, double value, double? max, bool isUp) => new()
         {
             Label = label, Value = value, Unit = "Mbit/s", Max = max is > 0 ? max : null, Icon = isUp ? "arrow-up" : "arrow-down", DefaultIcon = isUp ? "arrow-up" : "arrow-down",
@@ -622,10 +622,10 @@ public static class WidgetSources
     /// <summary>The physical state of the line in German ("Up" → verbunden).</summary>
     private static string LinkWord(string status) => status switch
     {
-        "Up" => "verbunden",
-        "Down" => "getrennt",
-        "Initializing" => "startet",
-        "Unavailable" => "nicht verfügbar",
+        "Up" => T("verbunden", "connected"),
+        "Down" => T("getrennt", "disconnected"),
+        "Initializing" => T("startet", "starting"),
+        "Unavailable" => T("nicht verfügbar", "unavailable"),
         "" => "–",
         _ => status,
     };
@@ -633,12 +633,12 @@ public static class WidgetSources
     /// <summary>The state of the internet connection in German.</summary>
     private static string ConnectionWord(string status) => status switch
     {
-        "Connected" => "verbunden",
-        "Connecting" => "verbindet",
-        "Disconnected" => "getrennt",
-        "PendingDisconnect" or "Disconnecting" => "trennt",
-        "Unconfigured" => "nicht eingerichtet",
-        "" => "unbekannt",
+        "Connected" => T("verbunden", "connected"),
+        "Connecting" => T("verbindet", "connecting"),
+        "Disconnected" => T("getrennt", "disconnected"),
+        "PendingDisconnect" or "Disconnecting" => T("trennt", "disconnecting"),
+        "Unconfigured" => T("nicht eingerichtet", "not set up"),
+        "" => T("unbekannt", "unknown"),
         _ => status,
     };
 
@@ -651,7 +651,7 @@ public static class WidgetSources
         var name = context.Widget.Name;
         if (options.ConnectionId != Guid.Empty)
         {
-            var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException("Die Datenquelle gibt es nicht mehr.");
+            var connection = ConnectionService.Get(options.ConnectionId) ?? throw new SourceException(T("Die Datenquelle gibt es nicht mehr.", "The data source no longer exists."));
             url = options.Url.Length == 0 ? connection.Url : options.Url.StartsWith('/') ? connection.Url + options.Url : options.Url;
             headerName = connection.HeaderName;
             secret = ConnectionService.SecretOf(connection.Id);
@@ -682,10 +682,10 @@ public static class WidgetSources
         }
         catch (JsonException)
         {
-            throw new SourceException("Die Antwort ist kein JSON – ohne Pfad zeigt der Wert den Text.");
+            throw new SourceException(T("Die Antwort ist kein JSON – ohne Pfad zeigt der Wert den Text.", "The answer is not JSON – without a path the value shows the text."));
         }
 
-        var found = JsonPath.Select(root, options.JsonPath) ?? throw new SourceException($"„{options.JsonPath}“ steht nicht in der Antwort.");
+        var found = JsonPath.Select(root, options.JsonPath) ?? throw new SourceException(F("„{0}“ steht nicht in der Antwort.", "“{0}” is not in the answer.", options.JsonPath));
         var foundNumber = JsonPath.NumberOf(found);
         var foundText = JsonPath.TextOf(found);
         var isNumber = found.ValueKind is JsonValueKind.Number || foundNumber is not null && found.ValueKind == JsonValueKind.String && JsonPath.IsNumber(foundText);
@@ -718,13 +718,13 @@ public static class WidgetSources
         }
         catch (PingException exception)
         {
-            throw new SourceException($"{options.Host} ist nicht erreichbar ({exception.InnerException?.Message ?? exception.Message}).");
+            throw new SourceException(F("{0} ist nicht erreichbar ({1}).", "{0} cannot be reached ({1}).", options.Host, exception.InnerException?.Message ?? exception.Message));
         }
     }
 
     private static SourceValue Ping(long? milliseconds, string host) => milliseconds is { } ms
-        ? new SourceValue { Value = ms, Unit = "ms", Icon = "activity", DefaultFormat = "{value} {unit}", Details = [new("Ziel", host), new("Antwortzeit", $"{ms} ms")] }
-        : new SourceValue { Text = "keine Antwort", Status = WidgetStatus.Critical, Icon = "activity", DefaultFormat = "{text}", Details = [new("Ziel", host)] };
+        ? new SourceValue { Value = ms, Unit = "ms", Icon = "activity", DefaultFormat = "{value} {unit}", Details = [new(T("Ziel", "Target"), host), new(T("Antwortzeit", "Response time"), $"{ms} ms")] }
+        : new SourceValue { Text = T("keine Antwort", "no answer"), Status = WidgetStatus.Critical, Icon = "activity", DefaultFormat = "{text}", Details = [new(T("Ziel", "Target"), host)] };
 
     private static SourceValue ReadClock(ClockSourceOptions options)
     {
@@ -732,10 +732,10 @@ public static class WidgetSources
         var now = TimeZoneInfo.ConvertTime(AppClock.Now, zone);
         return new SourceValue
         {
-            Text = now.ToString(options.Format, WidgetFormat.German),
+            Text = now.ToString(options.Format, WidgetFormat.Culture),
             Icon = "clock",
             DefaultFormat = "{text}",
-            Details = [new("Zeitzone", zone.DisplayName), new("Datum", now.ToString("dddd, d. MMMM yyyy", WidgetFormat.German)), new("Kalenderwoche", ISOWeek.GetWeekOfYear(now.DateTime).ToString(CultureInfo.InvariantCulture))],
+            Details = [new(T("Zeitzone", "Time zone"), zone.DisplayName), new(T("Datum", "Date"), now.ToString("D", WidgetFormat.Culture)), new(T("Kalenderwoche", "Calendar week"), ISOWeek.GetWeekOfYear(now.DateTime).ToString(CultureInfo.InvariantCulture))],
         };
     }
 

@@ -19,7 +19,7 @@ public static class JsonPath
     /// <summary>The element the path names in the document, or null when it is not there.</summary>
     public static JsonElement? Select(JsonElement root, string path)
     {
-        var steps = Parse(path) ?? throw new FormatException($"„{path}“ ist kein gültiger Pfad.");
+        var steps = Parse(path) ?? throw new FormatException(F("„{0}“ ist kein gültiger Pfad.", "“{0}” isn’t a valid path.", path));
         var current = root;
         foreach (var step in steps)
         {

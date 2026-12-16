@@ -29,8 +29,8 @@ internal enum EnergyChartView
 /// </summary>
 internal sealed class EnergyDayView : StackPanel
 {
-    private readonly ToggleButton _power = new() { Content = "Leistung heute", Padding = new Thickness(12, 4) };
-    private readonly ToggleButton _hours = new() { Content = "Energie je Stunde", Padding = new Thickness(12, 4) };
+    private readonly ToggleButton _power = new() { Content = T("Leistung heute", "Power today"), Padding = new Thickness(12, 4) };
+    private readonly ToggleButton _hours = new() { Content = T("Energie je Stunde", "Energy per hour"), Padding = new Thickness(12, 4) };
     private readonly EnergyDayChart _chart = new() { Height = 190 };
     private readonly WrapPanel _legend = new() { Orientation = Orientation.Horizontal };
     private readonly Grid _kpis = new() { ColumnSpacing = 4 };
@@ -41,8 +41,8 @@ internal sealed class EnergyDayView : StackPanel
     public EnergyDayView()
     {
         Spacing = 8;
-        AutomationProperties.SetName(_power, "Leistung heute");
-        AutomationProperties.SetName(_hours, "Energie je Stunde");
+        AutomationProperties.SetName(_power, T("Leistung heute", "Power today"));
+        AutomationProperties.SetName(_hours, T("Energie je Stunde", "Energy per hour"));
         _power.Click += (_, _) => Choose(EnergyChartView.Power);
         _hours.Click += (_, _) => Choose(EnergyChartView.Hours);
         Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { _power, _hours } });
@@ -122,26 +122,26 @@ internal sealed class EnergyDayView : StackPanel
                 entries.Add(("Solar", Of(WidgetColor.Amber), false));
             }
 
-            entries.Add(("Haus", Of(WidgetColor.Accent), true));
+            entries.Add((T("Haus", "Home"), Of(WidgetColor.Accent), true));
             // the grid by what it did today: drawing (above zero), feeding in (below)
             if (curve.Any(point => point.Grid > 0.0005))
             {
-                entries.Add(("Bezug", Of(WidgetColor.Blue), false));
+                entries.Add((T("Bezug", "Grid import"), Of(WidgetColor.Blue), false));
             }
 
             if (curve.Any(point => point.Grid < -0.0005))
             {
-                entries.Add(("Einspeisung", Of(WidgetColor.Violet), false));
+                entries.Add((T("Einspeisung", "Grid export"), Of(WidgetColor.Violet), false));
             }
 
             if (curve.Any(point => point.Battery is not null))
             {
-                entries.Add(("Akku", Of(WidgetColor.Teal), false));
+                entries.Add((T("Akku", "Battery"), Of(WidgetColor.Teal), false));
             }
 
             if (curve.Any(point => point.BatteryLevel is not null))
             {
-                entries.Add(("Ladestand", Of(WidgetColor.Teal), true));
+                entries.Add((T("Ladestand", "Charge"), Of(WidgetColor.Teal), true));
             }
         }
         else
@@ -156,10 +156,10 @@ internal sealed class EnergyDayView : StackPanel
             }
 
             Add("Solar", Of(WidgetColor.Amber), figures => figures.SolarToHome);
-            Add("Akku", Of(WidgetColor.Teal), figures => figures.BatteryToHome);
-            Add("Netz", Of(WidgetColor.Blue), figures => figures.GridToHome);
-            Add("Einspeisung", Of(WidgetColor.Violet), figures => figures.GridExport);
-            Add("In den Akku", EnergyDayChart.Half(Of(WidgetColor.Teal)), figures => figures.BatteryIn);
+            Add(T("Akku", "Battery"), Of(WidgetColor.Teal), figures => figures.BatteryToHome);
+            Add(T("Netz", "Grid"), Of(WidgetColor.Blue), figures => figures.GridToHome);
+            Add(T("Einspeisung", "Grid export"), Of(WidgetColor.Violet), figures => figures.GridExport);
+            Add(T("In den Akku", "Into the battery"), EnergyDayChart.Half(Of(WidgetColor.Teal)), figures => figures.BatteryIn);
         }
 
         foreach (var (name, color, line) in entries)
@@ -206,13 +206,14 @@ internal sealed class EnergyDayView : StackPanel
             };
             var cell = new StackPanel { Spacing = 1, Children = { label, value } };
             AutomationProperties.SetName(cell, $"{kpis[index].Label} {kpis[index].Value}");
+            // the labels are EnergyDashboard.TodayKpis' words (core): the same pairs here
             ToolTip.SetTip(cell, kpis[index].Label switch
             {
-                "Autarkie" => "Anteil des Verbrauchs heute, der nicht aus dem Netz kam",
-                "Eigenverbrauch" => "Anteil des Solarertrags heute, der im Haus oder im Akku blieb",
-                "Ertrag" => "Solarertrag heute",
-                "Bezug" => "Aus dem Netz bezogen heute",
-                _ => "Ins Netz eingespeist heute",
+                var word when word == T("Autarkie", "Self-sufficiency") => T("Anteil des Verbrauchs heute, der nicht aus dem Netz kam", "Share of today’s consumption that did not come from the grid"),
+                var word when word == T("Eigenverbrauch", "Self-consumption") => T("Anteil des Solarertrags heute, der im Haus oder im Akku blieb", "Share of today’s solar production that stayed in the home or the battery"),
+                var word when word == T("Ertrag", "Solar production") => T("Solarertrag heute", "Solar production today"),
+                var word when word == T("Bezug", "Grid import") => T("Aus dem Netz bezogen heute", "Drawn from the grid today"),
+                _ => T("Ins Netz eingespeist heute", "Fed into the grid today"),
             });
             Grid.SetColumn(cell, index * 2);
             _kpis.Children.Add(cell);
@@ -609,7 +610,7 @@ internal sealed class EnergyDayChart : Control, ICustomHitTest
         {
             var time = day.Start.AddHours(hours);
             var x = area.Left + area.Width * Math.Clamp(hours / length, 0, 1);
-            var text = ChartPaint.Text(this, hours >= length - 0.01 ? "24:00" : time.ToLocalTime().ToString("HH:mm", WidgetFormat.German), 10.5, label);
+            var text = ChartPaint.Text(this, hours >= length - 0.01 ? "24:00" : time.ToLocalTime().ToString("HH:mm", WidgetFormat.Culture), 10.5, label);
             context.DrawLine(tick, new Point(Math.Round(x) + 0.5, area.Bottom), new Point(Math.Round(x) + 0.5, area.Bottom + 3));
             context.DrawText(text, new Point(Math.Clamp(x - text.Width / 2, area.Left, Math.Max(area.Left, area.Right - text.Width)), area.Bottom + 4));
         }
@@ -640,7 +641,7 @@ internal sealed class EnergyDayChart : Control, ICustomHitTest
             if (index > 0 && ColorOfLine(lines[index]) is { } color)
             {
                 var tint = WidgetPalette.ColorOf(color, dark);
-                if (lines[index].StartsWith("in den Akku", StringComparison.Ordinal))
+                if (IsGerman ? lines[index].StartsWith("in den Akku", StringComparison.Ordinal) : lines[index].StartsWith("into the battery", StringComparison.OrdinalIgnoreCase))
                 {
                     tint = Half(tint);
                 }
@@ -652,8 +653,8 @@ internal sealed class EnergyDayChart : Control, ICustomHitTest
         }
     }
 
-    /// <summary>The colour of a line of the box by what it names.</summary>
-    private static WidgetColor? ColorOfLine(string line) => line switch
+    /// <summary>The colour of a line of the box by what it names (the words of EnergyDashboard in the language in force).</summary>
+    private static WidgetColor? ColorOfLine(string line) => !IsGerman ? EnglishColorOfLine(line) : line switch
     {
         _ when line.StartsWith("Solar", StringComparison.Ordinal) || line.StartsWith("aus Solar", StringComparison.Ordinal) => WidgetColor.Amber,
         _ when line.StartsWith("Haus", StringComparison.Ordinal) || line.StartsWith("Verbrauch", StringComparison.Ordinal) => WidgetColor.Accent,
@@ -662,6 +663,19 @@ internal sealed class EnergyDayChart : Control, ICustomHitTest
         _ when line.Contains("Akku", StringComparison.Ordinal) || line.StartsWith("Ladestand", StringComparison.Ordinal) => WidgetColor.Teal,
         _ => null,
     };
+
+    /// <summary>The colour of an English line ("Solar 3.41 kW", "Home …", "Grid import …", "from the grid …", "Grid export …", "Battery …", "Charge …").</summary>
+    private static WidgetColor? EnglishColorOfLine(string line)
+    {
+        bool Starts(string word) => line.StartsWith(word, StringComparison.OrdinalIgnoreCase);
+        bool Has(string word) => line.Contains(word, StringComparison.OrdinalIgnoreCase);
+        return Starts("solar") || Starts("from solar") ? WidgetColor.Amber
+            : Starts("home") || Starts("consumption") ? WidgetColor.Accent
+            : Starts("grid import") || Starts("from the grid") ? WidgetColor.Blue
+            : Starts("grid export") ? WidgetColor.Violet
+            : Has("battery") || Starts("charge") ? WidgetColor.Teal
+            : null;
+    }
 
     /// <summary>A scale with round steps (1, 2, 2.5, 5 × 10ⁿ) from at most 0 to at least 0, about five steps.</summary>
     internal static (double Low, double High, double Step) Scale(double min, double max)

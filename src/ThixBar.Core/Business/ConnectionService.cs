@@ -32,7 +32,7 @@ public static class ConnectionService
     public static Connection Update(Guid id, ConnectionInput input)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        var existing = BarStore.Find<Connection>(id) ?? throw new BusinessException("Diese Datenquelle gibt es nicht mehr.");
+        var existing = BarStore.Find<Connection>(id) ?? throw new BusinessException(T("Diese Datenquelle gibt es nicht mehr.", "This data source no longer exists."));
         var checkedInput = Validate(input, id);
         var connection = Apply(existing, checkedInput) with { UpdateDate = AppClock.Stamp() };
         BarStore.Save(connection);
@@ -48,12 +48,14 @@ public static class ConnectionService
     public static void Delete(Guid id)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        var connection = BarStore.Find<Connection>(id) ?? throw new BusinessException("Diese Datenquelle gibt es nicht mehr.");
+        var connection = BarStore.Find<Connection>(id) ?? throw new BusinessException(T("Diese Datenquelle gibt es nicht mehr.", "This data source no longer exists."));
         var users = WidgetService.List().Where(widget => WidgetService.UsesConnection(widget, id)).ToList();
         if (users.Count > 0)
         {
-            throw new BusinessException(
-                $"„{connection.Name}“ wird noch von {(users.Count == 1 ? "dem Widget" : $"{users.Count} Widgets:")} {string.Join(", ", users.Take(3).Select(widget => $"„{widget.Name}“"))} genutzt. Lösche oder ändere {(users.Count == 1 ? "es" : "sie")} zuerst.");
+            var names = string.Join(", ", users.Take(3).Select(widget => T($"„{widget.Name}“", $"“{widget.Name}”")));
+            throw new BusinessException(users.Count == 1
+                ? F("„{0}“ wird noch von dem Widget {1} genutzt. Lösche oder ändere es zuerst.", "“{0}” is still used by the widget {1}. Delete or change it first.", connection.Name, names)
+                : F("„{0}“ wird noch von {1} Widgets: {2} genutzt. Lösche oder ändere sie zuerst.", "“{0}” is still used by {1} widgets: {2}. Delete or change them first.", connection.Name, users.Count, names));
         }
 
         BarStore.Delete(EntityKind.Connection, id, AppClock.Stamp(), keepTombstone: true);
@@ -127,28 +129,28 @@ public static class ConnectionService
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen für die Datenquelle angeben.", nameof(ConnectionInput.Name));
+            throw new BusinessException(T("Bitte einen Namen für die Datenquelle angeben.", "Please enter a name for the data source."), nameof(ConnectionInput.Name));
         }
 
         if (name.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(ConnectionInput.Name));
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), nameof(ConnectionInput.Name));
         }
 
         if (List().Any(other => other.Id != id && string.Equals(other.Name, name, StringComparison.CurrentCultureIgnoreCase)))
         {
-            throw new BusinessException($"Eine Datenquelle „{name}“ gibt es schon.", nameof(ConnectionInput.Name));
+            throw new BusinessException(F("Eine Datenquelle „{0}“ gibt es schon.", "A data source “{0}” already exists.", name), nameof(ConnectionInput.Name));
         }
 
         if (!Enum.IsDefined(input.Kind) || !Enum.IsDefined(input.UniFiAuth))
         {
-            throw new BusinessException("Diese Art von Datenquelle gibt es nicht.", nameof(ConnectionInput.Kind));
+            throw new BusinessException(T("Diese Art von Datenquelle gibt es nicht.", "This kind of data source doesn’t exist."), nameof(ConnectionInput.Kind));
         }
 
         var url = input.Url.Trim().TrimEnd('/');
         if (!(Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"))
         {
-            throw new BusinessException("Das ist keine Web-Adresse (https://…).", nameof(ConnectionInput.Url));
+            throw new BusinessException(T("Das ist keine Web-Adresse (https://…).", "That’s not a web address (https://…)."), nameof(ConnectionInput.Url));
         }
 
         var userName = input.UserName.Trim();
@@ -165,7 +167,7 @@ public static class ConnectionService
         {
             if (input.UniFiAuth == UniFiAuth.Password && userName.Length == 0)
             {
-                throw new BusinessException("Bitte den Benutzer eines lokalen Kontos der Konsole angeben.", nameof(ConnectionInput.UserName));
+                throw new BusinessException(T("Bitte den Benutzer eines lokalen Kontos der Konsole angeben.", "Please enter the user of a local account of the console."), nameof(ConnectionInput.UserName));
             }
 
             if (site.Length == 0)
@@ -175,13 +177,13 @@ public static class ConnectionService
 
             if (site.Any(character => !(char.IsLetterOrDigit(character) || character is '-' or '_')))
             {
-                throw new BusinessException("Der Standort ist ein kurzer Name aus Buchstaben und Ziffern (meist „default“).", nameof(ConnectionInput.Site));
+                throw new BusinessException(T("Der Standort ist ein kurzer Name aus Buchstaben und Ziffern (meist „default“).", "The site is a short name of letters and digits (usually “default”)."), nameof(ConnectionInput.Site));
             }
         }
 
         if (header.Length > 0 && header.Any(character => character <= ' ' || character is ':' or '(' or ')' or ',' or '"'))
         {
-            throw new BusinessException("Das ist kein gültiger Header-Name (z. B. „Authorization“ oder „X-API-Key“).", nameof(ConnectionInput.HeaderName));
+            throw new BusinessException(T("Das ist kein gültiger Header-Name (z. B. „Authorization“ oder „X-API-Key“).", "That’s not a valid header name (e.g. “Authorization” or “X-API-Key”)."), nameof(ConnectionInput.HeaderName));
         }
 
         var hasStoredSecret = id is { } existing && SecretService.Has(SecretKey(existing)) && !input.ForgetSecret;
@@ -189,11 +191,11 @@ public static class ConnectionService
         {
             throw new BusinessException(input.Kind switch
             {
-                ConnectionKind.HomeAssistant => "Bitte ein langlebiges Zugriffstoken von Home Assistant angeben (Profil › Sicherheit).",
-                ConnectionKind.UniFi when input.UniFiAuth == UniFiAuth.ApiKey => "Bitte den API-Schlüssel der Konsole angeben.",
-                ConnectionKind.UniFi => "Bitte das Passwort angeben.",
-                ConnectionKind.FritzBox => "Bitte das Kennwort des FRITZ!Box-Benutzers angeben.",
-                _ => "Bitte den Wert für den Header angeben.",
+                ConnectionKind.HomeAssistant => T("Bitte ein langlebiges Zugriffstoken von Home Assistant angeben (Profil › Sicherheit).", "Please enter a long-lived access token of Home Assistant (Profile › Security)."),
+                ConnectionKind.UniFi when input.UniFiAuth == UniFiAuth.ApiKey => T("Bitte den API-Schlüssel der Konsole angeben.", "Please enter the API key of the console."),
+                ConnectionKind.UniFi => T("Bitte das Passwort angeben.", "Please enter the password."),
+                ConnectionKind.FritzBox => T("Bitte das Kennwort des FRITZ!Box-Benutzers angeben.", "Please enter the password of the FRITZ!Box user."),
+                _ => T("Bitte den Wert für den Header angeben.", "Please enter the value for the header."),
             }, nameof(ConnectionInput.Secret));
         }
 

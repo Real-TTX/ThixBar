@@ -17,7 +17,7 @@ public class SourceException(string message) : Exception(message);
 internal static class HomeAssistantClient
 {
     public static async Task<JsonElement> StateAsync(Connection connection, string token, string entity, CancellationToken cancellationToken) =>
-        await GetJsonAsync(connection, token, $"/api/states/{Uri.EscapeDataString(entity)}", cancellationToken, notFound: $"Die Entität {entity} gibt es in Home Assistant nicht.");
+        await GetJsonAsync(connection, token, $"/api/states/{Uri.EscapeDataString(entity)}", cancellationToken, notFound: F("Die Entität {0} gibt es in Home Assistant nicht.", "The entity {0} does not exist in Home Assistant.", entity));
 
     /// <summary>Every state (a large home has thousands of entities: up to 16 MB).</summary>
     public static async Task<JsonElement> StatesAsync(Connection connection, string token, CancellationToken cancellationToken) =>
@@ -32,7 +32,7 @@ internal static class HomeAssistantClient
     {
         if (token.Length == 0)
         {
-            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).");
+            throw new SourceException(F("Für „{0}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).", "No access token for “{0}” is saved on this computer (Data sources › Edit).", connection.Name));
         }
 
         var dot = service.IndexOf('.');
@@ -51,7 +51,7 @@ internal static class HomeAssistantClient
     {
         if (token.Length == 0)
         {
-            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).");
+            throw new SourceException(F("Für „{0}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).", "No access token for “{0}” is saved on this computer (Data sources › Edit).", connection.Name));
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{connection.Url}/api/template")
@@ -71,14 +71,14 @@ internal static class HomeAssistantClient
         var states = await StatesAsync(connection, token, cancellationToken);
         var version = config.TryGetProperty("version", out var value) ? value.GetString() : "?";
         var location = config.TryGetProperty("location_name", out var name) ? name.GetString() : "";
-        return $"Verbunden mit {(string.IsNullOrEmpty(location) ? "Home Assistant" : location)} · Home Assistant {version} · {states.GetArrayLength()} Entitäten";
+        return F("Verbunden mit {0} · Home Assistant {1} · {2} Entitäten", "Connected to {0} · Home Assistant {1} · {2} entities", string.IsNullOrEmpty(location) ? "Home Assistant" : location, version, states.GetArrayLength());
     }
 
     private static async Task<JsonElement> GetJsonAsync(Connection connection, string token, string path, CancellationToken cancellationToken, string? notFound = null, int maxBody = SourceHttp.MaxBody)
     {
         if (token.Length == 0)
         {
-            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).");
+            throw new SourceException(F("Für „{0}“ ist auf diesem Computer kein Zugriffstoken gespeichert (Datenquellen › bearbeiten).", "No access token for “{0}” is saved on this computer (Data sources › Edit).", connection.Name));
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, connection.Url + path);
@@ -100,9 +100,9 @@ internal static class HomeAssistantClient
 
         throw response.StatusCode switch
         {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new SourceException("Home Assistant lehnt das Zugriffstoken ab (abgelaufen oder gelöscht?)."),
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new SourceException(T("Home Assistant lehnt das Zugriffstoken ab (abgelaufen oder gelöscht?).", "Home Assistant rejects the access token (expired or deleted?).")),
             HttpStatusCode.NotFound when notFound is not null => new SourceException(notFound),
-            _ => new SourceException($"Home Assistant antwortet {(int)response.StatusCode} {await SourceHttp.ShortBodyAsync(response)}".Trim()),
+            _ => new SourceException(F("Home Assistant antwortet {0} {1}", "Home Assistant answers {0} {1}", (int)response.StatusCode, await SourceHttp.ShortBodyAsync(response)).Trim()),
         };
     }
 }
@@ -188,14 +188,16 @@ internal static class UniFiClient
     {
         var health = await HealthAsync(connection, secret, cancellationToken);
         var wan = health.TryGetValue("wan", out var element) && element.TryGetProperty("status", out var status) ? status.GetString() : null;
-        return $"Verbunden mit UniFi Network · Standort {connection.Site} · {health.Count} Bereiche{(wan is null ? "" : $" · WAN {wan}")}";
+        return F("Verbunden mit UniFi Network · Standort {0} · {1} Bereiche", "Connected to UniFi Network · site {0} · {1} subsystems", connection.Site, health.Count) + (wan is null ? "" : $" · WAN {wan}");
     }
 
     private static async Task<JsonElement> GetDataAsync(Connection connection, string secret, string path, CancellationToken cancellationToken)
     {
         if (secret.Length == 0)
         {
-            throw new SourceException($"Für „{connection.Name}“ ist auf diesem Computer kein {(connection.UniFiAuth == UniFiAuth.ApiKey ? "API-Schlüssel" : "Passwort")} gespeichert (Datenquellen › bearbeiten).");
+            throw new SourceException(connection.UniFiAuth == UniFiAuth.ApiKey
+                ? F("Für „{0}“ ist auf diesem Computer kein API-Schlüssel gespeichert (Datenquellen › bearbeiten).", "No API key for “{0}” is saved on this computer (Data sources › Edit).", connection.Name)
+                : F("Für „{0}“ ist auf diesem Computer kein Passwort gespeichert (Datenquellen › bearbeiten).", "No password for “{0}” is saved on this computer (Data sources › Edit).", connection.Name));
         }
 
         var session = UniFiSession.For(connection);
@@ -216,7 +218,7 @@ internal static class UniFiClient
                 {
                     if (connection.UniFiAuth == UniFiAuth.ApiKey)
                     {
-                        throw new SourceException("Die Konsole lehnt den API-Schlüssel ab.");
+                        throw new SourceException(T("Die Konsole lehnt den API-Schlüssel ab.", "The console rejects the API key."));
                     }
 
                     session.IsSignedIn = false;
@@ -225,7 +227,7 @@ internal static class UniFiClient
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw new SourceException($"Die Konsole antwortet {(int)response.StatusCode} {await SourceHttp.ShortBodyAsync(response)}".Trim());
+                    throw new SourceException(F("Die Konsole antwortet {0} {1}", "The console answers {0} {1}", (int)response.StatusCode, await SourceHttp.ShortBodyAsync(response)).Trim());
                 }
 
                 TakeCsrf(session, response);
@@ -233,13 +235,13 @@ internal static class UniFiClient
                 if (json.TryGetProperty("meta", out var meta) && meta.TryGetProperty("rc", out var rc) && rc.GetString() != "ok")
                 {
                     var message = meta.TryGetProperty("msg", out var msg) ? msg.GetString() : rc.GetString();
-                    throw new SourceException($"Die Konsole meldet: {message}");
+                    throw new SourceException(F("Die Konsole meldet: {0}", "The console reports: {0}", message));
                 }
 
                 return json.TryGetProperty("data", out var data) ? data : json;
             }
 
-            throw new SourceException("Die Konsole lehnt die Anmeldung ab.");
+            throw new SourceException(T("Die Konsole lehnt die Anmeldung ab.", "The console rejects the sign-in."));
         }
         finally
         {
@@ -256,19 +258,19 @@ internal static class UniFiClient
         using var response = await SourceHttp.SendAsync(session.Client, request, connection.Name, cancellationToken);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.BadRequest)
         {
-            throw new SourceException("Benutzer oder Passwort der Konsole stimmen nicht (ein lokales Konto ohne Zwei-Faktor-Anmeldung verwenden).");
+            throw new SourceException(T("Benutzer oder Passwort der Konsole stimmen nicht (ein lokales Konto ohne Zwei-Faktor-Anmeldung verwenden).", "The user or password of the console is wrong (use a local account without two-factor sign-in)."));
         }
 
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             throw new SourceException(connection.IsUniFiOs
-                ? "Keine UniFi-OS-Konsole unter dieser Adresse – ist es eine klassische Network-Anwendung (Port 8443)?"
-                : "Keine Network-Anwendung unter dieser Adresse – ist es eine UniFi-OS-Konsole?");
+                ? T("Keine UniFi-OS-Konsole unter dieser Adresse – ist es eine klassische Network-Anwendung (Port 8443)?", "No UniFi OS console at this address – is it a classic Network application (port 8443)?")
+                : T("Keine Network-Anwendung unter dieser Adresse – ist es eine UniFi-OS-Konsole?", "No Network application at this address – is it a UniFi OS console?"));
         }
 
         if (!response.IsSuccessStatusCode)
         {
-            throw new SourceException($"Die Anmeldung an der Konsole schlug fehl ({(int)response.StatusCode}).");
+            throw new SourceException(F("Die Anmeldung an der Konsole schlug fehl ({0}).", "Signing in to the console failed ({0}).", (int)response.StatusCode));
         }
 
         TakeCsrf(session, response);
@@ -319,8 +321,8 @@ internal static class WebClient
         if (!response.IsSuccessStatusCode)
         {
             throw new SourceException(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                ? $"Der Dienst lehnt den Zugriff ab ({(int)response.StatusCode})."
-                : $"Der Dienst antwortet {(int)response.StatusCode} {await SourceHttp.ShortBodyAsync(response)}".Trim());
+                ? F("Der Dienst lehnt den Zugriff ab ({0}).", "The service denies access ({0}).", (int)response.StatusCode)
+                : F("Der Dienst antwortet {0} {1}", "The service answers {0} {1}", (int)response.StatusCode, await SourceHttp.ShortBodyAsync(response)).Trim());
         }
 
         var body = await SourceHttp.ReadTextAsync(response, cancellationToken);
@@ -330,7 +332,7 @@ internal static class WebClient
     public static async Task<string> TestAsync(Connection connection, string secret, CancellationToken cancellationToken)
     {
         var (body, mediaType) = await GetAsync(connection.Url, connection.HeaderName, secret, connection.AllowInvalidCertificate, connection.Name, cancellationToken);
-        return $"Der Dienst antwortet ({(mediaType.Length > 0 ? mediaType : "ohne Typ")}, {body.Length:N0} Zeichen).";
+        return F("Der Dienst antwortet ({0}, {1:N0} Zeichen).", "The service answers ({0}, {1:N0} characters).", mediaType.Length > 0 ? mediaType : T("ohne Typ", "no type"), body.Length);
     }
 }
 
@@ -348,20 +350,20 @@ internal static class SourceHttp
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new SourceException($"„{name}“ antwortet nicht (nach {HttpClients.Timeout.TotalSeconds:0} Sekunden).");
+            throw new SourceException(F("„{0}“ antwortet nicht (nach {1:0} Sekunden).", "“{0}” does not answer (after {1:0} seconds).", name, HttpClients.Timeout.TotalSeconds));
         }
         catch (HttpRequestException exception)
         {
             var reason = exception.InnerException is System.Security.Authentication.AuthenticationException
-                ? "Das Zertifikat ist nicht vertrauenswürdig (selbst signiert? Dann „Selbst signiertes Zertifikat erlauben“ einschalten)."
+                ? T("Das Zertifikat ist nicht vertrauenswürdig (selbst signiert? Dann „Selbst signiertes Zertifikat erlauben“ einschalten).", "The certificate is not trusted (self-signed? Then turn on “Allow self-signed certificate”).")
                 : exception.HttpRequestError switch
                 {
-                    HttpRequestError.NameResolutionError => "Der Name der Adresse ist unbekannt.",
-                    HttpRequestError.ConnectionError => "Keine Verbindung zur Adresse.",
-                    HttpRequestError.SecureConnectionError => "Keine sichere Verbindung möglich (Zertifikat?).",
+                    HttpRequestError.NameResolutionError => T("Der Name der Adresse ist unbekannt.", "The name of the address is unknown."),
+                    HttpRequestError.ConnectionError => T("Keine Verbindung zur Adresse.", "No connection to the address."),
+                    HttpRequestError.SecureConnectionError => T("Keine sichere Verbindung möglich (Zertifikat?).", "No secure connection possible (certificate?)."),
                     _ => exception.Message,
                 };
-            throw new SourceException($"„{name}“ ist nicht erreichbar: {reason}");
+            throw new SourceException(F("„{0}“ ist nicht erreichbar: {1}", "“{0}” cannot be reached: {1}", name, reason));
         }
     }
 
@@ -376,7 +378,7 @@ internal static class SourceHttp
             memory.Write(buffer, 0, read);
             if (memory.Length > maxBody)
             {
-                throw new SourceException($"Die Antwort ist zu groß (mehr als {maxBody / 1024 / 1024} MB).");
+                throw new SourceException(F("Die Antwort ist zu groß (mehr als {0} MB).", "The answer is too large (more than {0} MB).", maxBody / 1024 / 1024));
             }
         }
 
@@ -393,7 +395,7 @@ internal static class SourceHttp
         }
         catch (JsonException)
         {
-            throw new SourceException("Die Antwort ist kein JSON.");
+            throw new SourceException(T("Die Antwort ist kein JSON.", "The answer is not JSON."));
         }
     }
 
