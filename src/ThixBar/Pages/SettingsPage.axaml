@@ -30,6 +30,7 @@
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
+              <mat:MatLanguageRow x:Name="LanguageRow" />
               <mat:MatSettingRow Title="Widgets anzeigen" Description="Die Widgets in der Taskleiste / Menüleiste. Aus: ThixBar bleibt nur im Infobereich.">
                 <ToggleSwitch x:Name="ShowBarSwitch" OnContent="" OffContent="" AutomationProperties.Name="Widgets anzeigen" />
               </mat:MatSettingRow>

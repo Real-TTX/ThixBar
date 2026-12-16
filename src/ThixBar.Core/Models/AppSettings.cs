@@ -12,6 +12,9 @@ public sealed record AppSettings
 {
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
 
+    /// <summary>The language of the program: <c>de</c>, <c>en</c> or null (the system decides). It takes effect at the next start (MatDesktop's MatLanguage).</summary>
+    public string? Language { get; init; }
+
     // ---- The bar ------------------------------------------------------------------------------------------------
 
     /// <summary>The widgets are shown (task bar / menu bar). Off: ThixBar only keeps its tray icon.</summary>
