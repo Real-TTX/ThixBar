@@ -29,7 +29,11 @@ public enum TaskbarEdge
 [SupportedOSPlatform("windows")]
 public static partial class Taskbar
 {
+    private const int AbmNew = 0;
+    private const int AbmRemove = 1;
     private const int AbmGetState = 4;
+    private const int AbnFullScreenApp = 2;
+    private const uint AppBarMessage = 0x8000 + 0x2B7; // WM_APP + n: what Explorer sends a registered app bar
     private const int AbsAutoHide = 1;
     private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
@@ -49,6 +53,7 @@ public static partial class Taskbar
     private const long WsExToolWindow = 0x80;
     private const long WsExNoActivate = 0x08000000;
     private const long WsExAppWindow = 0x40000;
+    private const long WsExTopMost = 0x8;
     private const uint SwpNoSize = 0x1;
     private const uint SwpNoMove = 0x2;
     private const uint SwpNoActivate = 0x10;
@@ -61,6 +66,8 @@ public static partial class Taskbar
     private static volatile bool _autoHide;
     private static long _autoHideAsked;
     private static int _askingAutoHide;
+    private static readonly Lock AppBarGate = new();
+    private static readonly uint TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
 
     private delegate void WinEventProc(IntPtr hook, uint eventType, IntPtr window, int objectId, int childId, uint thread, uint time);
 
@@ -123,9 +130,80 @@ public static partial class Taskbar
     }
 
     /// <summary>
-    /// A program runs in full screen on the screen of the task bar (a game, a video, a presentation – the bar steps aside): Windows says a Direct3D
-    /// program or a presentation runs, or the window in front covers that whole screen. Not the desktop (Win+D or a click on it: Windows' own
-    /// "busy" counts it as full screen), not the shell, not ThixBar itself, not a hidden or cloaked window, not a program on another screen.
+    /// Asks Explorer to tell this window when a program goes into or out of full screen (ABN_FULLSCREENAPP, what every app bar gets). The window
+    /// reserves no place of its own. In the background: the call waits for Explorer.
+    /// </summary>
+    public static void RegisterAppBar(IntPtr window) => ThreadPool.UnsafeQueueUserWorkItem(_ => SendAppBar(AbmNew, window), null);
+
+    /// <summary>Takes the registration back (the bar ends) – waits only a moment for an Explorer that hangs.</summary>
+    public static void UnregisterAppBar(IntPtr window) => Task.Run(() => SendAppBar(AbmRemove, window)).Wait(500);
+
+    /// <summary>The message is Explorer saying that a program went into or out of full screen.</summary>
+    public static bool IsFullScreenNotice(uint message, IntPtr wParam) => message == AppBarMessage && wParam == AbnFullScreenApp;
+
+    /// <summary>The message says that Explorer started again: it forgot every app bar.</summary>
+    public static bool IsTaskbarCreated(uint message) => TaskbarCreated != 0 && message == TaskbarCreated;
+
+    private static void SendAppBar(uint message, IntPtr window)
+    {
+        lock (AppBarGate)
+        {
+            var data = new AppBarData { Size = (uint)Marshal.SizeOf<AppBarData>(), Window = window, CallbackMessage = AppBarMessage };
+            SHAppBarMessage(message, ref data);
+        }
+    }
+
+    /// <summary>
+    /// Windows put the task bar behind a program in full screen: it takes "always on top" from the task bar while such a program is on its screen –
+    /// also when another window has the focus (a second screen) and for a game that keeps the style of a title bar – and a window above the task bar
+    /// covers that screen. Cheap while the task bar is on top as usual.
+    /// </summary>
+    public static bool IsBehindFullScreen()
+    {
+        var tray = FindWindowW("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero || (GetWindowLongPtrW(tray, GwlExStyle).ToInt64() & WsExTopMost) != 0)
+        {
+            return false;
+        }
+
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfoW(MonitorFromWindow(tray, MonitorDefaultToPrimary), ref info))
+        {
+            return false;
+        }
+
+        var steps = 0;
+        for (var above = GetWindow(tray, GwHwndPrev); above != IntPtr.Zero && steps < 1024; above = GetWindow(above, GwHwndPrev), steps++)
+        {
+            if (IsProgramOver(above, info.Monitor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>A window a person sees that covers the whole screen: not ThixBar's, not hidden or cloaked, no overlay, not a part of the shell.</summary>
+    private static bool IsProgramOver(IntPtr window, Rect screen)
+    {
+        if (!IsWindowVisible(window) || IsIconic(window) || !GetWindowRect(window, out var rect)
+            || !TaskbarSpace.Covers(new TaskbarSpan(rect.Left, rect.Right), rect.Top, rect.Bottom, new TaskbarSpan(screen.Left, screen.Right), screen.Top, screen.Bottom))
+        {
+            return false;
+        }
+
+        return GetWindowThreadProcessId(window, out var process) != 0 && process != (uint)Environment.ProcessId
+               && !(DwmGetWindowAttribute(window, DwmCloaked, out var cloaked, sizeof(int)) == 0 && cloaked != 0)
+               && !TaskbarSpace.IsOverlay(GetWindowLongPtrW(window, GwlExStyle).ToInt64())
+               && !TaskbarSpace.NotFullScreen.Contains(ClassOf(window));
+    }
+
+    /// <summary>
+    /// A program runs in full screen on the screen of the task bar (a game, a video, a presentation – the bar steps aside): Windows put the task bar
+    /// behind it (<see cref="IsBehindFullScreen"/>), says a Direct3D program or a presentation runs, or the window in front covers that whole screen.
+    /// Not the desktop (Win+D or a click on it: Windows' own "busy" counts it as full screen), not the shell, not ThixBar itself, not a hidden or
+    /// cloaked window, not a program on another screen.
     /// </summary>
     public static bool IsFullScreenAppRunning()
     {
@@ -133,6 +211,11 @@ public static partial class Taskbar
         if (state == QunsPresentationMode)
         {
             return true; // the person turned on presentation mode
+        }
+
+        if (IsBehindFullScreen())
+        {
+            return true;
         }
 
         var window = GetForegroundWindow();
@@ -324,6 +407,9 @@ public static partial class Taskbar
 
     [LibraryImport("shell32.dll")]
     private static partial int SHQueryUserNotificationState(out int state);
+
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial uint RegisterWindowMessageW(string name);
 
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial IntPtr FindWindowW(string? className, string? windowName);

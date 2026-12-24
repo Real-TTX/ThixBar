@@ -44,8 +44,12 @@ Where the widgets sit:
   Explorer put the task bar over it again (after Win+D, a click on the task bar, Start or search closing) and shows it again when the system
   minimized or hid it; it is excluded from Aero Peek and cannot be minimized; every placing is guarded (an exception would stop an Avalonia
   timer for good); `Taskbar.Find` never sends a message to Explorer on the UI thread (a hanging Explorer would freeze the bar). It steps aside
-  in full screen on its screen (`Taskbar.IsFullScreenAppRunning`: Direct3D / presentation, or a window in front covering the whole screen – not
-  the desktop after Win+D, not the shell; `TaskbarSpace.IsFullScreen` is the tested rule) and with a task bar that hides itself (then only
+  in full screen on its screen, following the task bar: Windows takes WS_EX_TOPMOST from Shell_TrayWnd while a program is in full screen there, also
+  without the focus and for games that keep the style of a title bar (`Taskbar.IsBehindFullScreen`: not topmost and a window above it covers the
+  screen). The bar is registered as an app bar without a place (`ABM_NEW`, again after "TaskbarCreated"), so Explorer tells it at once
+  (`ABN_FULLSCREENAPP`); the guard looks, too. A window that comes to the front makes the bar be **placed**, never just raised (it would lie on the
+  game first). `Taskbar.IsFullScreenAppRunning` adds Direct3D / presentation and a window in front covering the whole screen – not
+  the desktop after Win+D, not the shell; `TaskbarSpace.IsFullScreen` is the tested rule –; and with a task bar that hides itself (then only
   floating). No deskband (gone in Windows 11), no injection into Explorer, no SetParent into the task bar.
 - **macOS:** one NSStatusItem per widget (`MacStatusItems`, Objective-C runtime: a target class of ThixBar's own receives the clicks), the icon as a
   template image, the text as an attributed title in the widget's colours; or the floating bar.

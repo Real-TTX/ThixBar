@@ -121,6 +121,10 @@ public static partial class TaskbarItems
             if (woken)
             {
                 Thread.Sleep(250); // the task bar slides a new button in
+                if (!_watching)
+                {
+                    continue; // a program went into full screen meanwhile: the last look at the free task bar stays
+                }
             }
 
             // after a change one more look a moment later: the buttons of a centred task bar move while they settle

@@ -34,6 +34,7 @@ internal sealed class BarWindow : Window
     private int _raised;
     private IntPtr _handle;
     private IDisposable? _foregroundWatch;
+    private bool _listens;
     private bool _wanted;
     private PixelPoint? _pressedAt;
     private PixelPoint _pressedPosition;
@@ -83,8 +84,18 @@ internal sealed class BarWindow : Window
                 _foregroundWatch ??= Taskbar.WatchForeground(() =>
                 {
                     TaskbarItems.Refresh();
-                    Dispatcher.UIThread.Post(KeepOnTop);
+
+                    // placed, not just raised: a game that comes to the front must not get the bar on top of it first
+                    Dispatcher.UIThread.Post(SafePlace);
                 });
+
+                // once: the window opens again every time it comes back
+                if (!_listens)
+                {
+                    _listens = true;
+                    Win32Properties.AddWndProcHookCallback(this, OnWindowMessage);
+                    Taskbar.RegisterAppBar(handle);
+                }
             }
 
             SafePlace();
@@ -136,6 +147,11 @@ internal sealed class BarWindow : Window
         _foregroundWatch?.Dispose();
         if (OperatingSystem.IsWindows())
         {
+            if (_handle != IntPtr.Zero)
+            {
+                Taskbar.UnregisterAppBar(_handle);
+            }
+
             TaskbarItems.Changed -= OnTaskbarChanged;
             TaskbarItems.Watch(false);
         }
@@ -143,6 +159,27 @@ internal sealed class BarWindow : Window
         WidgetEngine.WidgetsChanged -= OnWidgetsChanged;
         SettingsService.Changed -= OnSettingsChanged;
         Close();
+    }
+
+    /// <summary>Explorer says that a program went into or out of full screen: at once, not at the next tick. After a new start of Explorer: asked again.</summary>
+    private IntPtr OnWindowMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return IntPtr.Zero;
+        }
+
+        if (Taskbar.IsFullScreenNotice(message, wParam))
+        {
+            handled = true;
+            Dispatcher.UIThread.Post(SafePlace);
+        }
+        else if (Taskbar.IsTaskbarCreated(message))
+        {
+            Taskbar.RegisterAppBar(window);
+        }
+
+        return IntPtr.Zero;
     }
 
     private void OnWidgetsChanged(object? sender, EventArgs e) => Ui.Post(SafePlace);
@@ -170,7 +207,8 @@ internal sealed class BarWindow : Window
 
     /// <summary>
     /// Eight times a second, cheap and local (a few calls of the window manager, no message to Explorer): the bar shows again when the system minimized or hid it, and comes up when the task bar lies on it
-    /// (Explorer raises the task bar after Win+D and other moments without another window coming to the front).
+    /// (Explorer raises the task bar after Win+D and other moments without another window coming to the front) – and goes when Windows put the task
+    /// bar behind a program in full screen.
     /// </summary>
     private void Guard()
     {
@@ -182,6 +220,12 @@ internal sealed class BarWindow : Window
 
         try
         {
+            if (SettingsService.Get().HideInFullScreen && Taskbar.IsBehindFullScreen())
+            {
+                SafePlace();
+                return;
+            }
+
             var restored = !Taskbar.IsShown(handle) && Taskbar.EnsureShown(handle);
             if (restored || Taskbar.IsBelowTaskbar(handle))
             {

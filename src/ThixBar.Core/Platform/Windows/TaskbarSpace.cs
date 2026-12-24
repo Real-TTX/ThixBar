@@ -127,8 +127,11 @@ public static class TaskbarSpace
     /// itself – and it is not the desktop or a part of the shell.
     /// </summary>
     public static bool IsFullScreen(string windowClass, bool framed, TaskbarSpan window, int windowTop, int windowBottom, TaskbarSpan screen, int screenTop, int screenBottom) =>
-        !framed && !NotFullScreen.Contains(windowClass)
-        && window.Left <= screen.Left && window.Right >= screen.Right && windowTop <= screenTop && windowBottom >= screenBottom;
+        !framed && !NotFullScreen.Contains(windowClass) && Covers(window, windowTop, windowBottom, screen, screenTop, screenBottom);
+
+    /// <summary>The window lies over the whole screen (also when it spans several).</summary>
+    public static bool Covers(TaskbarSpan window, int windowTop, int windowBottom, TaskbarSpan screen, int screenTop, int screenBottom) =>
+        window.Left <= screen.Left && window.Right >= screen.Right && windowTop <= screenTop && windowBottom >= screenBottom;
 
     /// <summary>
     /// The window in front is an overlay, never "a program in full screen" although it may cover the screen: clicks go through it

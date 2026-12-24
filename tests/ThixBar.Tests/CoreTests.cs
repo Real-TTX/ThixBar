@@ -1548,6 +1548,12 @@ public sealed class CoreTests : IDisposable
         // a window on the other screen only
         Assert.False(TaskbarSpace.IsFullScreen("VLC", framed: false, new(1920, 4480), 0, 1440, screen, 0, 1080));
 
+        // what Windows put the task bar behind: whatever its style, as long as it covers the whole screen of the task bar
+        Assert.True(TaskbarSpace.Covers(new(0, 1920), 0, 1080, screen, 0, 1080));
+        Assert.True(TaskbarSpace.Covers(new(-2560, 1920), 0, 1440, screen, 0, 1080));
+        Assert.False(TaskbarSpace.Covers(new(-8, 1928), -8, 1040, screen, 0, 1080));
+        Assert.False(TaskbarSpace.Covers(new(1920, 4480), 0, 1440, screen, 0, 1080));
+
         // overlays over the whole screen (click-through or never activated) are no program in full screen
         Assert.True(TaskbarSpace.IsOverlay(0x08280028));
         Assert.True(TaskbarSpace.IsOverlay(0x20));
