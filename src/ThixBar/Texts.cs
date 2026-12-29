@@ -166,7 +166,7 @@ internal static class Texts
     {
         WidgetPlatforms.Windows => T("Nur Windows", "Windows only"),
         WidgetPlatforms.MacOS => T("Nur macOS", "macOS only"),
-        _ => T("Windows und macOS", "Windows and macOS"),
+        _ => T("Windows, macOS und Linux", "Windows, macOS and Linux"),
     };
 
     public static string ActionName(ActionKind kind) => kind switch
