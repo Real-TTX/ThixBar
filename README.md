@@ -87,6 +87,7 @@ Mit der MatCloud sind deine Widgets und Datenquellen auf jedem PC und Mac gleich
 - **Windows:** `ThixBarSetup.exe` aus den [Releases](https://github.com/Real-TTX/ThixBar/releases) – oder über den **MatLauncher**.
 - **macOS:** `ThixBar-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel), ThixBar nach „Programme“ ziehen. Ohne Developer-ID-Signatur fragt
   Gatekeeper einmal (Rechtsklick › Öffnen).
+- **Linux** (x64): `ThixBar-linux-x64.tar.gz` entpacken und `./install.sh` starten – ohne Root-Rechte; `./install.sh --remove` entfernt es wieder.
 
 ThixBar startet bei der Anmeldung unsichtbar mit seinen Widgets, aktualisiert sich selbst (auf Wunsch vollautomatisch) und lebt im Infobereich /
 in der Menüleiste. **Anwendung ins Tray minimieren** (Einstellungen › Allgemein, auch beim Installieren gefragt, an als Standard): an – Schließen
