@@ -121,7 +121,7 @@ public static class TemplateService
                 Look = new() { Visual = WidgetVisual.Bars, Icon = "activity", ChartWidth = 44, Thickness = 4 },
                 Click = Details(),
             }),
-            new("cpu-temperature", T("CPU-Temperatur", "CPU temperature"), T("Die Temperatur, die die Firmware meldet (Windows, ohne Treiber). Gelb ab 75 °C, rot ab 90 °C.", "The temperature the firmware reports (Windows, no driver). Yellow from 75 °C, red from 90 °C."), Computer, "thermometer", new WidgetInput
+            new("cpu-temperature", T("CPU-Temperatur", "CPU temperature"), T("Die Temperatur, die die Firmware meldet (Windows und Linux, ohne Treiber). Gelb ab 75 °C, rot ab 90 °C.", "The temperature the firmware reports (Windows and Linux, no driver). Yellow from 75 °C, red from 90 °C."), Computer, "thermometer", new WidgetInput
             {
                 Name = T("CPU-Temperatur", "CPU temperature"), IntervalSeconds = 5,
                 Values = [System(SystemMetric.CpuTemperature, T("Temperatur", "Temperature"), new() { WarningAbove = 75, CriticalAbove = 90, Decimals = 0 })],
