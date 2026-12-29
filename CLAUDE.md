@@ -120,6 +120,12 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
 - `THIXBAR_DATA_DIR=<folder>` runs an own instance with its own data.
 - `scripts/package-macos.sh` builds `ThixBar.app` (Dock icon, usage descriptions, ad-hoc signature), the update zip and the dmg. Whether the app
   shows in the Dock is not in Info.plist: "Anwendung ins Tray minimieren" decides at run time (`TrayBehavior`).
+- **Linux** (x86-64): `scripts/package-linux.sh` builds `ThixBar-linux-x64.tar.gz` with its `install.sh` (no root, `~/.local/opt/ThixBar`; the
+  app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on an empty desktop in the CI job `linux`. No
+  program may put widgets into the panel of a Linux desktop: they float at the top of the screen. The values come from `LinuxStats` (/proc,
+  /sys), web widgets run in `Browser/LinuxBrowser`. The three scripts and `LinuxApp.cs`, `LinuxWebView.cs` are COPIES from MatLauncher
+  (`tools/linux`; package, places and limits: its docs/LINUX.md): never edit them here, change them there and run `node tools/linux/copy.mjs
+  ../ThixBar`.
 
 ## Map
 
@@ -245,7 +251,7 @@ tests/ThixBar.Tests    CoreTests, SyncTests, UiTests, PlatformTests, LanguageTes
 - Branches: `main` = release, `dev` = nightly. **Commits are authored by Matthias Schmoldt only – no co-author trailers, no other
   names, no "generated with" lines.**
 - `.github/workflows/desktop.yml`: Windows (test, publish win-x64 single file = `ThixBarSetup.exe`, self test), macOS (test, publish
-  osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), publish (manifest `thixbar-update.json` with `installer`, rolling releases
+  osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip), Linux (test, publish linux-x64, `package-linux.sh` → tar.gz, `smoke-linux.sh`), publish (manifest `thixbar-update.json` with `installer`, rolling releases
   `release-channel` / `nightly-channel`, versioned release `v<version>` on main). GitHub Actions must be enabled for the repository
   (Settings › Actions › General) before the first push builds anything; `gh workflow run desktop.yml --ref dev` works before that.
 - MatCloud knows the app id `bar` since contract 1.19.0. MatLauncher lists ThixBar in its catalog (`AppCatalog`, app id `thixbar`).
