@@ -103,6 +103,11 @@ internal static partial class SystemStats
             return WindowsThermalZone();
         }
 
+        if (OperatingSystem.IsLinux())
+        {
+            return LinuxStats.CpuTemperature() ?? throw new UnavailableException(T("Dieser Computer meldet keine Temperatur.", "This computer reports no temperature."));
+        }
+
         throw new UnavailableException(T("Auf dem Mac gibt macOS die Temperatur nur mit Administratorrechten heraus – ThixBar liest sie nicht.", "On a Mac, macOS gives out the temperature only with administrator rights – ThixBar does not read it."));
     }
 
@@ -127,6 +132,11 @@ internal static partial class SystemStats
         if (OperatingSystem.IsMacOS())
         {
             return MacMemory();
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            return LinuxStats.Memory();
         }
 
         throw new UnavailableException(T("Auf diesem System nicht verfügbar.", "Not available on this system."));
@@ -156,7 +166,7 @@ internal static partial class SystemStats
             return MacBattery();
         }
 
-        return null;
+        return OperatingSystem.IsLinux() ? LinuxStats.Battery() : null;
     }
 
     /// <summary>A disk ("C:\", "/"; empty: the system disk).</summary>
@@ -186,7 +196,7 @@ internal static partial class SystemStats
 
     /// <summary>
     /// The drives of this computer worth a value: Windows the fixed drives that are ready (C:, D: …), macOS the start disk and the volumes
-    /// in /Volumes (no system or disk image volumes).
+    /// in /Volumes (no system or disk image volumes), Linux "/", "/home" and what is mounted in /media, /run/media and /mnt.
     /// </summary>
     public static IReadOnlyList<DiskState> Drives()
     {
@@ -203,6 +213,7 @@ internal static partial class SystemStats
                 // the kind first: a network or optical drive is never asked whether it is ready (that can take many seconds)
                 var keep = OperatingSystem.IsWindows()
                     ? drive.DriveType == DriveType.Fixed
+                    : OperatingSystem.IsLinux() ? drive.Name is "/" or "/home" || new[] { "/media/", "/run/media/", "/mnt/" }.Any(place => drive.Name.StartsWith(place, StringComparison.Ordinal)) && drive.DriveType is not (DriveType.Network or DriveType.CDRom)
                     : (drive.Name == "/" || drive.Name.StartsWith("/Volumes/", StringComparison.Ordinal))
                       && drive.DriveType is not (DriveType.Network or DriveType.CDRom)
                       && drive.DriveFormat is not ("autofs" or "devfs" or "smbfs" or "afpfs" or "nfs" or "webdav" or "cifs");
@@ -321,6 +332,11 @@ internal static partial class SystemStats
 
             // user, system, idle, nice
             return (ticks[2], (ulong)ticks[0] + ticks[1] + ticks[2] + ticks[3]);
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            return LinuxStats.CpuTicks();
         }
 
         throw new UnavailableException(T("Auf diesem System nicht verfügbar.", "Not available on this system."));

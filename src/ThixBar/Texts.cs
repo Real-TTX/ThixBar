@@ -159,7 +159,7 @@ internal static class Texts
     {
         ScriptShell.PowerShell => OperatingSystem.IsWindows() ? "PowerShell (Windows PowerShell 5.1)" : "PowerShell",
         ScriptShell.Pwsh => "PowerShell 7 (pwsh)",
-        _ => OperatingSystem.IsWindows() ? T("Eingabeaufforderung (cmd)", "Command Prompt (cmd)") : "Shell (zsh)",
+        _ => OperatingSystem.IsWindows() ? T("Eingabeaufforderung (cmd)", "Command Prompt (cmd)") : OperatingSystem.IsMacOS() ? "Shell (zsh)" : "Shell (bash)",
     };
 
     public static string PlatformName(WidgetPlatforms platforms) => platforms switch

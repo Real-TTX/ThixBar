@@ -8,7 +8,7 @@ namespace ThixBar.Browser;
 /// </summary>
 internal sealed record BrowserOptions(Uri Start, string DataFolder, string StartScript, string CertificateOrigin);
 
-/// <summary>The browser engine of the platform in a control: WebView2 (Windows), WKWebView (macOS). (The same as ThixGate's website tab.)</summary>
+/// <summary>The browser engine of the platform in a control: WebView2 (Windows), WKWebView (macOS), WebKitGTK (Linux). (The same as ThixGate's website tab.)</summary>
 internal interface IBrowser
 {
     Control Control { get; }
@@ -35,6 +35,6 @@ internal static class Browsers
             return new WebView2Browser();
         }
 #endif
-        return OperatingSystem.IsMacOS() ? new WebKitBrowser() : null;
+        return OperatingSystem.IsMacOS() ? new WebKitBrowser() : OperatingSystem.IsLinux() ? new LinuxBrowser() : null;
     }
 }

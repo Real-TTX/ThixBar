@@ -7,6 +7,7 @@
     macOS:   published self-contained for osx-arm64 / osx-x64 and packed into ThixBar.app (scripts/package-macos.sh).
   -->
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <OutputType>WinExe</OutputType>
     <TargetFramework>$(DesktopTargetFramework)</TargetFramework>
     <AssemblyName>ThixBar</AssemblyName>

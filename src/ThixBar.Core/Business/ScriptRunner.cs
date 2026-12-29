@@ -215,7 +215,7 @@ public static partial class ScriptRunner
             default:
                 return OperatingSystem.IsWindows()
                     ? (Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"), ["/d", "/q", "/c"], ".cmd", "@chcp 65001 >nul\n")
-                    : ("/bin/zsh", [], ".sh", "");
+                    : (OperatingSystem.IsMacOS() ? "/bin/zsh" : "/bin/bash", [], ".sh", "");
         }
     }
 
