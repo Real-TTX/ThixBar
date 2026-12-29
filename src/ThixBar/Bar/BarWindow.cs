@@ -1,10 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Platform;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using MatDesktop;
 using ThixBar.Core.Business;
 using ThixBar.Core.Infrastructure;
 using ThixBar.Core.Models;
@@ -57,6 +59,13 @@ internal sealed class BarWindow : Window
         SystemDecorations = SystemDecorations.None;
         ShowInTaskbar = false;
         ShowActivated = false;
+        if (OperatingSystem.IsLinux())
+        {
+            // a panel for the window manager: on every workspace, behind a program in full screen, and never with the keyboard
+            MatWindow.TakeNoFocus(this);
+            X11Properties.SetNetWmWindowType(this, X11NetWmWindowType.Dock);
+        }
+
         Topmost = true;
         CanResize = false;
         Background = null; // transparent: the window has no colour of its own
