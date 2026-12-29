@@ -1255,7 +1255,7 @@ public sealed class CoreTests : IDisposable
         }
         else
         {
-            Assert.Equal("/bin/zsh", program);
+            Assert.Equal(OperatingSystem.IsMacOS() ? "/bin/zsh" : "/bin/bash", program);
             Assert.EndsWith(".sh", arguments[^1], StringComparison.Ordinal);
         }
 
