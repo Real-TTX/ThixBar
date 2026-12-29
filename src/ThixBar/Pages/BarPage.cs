@@ -66,6 +66,8 @@ public sealed class BarPage : UserControl, IBarPage
             T("Jedes Widget ein eigener Eintrag in der Menüleiste. Aus: eine schwebende Leiste oben in der Mitte.", "Each widget an item of its own in the menu bar. Off: a floating bar at the top in the middle."),
             _menuBar);
         var fontSize = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _fontSize, _fontSizeText } };
+        var fullScreenRow = Row(T("Im Vollbild ausblenden", "Hide in full screen"), T("Bei Spielen, Präsentationen und Videos im Vollbild tritt die Leiste zur Seite.", "With games, presentations and videos in full screen the bar steps aside."), _fullScreen, last: true);
+        fullScreenRow.IsVisible = !OperatingSystem.IsLinux(); // BarWindow asks Windows for it, the menu bar of the Mac hides by itself
         var settings = new StackPanel
         {
             Children =
@@ -77,7 +79,7 @@ public sealed class BarPage : UserControl, IBarPage
                 Row(T("Stil", "Style"), T("Kacheln heben jedes Widget leicht ab, schlicht wirkt wie die Symbole des Systems.", "Tiles lift each widget slightly, plain looks like the icons of the system."), _style),
                 Row(T("Schriftgröße", "Font size"), null, fontSize),
                 Row(T("Abstand zwischen Widgets", "Space between widgets"), null, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _spacing, _spacingText } }),
-                Row(T("Im Vollbild ausblenden", "Hide in full screen"), T("Bei Spielen, Präsentationen und Videos im Vollbild tritt die Leiste zur Seite.", "With games, presentations and videos in full screen the bar steps aside."), _fullScreen, last: true),
+                fullScreenRow,
             },
         };
         var previewCard = new Border
@@ -90,8 +92,11 @@ public sealed class BarPage : UserControl, IBarPage
         var title = new TextBlock { Text = T("Darstellung", "Display") }.Themed("MatText.PageTitle");
         var intro = new TextBlock
         {
-            Text = T("So sehen deine Widgets in der Taskleiste von Windows und in der Menüleiste des Mac aus. Ein Klick auf ein Widget öffnet sein Fenster, ein Rechtsklick sein Menü.",
-                "This is how your widgets look in the task bar of Windows and in the menu bar of the Mac. A click on a widget opens its window, a right click its menu."),
+            Text = OperatingSystem.IsLinux()
+                ? T("Hier schweben deine Widgets oben in der Mitte des Bildschirms. So sehen sie unter Windows und auf dem Mac aus. Ein Klick auf ein Widget öffnet sein Fenster, ein Rechtsklick sein Menü.",
+                    "Here your widgets float at the top in the middle of the screen. This is how they look on Windows and on the Mac. A click on a widget opens its window, a right click its menu.")
+                : T("So sehen deine Widgets in der Taskleiste von Windows und in der Menüleiste des Mac aus. Ein Klick auf ein Widget öffnet sein Fenster, ein Rechtsklick sein Menü.",
+                    "This is how your widgets look in the task bar of Windows and in the menu bar of the Mac. A click on a widget opens its window, a right click its menu."),
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 14),
         }.Themed("MatText.Muted");
@@ -167,8 +172,8 @@ public sealed class BarPage : UserControl, IBarPage
             _spacing.Value = settings.Spacing;
             _spacingText.Text = $"{settings.Spacing:0} px";
             _fullScreen.IsChecked = settings.HideInFullScreen;
-            _placementRow.IsVisible = _offsetRow.IsVisible = !OperatingSystem.IsMacOS();
-            _offsetRow.IsVisible = !OperatingSystem.IsMacOS() && settings.Placement != BarPlacement.FloatingTop;
+            _placementRow.IsVisible = OperatingSystem.IsWindows();
+            _offsetRow.IsVisible = OperatingSystem.IsWindows() && settings.Placement != BarPlacement.FloatingTop;
             _menuBarRow.IsVisible = OperatingSystem.IsMacOS();
             foreach (var control in new Control[] { _show, _offset, _offsetReset, _menuBar, _style, _fontSize, _spacing, _fullScreen }.Concat(_placement))
             {
