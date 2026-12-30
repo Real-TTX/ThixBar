@@ -10,6 +10,7 @@ using MatDesktop;
 using ThixBar.Core.Business;
 using ThixBar.Core.Models;
 using ThixBar.Pages;
+using static ThixBar.Tests.UiLoop;
 
 namespace ThixBar.Tests;
 
@@ -248,7 +249,7 @@ public sealed partial class LanguageTests : IDisposable
         {
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(waitLonger ? 25 : 10);
+            RunFor(TimeSpan.FromMilliseconds(waitLonger ? 25 : 10));
         }
 
         Dispatcher.UIThread.RunJobs();
