@@ -733,7 +733,7 @@ public static class WidgetService
         {
             SecretService.Save(WebSecretKey(widget.Id), input.WebSecret);
         }
-        else
+        else if (!TokenStore.IsLocked(WebSecretKey(widget.Id))) // Linux: a closed keyring, and the form could not show it
         {
             SecretService.Forget(WebSecretKey(widget.Id));
         }
