@@ -20,6 +20,7 @@ internal sealed class TestData : IDisposable
 {
     public TestData()
     {
+        UiTestApp.BeginTest();
         Folder = Path.Combine(Path.GetTempPath(), "thixbar-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
         WidgetEngine.ResetForTests();
@@ -61,6 +62,18 @@ internal sealed class TestData : IDisposable
     public List<(string Action, string Target)> Actions { get; } = [];
 
     public void Dispose()
+    {
+        try
+        {
+            UiTestApp.CloseWindows();
+        }
+        finally
+        {
+            Restore();
+        }
+    }
+
+    private void Restore()
     {
         WidgetEngine.ResetForTests();
         SyncService.Stop();

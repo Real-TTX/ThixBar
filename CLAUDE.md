@@ -84,6 +84,11 @@ updates, autostart, tray, self test, snapshots, CI) comes from ThixFlash / ThixD
   FRITZ!Box with its user and the words where the box keeps its users –, the fields of a FRITZ!Box value and its guest network switching in the bar
   and the window (the refusal of the box in words), the window and menu of a widget, the window of a room switching, dimming and setting the thermostat, the energy flow in the bar and its window with the course of today (both views, the pointer, the key figures), the bar with every control, one height, the width numbers keep and its clicks, too little room ("+n" and its window), the page Darstellung with the place, every page light/dark with the keys, snapshot, word mark,
   version, tray, colours, the copies) and `PlatformTests` (setup, autostart, updates). `THIXBAR_SCREENSHOTS=<folder>` keeps the screenshots.
+- **UI tests** (`[AvaloniaFact]`) run on the UI thread, so the app goes on only when the test lets it: through `Settle`, `WaitUntil` and `RunFor` of `UiLoop`
+  (`using static ThixBar.Tests.UiLoop;`), never through a pump of their own. `Dispatcher.RunJobs` looks at the timers only after a job it ran: in a window at
+  rest no `DispatcherTimer` fired. `TestData` begins and ends every test: it waits until the app of the UI test before is gone, and closes the windows a test
+  left (`UiTestApp`; `UiTestAppTests` holds both). Every step that runs tests has `timeout-minutes` and `--blame-hang-timeout` (`WorkflowTests`): a test that
+  hangs is named and ends the job.
 - **Snapshots:** `dotnet run --project src/ThixBar -- --snapshot docs/images [--language en]` draws every window headless (light, dark, 1x, natural size) with
   `SampleData` (data sources Zuhause, UDM Pro, Status-API, FRITZ!Box 7590 AX; widgets CPU (curve), Arbeitsspeicher (bar), UniFi WAN-Bandbreite (up/down on top of each
   other), Laufwerke (every drive), Build-Status, Licht Wohnzimmer (switch), Wohnzimmer (room), Energie (the energy flow), Thermostat, New York

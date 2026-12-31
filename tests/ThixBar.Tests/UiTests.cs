@@ -3,26 +3,15 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Threading;
 using MatDesktop;
 using ThixBar.Core.Business;
 using ThixBar.Core.Infrastructure;
 using ThixBar.Core.Models;
 using ThixBar.Controls;
 using ThixBar.Pages;
-
-[assembly: AvaloniaTestApplication(typeof(ThixBar.Tests.UiTestApp))]
+using static ThixBar.Tests.UiLoop;
 
 namespace ThixBar.Tests;
-
-/// <summary>The real app (App.axaml, themes, pages) rendered headless with Skia: real pixels, no screen needed.</summary>
-public static class UiTestApp
-{
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
-            .UseSkia()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
-}
 
 /// <summary>
 /// The main window driven like a user would (a widget from a template, the fields of its source, a script tested and allowed, a data source made
@@ -1265,29 +1254,6 @@ public sealed class UiTests
 
         task.GetAwaiter().GetResult();
         Settle(window);
-    }
-
-    /// <summary>Runs the dispatcher until the condition holds (background work), at most half a minute.</summary>
-    private static void WaitUntil(Window window, Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(30))
-        {
-            Settle(window);
-        }
-    }
-
-    private static void Settle(Window window, bool waitLonger = false)
-    {
-        for (var round = 0; round < (waitLonger ? 30 : 8); round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(waitLonger ? 30 : 15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)
